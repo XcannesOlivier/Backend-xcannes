@@ -1,0 +1,37 @@
+# Environnement
+.env
+.env.local
+
+# Dépendances
+node_modules/
+package-lock.json
+
+# Logs
+*.log
+logs/
+
+# PM2
+.pm2/
+pids/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Temp
+tmp/
+temp/
+*.tmp
+
+# Backups
+*.tar.gz
+*.zip
+
+# Frontend (separate repo)
+Xcannes-/

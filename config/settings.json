@@ -1,0 +1,35 @@
+{
+  "wallets": [
+    "sXXXXXXXXXXXXXXX",
+    "sYYYYYYYYYYYYYYY"
+  ],
+  "pairs": [
+    {
+      "base": "XRP",
+      "counter": "RLUSD",
+      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+    },
+    {
+      "base": "XCS",
+      "counter": "XRP",
+      "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx"
+    },
+    {
+      "base": "XCS",
+      "counter": "RLUSD",
+      "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
+      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+    }
+  ],
+  "botSettings": {
+    "marketMaking": true,
+    "maxSpread": 0.002,
+    "minLiquidity": 0.05,
+    "maxLiquidity": 0.2,
+    "updateInterval": 180000,
+    "minReserveXRP": 2,
+    "skipOnError": true,
+    "microPayments": true,
+    "adaptToBalance": true
+  }
+}
