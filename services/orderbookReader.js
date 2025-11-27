@@ -1,68 +1,155 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
-const { connectXRPL } = require('./xrplClient');
 const settings = require('../config/settings.json');
-const { toCurrencyObject } = require('../utils/currency');
 const { mongoClient } = require('../utils/mongoClient');
+const { fetchOrderbook } = require('../utils/xrplHelpers');
+const { setJSON, publish, getJSON } = require('../utils/cacheClient');
 
 const tradingPairs = settings.pairs;
 const UPDATE_INTERVAL = 30000; // 30 secondes
+const ORDERBOOK_CACHE_TTL = parseInt(process.env.CACHE_ORDERBOOK_TTL || '10', 10);
+const TICKER_CACHE_TTL = parseInt(process.env.CACHE_TICKER_TTL || '5', 10);
+const STALE_THRESHOLD_MS = parseInt(
+  process.env.ORDERBOOK_STALE_THRESHOLD_MS || String(UPDATE_INTERVAL * 2),
+  10
+);
+const ORDERBOOK_STALE_TTL = Math.max(ORDERBOOK_CACHE_TTL, Math.ceil(STALE_THRESHOLD_MS / 1000));
+
+async function markOrderbookStale(pairKey, pairLabel, reason) {
+  try {
+    const cached = await getJSON(`orderbook:${pairKey}`);
+    if (!cached) {
+      console.warn(`[Orderbook] ${pairLabel} indisponible: aucun snapshot en cache (raison: ${reason || 'unknown'})`);
+      return;
+    }
+
+    const lastTimestamp = cached.timestamp || 0;
+    const age = Date.now() - lastTimestamp;
+    const alreadyStale = Boolean(cached.stale);
+
+    if (age < STALE_THRESHOLD_MS) {
+      console.warn(`[Orderbook] ${pairLabel} mise à jour échouée (age=${age}ms < seuil ${STALE_THRESHOLD_MS}ms)`);
+      return;
+    }
+
+    if (alreadyStale && cached.staleReason === reason) {
+      console.warn(`[Orderbook] ${pairLabel} toujours stale (age=${age}ms, raison=${reason || 'unknown'})`);
+      return;
+    }
+
+    const staleSince = cached.staleSince || lastTimestamp || Date.now();
+    const stalePayload = {
+      ...cached,
+      stale: true,
+      staleSince,
+      staleReason: reason || 'fetch_failed',
+      lastFreshTimestamp: lastTimestamp || null,
+      emittedAt: Date.now()
+    };
+
+    await setJSON(`orderbook:${pairKey}`, stalePayload, ORDERBOOK_STALE_TTL);
+    await publish(`orderbook:update:${pairKey}`, stalePayload);
+
+    console.warn(`[Orderbook] ${pairLabel} marqué stale`, {
+      ageMs: age,
+      staleSince,
+      reason: reason || 'fetch_failed'
+    });
+  } catch (error) {
+    console.warn(`[Orderbook] Impossible de marquer ${pairLabel} stale:`, error.message);
+  }
+}
 
 async function readAllOrderbooks() {
-  const client = await connectXRPL();
   const db = await mongoClient.connect();
-  
-  console.log("📚 Lecture des carnets d'ordres sur toutes les paires...");
+  const totals = { success: 0, failed: 0 };
 
   for (const pair of tradingPairs) {
-    const { base, counter, issuer, counterIssuer } = pair;
-    const takerGets = toCurrencyObject(base, issuer);
-    const takerPays = toCurrencyObject(counter, counterIssuer);
-
-    if (takerGets.currency !== 'XRP' && !takerGets.issuer) { 
-      console.warn(`⚠️ Skip ${base}/${counter} : issuer BASE manquant`); 
-      continue; 
-    }
-    if (takerPays.currency !== 'XRP' && !takerPays.issuer) { 
-      console.warn(`⚠️ Skip ${base}/${counter} : issuer COUNTER manquant`); 
-      continue; 
-    }
+    const { base, counter } = pair;
+    const pairKey = `${base}_${counter}`;
 
     try {
-      if (!client.isConnected()) { 
-        console.warn('🔌 Reconnexion XRPL…'); 
-        await client.connect(); 
+      const previousSnapshot = await getJSON(`orderbook:${pairKey}`);
+      const orderbook = await fetchOrderbook(pair, 20);
+      const { asks, bids, timestamp, source: origin } = orderbook;
+      const bestAsk = asks[0];
+      const bestBid = bids[0];
+      const lastPrice = bestAsk ? parseFloat(bestAsk.price) : (bestBid ? parseFloat(bestBid.price) : 0);
+
+      const mongoPayload = {
+        pair: `${base}/${counter}`,
+        base,
+        counter,
+        asks,
+        bids,
+        timestamp: new Date(timestamp),
+      };
+
+      if (asks.length > 0 || bids.length > 0) {
+        await db.collection('orderbooks').insertOne({
+          ...mongoPayload,
+          createdAt: new Date()
+        });
       }
       
-      const response = await client.request({
-        command: 'book_offers',
-        taker_gets: takerGets,
-        taker_pays: takerPays,
-        limit: 20,
-        ledger_index: 'validated'
-      });
+      const cacheOrderbook = {
+        symbol: pairKey,
+        asks,
+        bids,
+        timestamp,
+        source: 'orderbook-reader',
+        origin: origin || 'default',
+        stale: false,
+        staleSince: null,
+        emittedAt: Date.now()
+      };
+
+      await setJSON(`orderbook:${pairKey}`, cacheOrderbook, ORDERBOOK_CACHE_TTL);
+      await publish(`orderbook:update:${pairKey}`, cacheOrderbook);
+
+      if (previousSnapshot?.stale) {
+        console.info(`[Orderbook] ${base}/${counter} fraîche de nouveau`, {
+          ageMs: Date.now() - (previousSnapshot.timestamp || 0),
+          staleDurationMs: previousSnapshot.staleSince ? Date.now() - previousSnapshot.staleSince : null,
+        });
+      }
+
+      if (bestAsk || bestBid) {
+        const tickerPayload = {
+          symbol: pairKey,
+          askPrice: bestAsk ? parseFloat(bestAsk.price) : null,
+          bidPrice: bestBid ? parseFloat(bestBid.price) : null,
+          lastPrice,
+          timestamp,
+          source: 'orderbook-reader',
+        };
+        await setJSON(`ticker:${pairKey}`, tickerPayload, TICKER_CACHE_TTL);
+        await publish(`ticker:update:${pairKey}`, tickerPayload);
+      }
+
+      totals.success += 1;
+    } catch (err) {
+      totals.failed += 1;
       
-      const offers = Array.isArray(response?.result?.offers) ? response.result.offers : [];
-      const count = offers.length;
-      
-      console.log(`📖 Carnet ${base}/${counter} : ${count} offres`);
-      
-      // Sauvegarder dans MongoDB
-      if (count > 0) {
-        await db.collection('orderbooks').insertOne({
-          pair: `${base}/${counter}`,
+      // Log détaillé pour identifier la paire problématique
+      if (err?.data?.error === 'srcCurMalformed' || err?.data?.error_code === 69) {
+        console.error(`❌ [XRPL srcCurMalformed] Paire: ${base}/${counter}`, {
           base,
           counter,
-          offers,
-          timestamp: new Date(),
-          ledger_index: response.result.ledger_index
+          baseIssuer: pair.baseIssuer || 'XRP',
+          counterIssuer: pair.counterIssuer || 'missing',
+          errorCode: err.data?.error_code,
+          errorMsg: err.data?.error_message,
+          request: err.data?.request
         });
-        console.log(`✅ Sauvegardé ${base}/${counter} → MongoDB`);
+      } else {
+        console.error(`❌ Erreur en lisant ${base}/${counter}:`, err?.data?.error || err.message || err);
       }
       
-    } catch (err) {
-      console.error(`❌ Erreur en lisant ${base}/${counter}:`, err?.data?.error || err.message || err);
+      await markOrderbookStale(pairKey, `${base}/${counter}`, err?.message || err?.data?.error || 'fetch_failed');
     }
   }
+
+  console.log(`✅ OrderbookReader : ${totals.success} paires mises à jour, ${totals.failed} en échec`);
 }
 
 // Service continu : boucle toutes les 30 secondes

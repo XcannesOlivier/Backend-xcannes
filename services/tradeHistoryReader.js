@@ -3,6 +3,7 @@ const { connectXRPL } = require('./xrplClient');
 const { matchesPair, parseAmount } = require('../utils/xrplHelpers');
 const { mongoClient } = require('../utils/mongoClient');
 const settings = require('../config/settings.json');
+const { publish } = require('../utils/cacheClient');
 const tradingPairs = settings.pairs;
 
 /**
@@ -91,8 +92,26 @@ function calculateExecutedPrice(tradedGets, tradedPays, getsOriginal, pair) {
   }
 }
 
+function isBaseCurrency(amount, pair) {
+  if (typeof amount === 'string') {
+    return pair.base === 'XRP';
+  }
+
+  let currency = amount?.currency;
+  if (currency && currency.length === 40) {
+    try {
+      currency = Buffer.from(currency, 'hex').toString('utf8').replace(/\0/g, '');
+    } catch (e) {
+      // ignore decode errors
+    }
+  }
+
+  return currency === pair.base;
+}
+
 async function processTransaction(tx, db) {
   if (!tx || tx.engine_result !== "tesSUCCESS") return;
+  if (Object.prototype.hasOwnProperty.call(tx, 'validated') && !tx.validated) return;
   if (!tx.meta?.AffectedNodes) return;
 
   const t = tx.tx_json;
@@ -122,6 +141,7 @@ async function processTransaction(tx, db) {
       for (const pair of tradingPairs) {
         if (matchesPair(prevGets, prevPays, pair)) {
           const executedPrice = calculateExecutedPrice(tradedGets, tradedPays, prevGets, pair);
+          const side = isBaseCurrency(prevGets, pair) ? 'sell' : 'buy';
 
           const trade = {
             symbol: `${pair.base}_${pair.counter}`,
@@ -139,7 +159,8 @@ async function processTransaction(tx, db) {
             timestamp: new Date(),
             ledger_index: tx.ledger_index,
             validated: tx.validated || false,
-            tradeType: 'partial'
+            tradeType: 'partial',
+            side
           };
 
           console.log(`🔥 TRADE ${pair.base}/${pair.counter} - Prix: ${trade.price.toFixed(8)} - Montant: ${trade.tradedGets.toFixed(4)} (PARTIEL)`);
@@ -150,6 +171,10 @@ async function processTransaction(tx, db) {
             
             // ✨ NOUVEAU : Mise à jour des bougies en temps réel
             await updateCandles(trade, db);
+            await publish(`trade:update:${trade.symbol}`, {
+              ...trade,
+              source: 'trade-history-reader'
+            });
           } catch (err) {
             if (err.code !== 11000) {
               console.error('❌ Erreur sauvegarde trade:', err.message);
@@ -183,6 +208,7 @@ async function processTransaction(tx, db) {
           const tradedPays = parseAmount(originalPays);
 
           const executedPrice = calculateExecutedPrice(tradedGets, tradedPays, originalGets, pair);
+          const side = isBaseCurrency(originalGets, pair) ? 'sell' : 'buy';
 
           const trade = {
             symbol: `${pair.base}_${pair.counter}`,
@@ -200,7 +226,8 @@ async function processTransaction(tx, db) {
             timestamp: new Date(),
             ledger_index: tx.ledger_index,
             validated: tx.validated || false,
-            tradeType: 'complete'
+            tradeType: 'complete',
+            side
           };
 
           console.log(`🔥 TRADE ${pair.base}/${pair.counter} - Prix: ${trade.price.toFixed(8)} - Montant: ${trade.tradedGets.toFixed(4)} (COMPLET)`);
@@ -211,6 +238,10 @@ async function processTransaction(tx, db) {
             
             // ✨ NOUVEAU : Mise à jour des bougies en temps réel
             await updateCandles(trade, db);
+            await publish(`trade:update:${trade.symbol}`, {
+              ...trade,
+              source: 'trade-history-reader'
+            });
           } catch (err) {
             if (err.code !== 11000) {
               console.error('❌ Erreur sauvegarde trade:', err.message);
@@ -262,45 +293,100 @@ async function subscribeToBookTrades() {
     return;
   }
 
-  // 🔥 BUFFER: Accumule les transactions, traite toutes les 50s
-  const transactionBuffer = [];
-  let isProcessing = false;
+  const MAX_QUEUE_SIZE = parseInt(process.env.TRADE_QUEUE_MAX || '1500', 10);
+  const PROCESS_BATCH_SIZE = parseInt(process.env.TRADE_QUEUE_BATCH_SIZE || '100', 10);
+  const PROCESS_IDLE_DELAY_MS = parseInt(process.env.TRADE_QUEUE_DELAY_MS || '500', 10);
 
-  client.on('transaction', (tx) => {
-    transactionBuffer.push(tx);
-  });
+  const transactionQueue = [];
+  let processingQueue = false;
+  let droppedTransactions = 0;
+  const LAG_WARN_THRESHOLD_MS = parseInt(process.env.TRADE_LAG_WARN_MS || '30000', 10);
 
-  // Traitement batch toutes les 50 secondes
-  setInterval(async () => {
-    if (transactionBuffer.length === 0 || isProcessing) return;
+  const XRPL_EPOCH_OFFSET = 946684800;
+  const rippleToUnixMs = (value) => {
+    if (typeof value !== 'number') return null;
+    return (value + XRPL_EPOCH_OFFSET) * 1000;
+  };
+  const getLedgerTimestampMs = (tx) => {
+    const rippleSeconds = tx?.tx_json?.date ?? tx?.close_time ?? tx?.meta?.Timestamp;
+    return rippleToUnixMs(rippleSeconds);
+  };
 
-    isProcessing = true;
-    const batch = [...transactionBuffer];
-    transactionBuffer.length = 0;
+  function enqueueTransaction(tx) {
+    if (transactionQueue.length >= MAX_QUEUE_SIZE) {
+      transactionQueue.shift();
+      droppedTransactions += 1;
+      if (droppedTransactions % 100 === 0) {
+        console.warn(`⚠️ Trade queue saturation: ${droppedTransactions} transactions évincées`);
+      }
+    }
+    tx.__enqueuedAt = Date.now();
+    transactionQueue.push(tx);
+    processQueue();
+  }
 
-    console.log(`⚡ Traitement batch: ${batch.length} transactions`);
+  async function processQueue() {
+    if (processingQueue) return;
+    processingQueue = true;
 
-    for (const tx of batch) {
-      try {
-        await processTransaction(tx, db);
-      } catch (err) {
-        console.error('❌ Erreur traitement transaction:', err.message);
+    while (transactionQueue.length > 0) {
+      const batch = transactionQueue.splice(0, PROCESS_BATCH_SIZE);
+      console.log(`⚡ Traitement batch: ${batch.length} transactions (queue=${transactionQueue.length})`);
+
+      for (const tx of batch) {
+        try {
+          await processTransaction(tx, db);
+        } catch (err) {
+          console.error('❌ Erreur traitement transaction:', err.message);
+          continue;
+        }
+
+        const ledgerTimestamp = getLedgerTimestampMs(tx);
+        const ledgerLag = ledgerTimestamp != null ? Date.now() - ledgerTimestamp : null;
+        const queueLag = tx.__enqueuedAt ? Date.now() - tx.__enqueuedAt : null;
+        if (
+          (ledgerLag != null && ledgerLag > LAG_WARN_THRESHOLD_MS) ||
+          (queueLag != null && queueLag > LAG_WARN_THRESHOLD_MS)
+        ) {
+          console.warn('[TradeLag]', {
+            ledger: tx.ledger_index,
+            ledgerLagMs: ledgerLag,
+            queueLagMs: queueLag
+          });
+        }
+      }
+
+      if (transactionQueue.length > 0) {
+        await new Promise(resolve => setTimeout(resolve, PROCESS_IDLE_DELAY_MS));
       }
     }
 
-    isProcessing = false;
-  }, 50000); // 50 secondes
+    processingQueue = false;
+  }
+
+  client.on('transaction', (tx) => {
+    enqueueTransaction(tx);
+  });
 
   client.on('disconnected', (code) => {
     console.warn('⚠️ WebSocket XRPL déconnecté:', code);
     console.log('🔄 Reconnexion automatique...');
   });
   
-  console.log('✅ Service tradeHistoryReader v4.0 (BOOKS SUB + BUFFER 50s + CANDLES) démarré');
+  console.log('✅ Service tradeHistoryReader v4.0 (books sub + queue adaptative + candles) démarré');
 }
 
 process.on('unhandledRejection', (error) => {
   console.error('❌ Erreur non gérée:', error.message);
 });
 
-subscribeToBookTrades();
+if (require.main === module) {
+  subscribeToBookTrades();
+}
+
+module.exports = {
+  processTransaction,
+  calculateExecutedPrice,
+  updateCandles,
+  subscribeToBookTrades
+};

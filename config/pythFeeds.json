@@ -1,0 +1,414 @@
+{
+  "feeds": [
+    {
+      "symbol": "BTC_USD",
+      "displayName": "Bitcoin / US Dollar",
+      "category": "crypto",
+      "base": "BTC",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_BTC_USD",
+      "pythSymbol": "Crypto.BTC/USD",
+      "pythId": "0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43"
+    },
+    {
+      "symbol": "ETH_USD",
+      "displayName": "Ethereum / US Dollar",
+      "category": "crypto",
+      "base": "ETH",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_ETH_USD",
+      "pythSymbol": "Crypto.ETH/USD",
+      "pythId": "0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace"
+    },
+    {
+      "symbol": "XRP_USD",
+      "displayName": "XRP / US Dollar",
+      "category": "crypto",
+      "base": "XRP",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_XRP_USD",
+      "pythSymbol": "Crypto.XRP/USD",
+      "pythId": "0xec5d399846a9209f3fe5881d70aae9268c94339ff9817e8d18ff19fa05eea1c8"
+    },
+    {
+      "symbol": "EUR_USD",
+      "displayName": "Euro / US Dollar",
+      "category": "forex",
+      "base": "EUR",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_EUR_USD",
+      "pythSymbol": "FX.EUR/USD",
+      "pythId": "0xa995d00bb36a63cef7fd2c287dc105fc8f3d93779f062f09551b0af3e81ec30b"
+    },
+    {
+      "symbol": "EUR_GBP",
+      "displayName": "Euro / British Pound",
+      "category": "forex",
+      "base": "EUR",
+      "quote": "GBP",
+      "envVar": "PYTH_FEED_EUR_GBP",
+      "pythSymbol": "FX.EUR/GBP",
+      "pythId": "0xc349ff6087acab1c0c5442a9de0ea804239cc9fd09be8b1a93ffa0ed7f366d9c"
+    },
+    {
+      "symbol": "EUR_JPY",
+      "displayName": "Euro / Japanese Yen",
+      "category": "forex",
+      "base": "EUR",
+      "quote": "JPY",
+      "envVar": "PYTH_FEED_EUR_JPY",
+      "pythSymbol": "FX.EUR/JPY",
+      "pythId": "0xd8c874fa511b9838d094109f996890642421e462c3b29501a2560cecf82c2eb4"
+    },
+    {
+      "symbol": "EUR_CHF",
+      "displayName": "Euro / Swiss Franc",
+      "category": "forex",
+      "base": "EUR",
+      "quote": "CHF",
+      "envVar": "PYTH_FEED_EUR_CHF",
+      "pythSymbol": "FX.EUR/CHF",
+      "pythId": "0x6194ee9b4ae25932ae69e6574871801f0f30b4a3317877c55301a45902aa0c1a"
+    },
+    {
+      "symbol": "EUR_AUD",
+      "displayName": "Euro / Australian Dollar",
+      "category": "forex",
+      "base": "EUR",
+      "quote": "AUD",
+      "envVar": "PYTH_FEED_EUR_AUD",
+      "pythSymbol": "FX.EUR/AUD",
+      "pythId": "0xf51e4e46f00cb9153ddb379ea26672084c0263126c56102af148402b7a6d11d3"
+    },
+    {
+      "symbol": "GBP_USD",
+      "displayName": "British Pound / US Dollar",
+      "category": "forex",
+      "base": "GBP",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_GBP_USD",
+      "pythSymbol": "FX.GBP/USD",
+      "pythId": "0x84c2dde9633d93d1bcad84e7dc41c9d56578b7ec52fabedc1f335d673df0a7c1"
+    },
+    {
+      "symbol": "GBP_JPY",
+      "displayName": "British Pound / Japanese Yen",
+      "category": "forex",
+      "base": "GBP",
+      "quote": "JPY",
+      "envVar": "PYTH_FEED_GBP_JPY",
+      "pythSymbol": "FX.GBP/JPY",
+      "pythId": "0xcfa65905787703c692c3cac2b8a009a1db51ce68b54f5b206ce6a55bfa2c3cd1"
+    },
+    {
+      "symbol": "GBP_CHF",
+      "displayName": "British Pound / Swiss Franc",
+      "category": "forex",
+      "base": "GBP",
+      "quote": "CHF",
+      "envVar": "PYTH_FEED_GBP_CHF",
+      "pythSymbol": "FX.GBP/CHF",
+      "pythId": "0xae95ee182ff568100d09257956a01d6bd663072e62fe108bae42ecca4400f527"
+    },
+    {
+      "symbol": "GBP_AUD",
+      "displayName": "British Pound / Australian Dollar",
+      "category": "forex",
+      "base": "GBP",
+      "quote": "AUD",
+      "envVar": "PYTH_FEED_GBP_AUD",
+      "pythSymbol": "FX.GBP/AUD",
+      "pythId": "0xbbcf32c739841d1170ae2dfaf7c1bd2483df5cf241e2ecf5bce5d14cf09982b1"
+    },
+    {
+      "symbol": "AUD_USD",
+      "displayName": "Australian Dollar / US Dollar",
+      "category": "forex",
+      "base": "AUD",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_AUD_USD",
+      "pythSymbol": "FX.AUD/USD",
+      "pythId": "0x67a6f93030420c1c9e3fe37c1ab6b77966af82f995944a9fefce357a22854a80"
+    },
+    {
+      "symbol": "AUD_JPY",
+      "displayName": "Australian Dollar / Japanese Yen",
+      "category": "forex",
+      "base": "AUD",
+      "quote": "JPY",
+      "envVar": "PYTH_FEED_AUD_JPY",
+      "pythSymbol": "FX.AUD/JPY",
+      "pythId": "0x8dbbb66dff44114f0bfc34a1d19f0fe6fc3906dcc72f7668d3ea936e1d6544ce"
+    },
+    {
+      "symbol": "NZD_USD",
+      "displayName": "New Zealand Dollar / US Dollar",
+      "category": "forex",
+      "base": "NZD",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_NZD_USD",
+      "pythSymbol": "FX.NZD/USD",
+      "pythId": "0x92eea8ba1b00078cdc2ef6f64f091f262e8c7d0576ee4677572f314ebfafa4c7"
+    },
+    {
+      "symbol": "USD_CAD",
+      "displayName": "US Dollar / Canadian Dollar",
+      "category": "forex",
+      "base": "USD",
+      "quote": "CAD",
+      "envVar": "PYTH_FEED_USD_CAD",
+      "pythSymbol": "FX.USD/CAD",
+      "pythId": "0x3112b03a41c910ed446852aacf67118cb1bec67b2cd0b9a214c58cc0eaa2ecca"
+    },
+    {
+      "symbol": "USD_CHF",
+      "displayName": "US Dollar / Swiss Franc",
+      "category": "forex",
+      "base": "USD",
+      "quote": "CHF",
+      "envVar": "PYTH_FEED_USD_CHF",
+      "pythSymbol": "FX.USD/CHF",
+      "pythId": "0x0b1e3297e69f162877b577b0d6a47a0d63b2392bc8499e6540da4187a63e28f8"
+    },
+    {
+      "symbol": "USD_JPY",
+      "displayName": "US Dollar / Japanese Yen",
+      "category": "forex",
+      "base": "USD",
+      "quote": "JPY",
+      "envVar": "PYTH_FEED_USD_JPY",
+      "pythSymbol": "FX.USD/JPY",
+      "pythId": "0xef2c98c804ba503c6a707e38be4dfbb16683775f195b091252bf24693042fd52"
+    },
+    {
+      "symbol": "USD_HKD",
+      "displayName": "US Dollar / Hong Kong Dollar",
+      "category": "forex",
+      "base": "USD",
+      "quote": "HKD",
+      "envVar": "PYTH_FEED_USD_HKD",
+      "pythSymbol": "FX.USD/HKD",
+      "pythId": "0x19d75fde7fee50fe67753fdc825e583594eb2f51ae84e114a5246c4ab23aff4c"
+    },
+    {
+      "symbol": "USD_SGD",
+      "displayName": "US Dollar / Singapore Dollar",
+      "category": "forex",
+      "base": "USD",
+      "quote": "SGD",
+      "envVar": "PYTH_FEED_USD_SGD",
+      "pythSymbol": "FX.USD/SGD",
+      "pythId": "0x396a969a9c1480fa15ed50bc59149e2c0075a72fe8f458ed941ddec48bdb4918"
+    },
+    {
+      "symbol": "USD_MXN",
+      "displayName": "US Dollar / Mexican Peso",
+      "category": "forex",
+      "base": "USD",
+      "quote": "MXN",
+      "envVar": "PYTH_FEED_USD_MXN",
+      "pythSymbol": "FX.USD/MXN",
+      "pythId": "0xe13b1c1ffb32f34e1be9545583f01ef385fde7f42ee66049d30570dc866b77ca"
+    },
+    {
+      "symbol": "CHF_JPY",
+      "displayName": "Swiss Franc / Japanese Yen",
+      "category": "forex",
+      "base": "CHF",
+      "quote": "JPY",
+      "envVar": "PYTH_FEED_CHF_JPY",
+      "pythSymbol": "FX.CHF/JPY",
+      "pythId": "0xe9f0f24d8828dc49e1d7aa6b82373dfaf671f8e28cbf9600b14008670c82a462"
+    },
+    {
+      "symbol": "USD_BRL",
+      "displayName": "US Dollar / Brazilian Real",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "BRL",
+      "envVar": "PYTH_FEED_USD_BRL",
+      "pythSymbol": "FX.USD/BRL",
+      "pythId": "0xd2db4dbf1aea74e0f666b0e8f73b9580d407f5e5cf931940b06dc633d7a95906"
+    },
+    {
+      "symbol": "USD_INR",
+      "displayName": "US Dollar / Indian Rupee",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "INR",
+      "envVar": "PYTH_FEED_USD_INR",
+      "pythSymbol": "FX.USD/INR",
+      "pythId": "0x0ac0f9a2886fc2dd708bc66cc2cea359052ce89d324f45d95fadbc6c4fcf1809"
+    },
+    {
+      "symbol": "USD_ZAR",
+      "displayName": "US Dollar / South African Rand",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "ZAR",
+      "envVar": "PYTH_FEED_USD_ZAR",
+      "pythSymbol": "FX.USD/ZAR",
+      "pythId": "0x389d889017db82bf42141f23b61b8de938a4e2d156e36312175bebf797f493f1"
+    },
+    {
+      "symbol": "USD_TRY",
+      "displayName": "US Dollar / Turkish Lira",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "TRY",
+      "envVar": "PYTH_FEED_USD_TRY",
+      "pythSymbol": "FX.USD/TRY",
+      "pythId": "0x032a2eba1c2635bf973e95fb62b2c0705c1be2603b9572cc8d5edeaf8744e058"
+    },
+    {
+      "symbol": "USD_CLP",
+      "displayName": "US Dollar / Chilean Peso",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "CLP",
+      "envVar": "PYTH_FEED_USD_CLP",
+      "pythSymbol": "FX.USD/CLP",
+      "pythId": "0xd407a4b25cae3f9ec063af35c1d7feb9aa55be71d3f2a01b6de719dbcc3e84c7"
+    },
+    {
+      "symbol": "USD_COP",
+      "displayName": "US Dollar / Colombian Peso",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "COP",
+      "envVar": "PYTH_FEED_USD_COP",
+      "pythSymbol": "FX.USD/COP",
+      "pythId": "0xcaffb53eda8972cf729e59166e64f893960db66fa89ff5cd4702caf2ef4edf8d"
+    },
+    {
+      "symbol": "USD_IDR",
+      "displayName": "US Dollar / Indonesian Rupiah",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "IDR",
+      "envVar": "PYTH_FEED_USD_IDR",
+      "pythSymbol": "FX.USD/IDR",
+      "pythId": "0x6693afcd49878bbd622e46bd805e7177932cf6ab0b1c91b135d71151b9207433"
+    },
+    {
+      "symbol": "USD_PHP",
+      "displayName": "US Dollar / Philippine Peso",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "PHP",
+      "envVar": "PYTH_FEED_USD_PHP",
+      "pythSymbol": "FX.USD/PHP",
+      "pythId": "0x2bda7f268b52bfbc3f2e124c31445247647350db313caadc6771e6299e0a68c9"
+    },
+    {
+      "symbol": "USD_KRW",
+      "displayName": "US Dollar / South Korean Won",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "KRW",
+      "envVar": "PYTH_FEED_USD_KRW",
+      "pythSymbol": "FX.USD/KRW",
+      "pythId": "0xe539120487c29b4defdf9a53d337316ea022a2688978a468f9efd847201be7e3"
+    },
+    {
+      "symbol": "USD_TWD",
+      "displayName": "US Dollar / Taiwan Dollar",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "TWD",
+      "envVar": "PYTH_FEED_USD_TWD",
+      "pythSymbol": "FX.USD/TWD",
+      "pythId": "0x489f02f2f13584026d63fd397c80ed3b414a2820c4d43da0306fc007fcd5a8e0"
+    },
+    {
+      "symbol": "USD_NOK",
+      "displayName": "US Dollar / Norwegian Krone",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "NOK",
+      "envVar": "PYTH_FEED_USD_NOK",
+      "pythSymbol": "FX.USD/NOK",
+      "pythId": "0x235ddea9f40e9af5814dbcc83a418b98e3ee8df1e34e1ae4d45cf5de596023a3"
+    },
+    {
+      "symbol": "USD_SEK",
+      "displayName": "US Dollar / Swedish Krona",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "SEK",
+      "envVar": "PYTH_FEED_USD_SEK",
+      "pythSymbol": "FX.USD/SEK",
+      "pythId": "0x8ccb376aa871517e807358d4e3cf0bc7fe4950474dbe6c9ffc21ef64e43fc676"
+    },
+    {
+      "symbol": "USD_CNH",
+      "displayName": "US Dollar / Chinese Yuan Offshore",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "CNH",
+      "envVar": "PYTH_FEED_USD_CNH",
+      "pythSymbol": "FX.USD/CNH",
+      "pythId": "0xeef52e09c878ad41f6a81803e3640fe04dceea727de894edd4ea117e2e332e66"
+    },
+    {
+      "symbol": "USD_PEN",
+      "displayName": "US Dollar / Peruvian Sol",
+      "category": "exotic",
+      "base": "USD",
+      "quote": "PEN",
+      "envVar": "PYTH_FEED_USD_PEN",
+      "pythSymbol": "FX.USD/PEN",
+      "pythId": "0x5a90fd584136ff7969fc54c6642430e3c50af8ff234ed0e697555ea7b192446a"
+    },
+    {
+      "symbol": "XAU_USD",
+      "displayName": "Gold / US Dollar",
+      "category": "commodity",
+      "base": "XAU",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_XAU_USD",
+      "pythSymbol": "Metal.XAU/USD",
+      "pythId": "0x765d2ba906dbc32ca17cc11f5310a89e9ee1f6420508c63861f2f8ba4ee34bb2"
+    },
+    {
+      "symbol": "XAG_USD",
+      "displayName": "Silver / US Dollar",
+      "category": "commodity",
+      "base": "XAG",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_XAG_USD",
+      "pythSymbol": "Metal.XAG/USD",
+      "pythId": "0xf2fb02c32b055c805e7238d628e5e9dadef274376114eb1f012337cabe93871e"
+    },
+    {
+      "symbol": "XPT_USD",
+      "displayName": "Platinum / US Dollar",
+      "category": "commodity",
+      "base": "XPT",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_XPT_USD",
+      "pythSymbol": "Metal.XPT/USD",
+      "pythId": "0x398e4bbc7cbf89d6648c21e08019d878967677753b3096799595c78f805a34e5"
+    },
+    {
+      "symbol": "XPD_USD",
+      "displayName": "Palladium / US Dollar",
+      "category": "commodity",
+      "base": "XPD",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_XPD_USD",
+      "pythSymbol": "Metal.XPD/USD",
+      "pythId": "0x80367e9664197f37d89a07a804dffd2101c479c7c4e8490501bc9d9e1e7f9021"
+    },
+    {
+      "symbol": "OIL_USD",
+      "displayName": "WTI Crude Oil / US Dollar",
+      "category": "commodity",
+      "base": "OIL",
+      "quote": "USD",
+      "envVar": "PYTH_FEED_OIL_USD",
+      "pythSymbol": "Energy.OIL/USD",
+      "pythId": "0x925ca92ff005ae943c158e3563f59698ce7e75c5a8c8dd43303a0a154887b3e6"
+    }
+  ]
+}

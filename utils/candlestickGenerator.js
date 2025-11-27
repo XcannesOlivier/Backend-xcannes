@@ -1,5 +1,5 @@
 const { connectXRPL } = require('../services/xrplClient');
-const { parseAmount, calculatePrice, matchesPair } = require('./xrplHelpers');
+const { parseAmount } = require('./xrplHelpers');
 
 /**
  * 📊 CANDLESTICK GENERATOR - LEGACY / FALLBACK SYSTEM
@@ -91,9 +91,12 @@ class CandlestickGenerator {
       return this.buildCandlesFromTrades(data, intervalSeconds, startTime, limit);
     }
     
-    // Fallback: générer depuis orderbook
-    console.log(`⚠️  Pas de données MongoDB, utilisation prix orderbook pour ${pair.base}/${pair.counter}`);
-    return this.generateCandlesFromOrderbook(pair, timeframe, limit);
+    // Plus de fallback synthétique : return explicite via erreur
+    const error = new Error(`Aucune donnée de marché disponible pour ${pair.base}/${pair.counter}`);
+    error.code = 'NO_MARKET_DATA';
+    error.pair = `${pair.base}_${pair.counter}`;
+    error.timeframe = timeframe;
+    throw error;
   }
 
   // ⚠️ FONCTION LEGACY - Utilisée uniquement comme FALLBACK
@@ -148,131 +151,6 @@ class CandlestickGenerator {
     // Retourner les dernières 'limit' bougies
     const finalCandles = sortedCandles.slice(-limit);
     return finalCandles;
-  }
-
-  // ⚠️ FONCTION LEGACY - Utilisée comme FALLBACK pour paires sans volume
-  // Génère des candles synthétiques depuis l'orderbook XRPL (XCS paires)
-  async generateCandlesFromOrderbook(pair, timeframe, limit) {
-    const intervalSeconds = this.timeframes[timeframe];
-    const now = Math.floor(Date.now() / 1000);
-    const candles = [];
-    
-    // Récupérer le prix mid actuel depuis l'orderbook (bestAsk + bestBid) / 2
-    const midPrice = await this.getCurrentPriceFromOrderbook(pair);
-    
-    if (!midPrice) {
-      console.warn(`⚠️  Pas de prix disponible pour ${pair.base}/${pair.counter}, fallback données test`);
-      return this.generateFallbackCandles(pair, timeframe, limit);
-    }
-    
-    console.log(`📊 Prix mid orderbook ${pair.base}/${pair.counter}: ${midPrice.toFixed(6)}`);
-    
-    // ✅ Générer des candles connectées avec variations autour du prix mid
-    let currentPrice = midPrice * (1 + (Math.random() - 0.5) * 0.002); // Prix de départ proche du mid
-    
-    for (let i = limit - 1; i >= 0; i--) {
-      const time = now - (i * intervalSeconds);
-      
-      // Petite variation pour que les bougies se touchent
-      const change = (Math.random() - 0.5) * 0.0015; // ±0.075%
-      const open = currentPrice;
-      const close = currentPrice * (1 + change);
-      const high = Math.max(open, close) * (1 + Math.random() * 0.0005);
-      const low = Math.min(open, close) * (1 - Math.random() * 0.0005);
-      const volume = Math.random() * 200 + 30;
-      
-      candles.push({
-        time,
-        open: parseFloat(open.toFixed(8)),
-        high: parseFloat(high.toFixed(8)),
-        low: parseFloat(low.toFixed(8)),
-        close: parseFloat(close.toFixed(8)),
-        volume: parseFloat(volume.toFixed(2))
-      });
-      
-      // Le prix de la prochaine bougie commence au close de celle-ci
-      // Mais on le ramène légèrement vers le midPrice pour éviter la dérive
-      currentPrice = close * 0.7 + midPrice * 0.3; // 70% close, 30% attraction vers mid
-    }
-    
-    return candles;
-  }
-
-  // Récupérer le prix actuel depuis l'orderbook XRPL
-  async getCurrentPriceFromOrderbook(pair) {
-    try {
-      const toCurrency = (code, issuer) => {
-        if (code === 'XRP') return { currency: 'XRP' };
-        
-        // Gérer les codes de 3 caractères standard
-        if (/^[A-Z]{3}$/.test(code)) {
-          return { currency: code, issuer };
-        }
-        
-        // Gérer les codes non-standard (RLUSD, etc.) - convertir en hex
-        const hex = Buffer.from(code, 'ascii').toString('hex').toUpperCase().padEnd(40, '0');
-        return { currency: hex, issuer };
-      };
-      
-      const takerGets = toCurrency(pair.base, pair.issuer);
-      const takerPays = toCurrency(pair.counter, pair.counterIssuer);
-      
-      // Récupérer best ask et best bid en parallèle
-      const [askBook, bidBook] = await Promise.all([
-        this.client.request({
-          command: 'book_offers',
-          taker_gets: takerGets,
-          taker_pays: takerPays,
-          limit: 1,
-          ledger_index: 'validated'
-        }),
-        this.client.request({
-          command: 'book_offers',
-          taker_gets: takerPays,
-          taker_pays: takerGets,
-          limit: 1,
-          ledger_index: 'validated'
-        })
-      ]);
-      
-      const bestAsk = askBook.result.offers?.[0];
-      const bestBid = bidBook.result.offers?.[0];
-      
-      if (!bestAsk && !bestBid) {
-        console.warn(`⚠️  Pas d'offres dans l'orderbook pour ${pair.base}/${pair.counter}`);
-        return null;
-      }
-      
-      // Calculer les prix
-      let askPrice = null;
-      let bidPrice = null;
-      
-      if (bestAsk) {
-        const gets = parseAmount(bestAsk.TakerGets);
-        const pays = parseAmount(bestAsk.TakerPays);
-        askPrice = gets > 0 ? pays / gets : null;
-      }
-      
-      if (bestBid) {
-        const gets = parseAmount(bestBid.TakerGets);
-        const pays = parseAmount(bestBid.TakerPays);
-        bidPrice = gets > 0 ? pays / gets : null;
-        bidPrice = bidPrice ? 1 / bidPrice : null; // Inverser pour avoir le bon sens
-      }
-      
-      // ✅ Retourner prix mid = (bestAsk + bestBid) / 2
-      if (askPrice && bidPrice) {
-        const midPrice = (askPrice + bidPrice) / 2;
-        console.log(`💰 ${pair.base}/${pair.counter} - Ask: ${askPrice.toFixed(6)}, Bid: ${bidPrice.toFixed(6)}, Mid: ${midPrice.toFixed(6)}`);
-        return midPrice;
-      }
-      
-      return askPrice || bidPrice;
-      
-    } catch (error) {
-      console.error(`❌ Erreur getCurrentPriceFromOrderbook ${pair.base}/${pair.counter}:`, error.message);
-      return null;
-    }
   }
 
   // Récupérer les trades depuis XRPL
@@ -348,41 +226,6 @@ class CandlestickGenerator {
     }
 
     return trades;
-  }
-
-  // Générer des candles de test (fallback uniquement si aucune donnée réelle)
-  generateFallbackCandles(pair, timeframe, limit) {
-    console.warn(`⚠️  FALLBACK: Génération de candles de test pour ${pair.base}/${pair.counter}`);
-    console.warn(`⚠️  Aucune donnée réelle disponible (ni trades, ni orderbook)`);
-    
-    const intervalSeconds = this.timeframes[timeframe];
-    const now = Math.floor(Date.now() / 1000);
-    const candles = [];
-    
-    let basePrice = 0.5; // Prix de base XCS (fallback ultime)
-    
-    for (let i = limit - 1; i >= 0; i--) {
-      const time = now - (i * intervalSeconds);
-      const change = (Math.random() - 0.5) * 0.02; // ±1%
-      const open = basePrice;
-      const close = basePrice * (1 + change);
-      const high = Math.max(open, close) * (1 + Math.random() * 0.01);
-      const low = Math.min(open, close) * (1 - Math.random() * 0.01);
-      const volume = Math.random() * 1000;
-
-      candles.push({
-        time,
-        open: parseFloat(open.toFixed(8)),
-        high: parseFloat(high.toFixed(8)),
-        low: parseFloat(low.toFixed(8)),
-        close: parseFloat(close.toFixed(8)),
-        volume: parseFloat(volume.toFixed(2))
-      });
-
-      basePrice = close;
-    }
-
-    return candles;
   }
 
   // Formater pour Lightweight Charts

@@ -10,8 +10,16 @@ const { CandlestickGenerator } = require('../utils/candlestickGenerator'); // �
 const { TechnicalIndicators } = require('../utils/technicalIndicators');
 const { tradeTracker } = require('../utils/tradeTracker');
 const { mongoClient } = require('../utils/mongoClient');
-const settings = require('../config/settings.json');
+const { getJSON } = require('../utils/cacheClient');
 const displayPairs = require('../config/displayPairs.json');
+const settings = require('../config/settings.json');
+const {
+  formatPairKey,
+  findPair,
+  resolveSymbol,
+  externalFeedMap,
+  externalFeeds
+} = require('./marketDataHelpers');
 
 // Connexion MongoDB (optionnelle - n'affecte pas le reste si échec)
 mongoClient.connect().catch(err => console.warn('⚠️  MongoDB non disponible:', err.message));
@@ -32,8 +40,13 @@ const cache = {
   tickers: new Map(),
   orderbooks: new Map(),
   trades: new Map(),
-  candles: new Map()
+  candles: new Map(),
+  external: new Map(),
+  sparkline: new Map()
 };
+
+const SPARKLINE_POINTS = Math.max(4, parseInt(process.env.SPARKLINE_POINTS || '24', 10));
+const SPARKLINE_CACHE_MS = Math.max(5000, parseInt(process.env.SPARKLINE_CACHE_MS || '60000', 10));
 
 // Timeframes supportés
 const TIMEFRAMES = {
@@ -52,33 +65,132 @@ function setCorsHeaders(res) {
   res.setHeader('Content-Type', 'application/json');
 }
 
-function formatPairKey(base, counter) {
-  return `${base}_${counter}`;
+function normalizeExternalPrice(feed, payload) {
+  if (!payload) return null;
+  const midPrice = Number(
+    payload.midPrice ?? payload.price ?? payload.value ?? payload.mid ?? payload.lastPrice ?? 0
+  );
+  return {
+    symbol: feed.symbol,
+    displayName: feed.displayName,
+    category: feed.category,
+    base: feed.base,
+    quote: feed.quote,
+    midPrice,
+    conf: payload.conf != null ? Number(payload.conf) : null,
+    expo: payload.expo ?? null,
+    publishTime: payload.publishTime || payload.timestamp || Date.now(),
+    receivedAt: payload.receivedAt || payload.updatedAt || Date.now(),
+    source: payload.source || 'pyth'
+  };
 }
 
-function findPair(pairStr) {
-  const [base, counter] = pairStr.split('_');
-  
-  // Chercher d'abord dans les paires de trading actives (3 paires)
-  let pair = settings.pairs.find(p => p.base === base && p.counter === counter);
-  if (pair) return pair;
-  
-  // Sinon chercher dans les paires d'affichage (displayPairs.json)
-  for (const [category, pairs] of Object.entries(displayPairs.categories)) {
-    for (const p of pairs) {
-      if (p.base === base && p.counter === counter) {
-        return {
-          base: p.base,
-          counter: p.counter,
-          issuer: p.issuer || null,
-          counterIssuer: p.counterIssuer || null,
-          displayOnly: true
-        };
-      }
+async function getExternalPrice(feed) {
+  const cacheKey = `${feed.category}:${feed.symbol}`;
+  const cached = cache.external.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < 4000) {
+    return cached.data;
+  }
+
+  const shared = await getJSON(`pyth:price:${feed.symbol}`);
+  if (!shared) {
+    throw { status: 503, message: `${feed.displayName} indisponible` };
+  }
+
+  const normalized = normalizeExternalPrice(feed, shared);
+  if (!normalized) {
+    throw { status: 503, message: `${feed.displayName} données invalides` };
+  }
+
+  cache.external.set(cacheKey, { data: normalized, timestamp: Date.now() });
+  return normalized;
+}
+
+async function listExternalPrices(category) {
+  const feedsOfCategory = externalFeeds.filter((feed) => feed.category === category);
+  const results = [];
+  for (const feed of feedsOfCategory) {
+    try {
+      const price = await getExternalPrice(feed);
+      results.push(price);
+    } catch (error) {
+      results.push({
+        symbol: feed.symbol,
+        displayName: feed.displayName,
+        category: feed.category,
+        error: error.message || 'UNAVAILABLE',
+        source: 'pyth'
+      });
     }
   }
-  
-  return null;
+  return results;
+}
+
+async function getSparklineMetrics(symbol, type) {
+  const cacheKey = `${type}:${symbol}`;
+  const cached = cache.sparkline.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < SPARKLINE_CACHE_MS) {
+    return cached.data;
+  }
+
+  if (!mongoClient.isConnected) {
+    return { sparkline: [], openPrice: null, volume: 0 };
+  }
+
+  const collection = type === 'external' ? 'pyth_candles_1h' : 'candles_1h';
+  const docs = await mongoClient.db
+    .collection(collection)
+    .find({ symbol })
+    .sort({ time: -1 })
+    .limit(SPARKLINE_POINTS)
+    .toArray();
+
+  if (!docs.length) {
+    return { sparkline: [], openPrice: null, volume: 0 };
+  }
+
+  const ordered = docs.reverse();
+  const sparkline = ordered.map((doc) => Number(doc.close));
+  const openPrice = Number(ordered[0].open ?? ordered[0].close ?? 0) || null;
+  const volume = ordered.reduce((sum, doc) => sum + Number(doc.volume || 0), 0);
+  const payload = { sparkline, openPrice, volume };
+  cache.sparkline.set(cacheKey, { data: payload, timestamp: Date.now() });
+  return payload;
+}
+
+async function fetchExternalCandles(symbol, interval, limit, startTime, endTime) {
+  if (!mongoClient.isConnected) {
+    throw { status: 503, message: 'MongoDB requis pour les marchés externes' };
+  }
+  const collectionName = `pyth_candles_${interval}`;
+  const query = { symbol };
+  const normalizeTime = (value) => {
+    if (!value && value !== 0) return null;
+    return value > 1e12 ? Math.floor(value / 1000) : value;
+  };
+  const start = normalizeTime(startTime);
+  const end = normalizeTime(endTime);
+  if (startTime || endTime) {
+    query.time = {};
+    if (start) query.time.$gte = start;
+    if (end) query.time.$lte = end;
+  }
+
+  const cursor = mongoClient.db
+    .collection(collectionName)
+    .find(query)
+    .sort({ time: -1 })
+    .limit(limit);
+
+  const records = await cursor.toArray();
+  return records.reverse().map((c) => ({
+    time: c.time,
+    open: parseFloat(c.open),
+    high: parseFloat(c.high),
+    low: parseFloat(c.low),
+    close: parseFloat(c.close),
+    volume: parseFloat(c.volume || 0)
+  }));
 }
 
 // Routes
@@ -157,15 +269,70 @@ const routes = {
       }
     }
 
+    // Paires Pyth (forex & commodities)
+    const pythPairs = externalFeeds.map((feed) => {
+      const envVar = feed.envVar;
+      const hasId = process.env[envVar] && process.env[envVar].length > 0;
+      return {
+        symbol: feed.symbol,
+        base: feed.base,
+        quote: feed.quote,
+        displayName: feed.displayName,
+        baseIssuer: null,
+        quoteIssuer: null,
+        active: hasId,
+        marketMaking: false,
+        type: 'pyth',
+        category: feed.category,
+        source: 'pyth',
+        description: feed.displayName,
+        icon: feed.category === 'forex' ? '💱' : '🏭',
+        recommended: hasId
+      };
+    });
+
     return {
       success: true,
       data: {
         trading: tradingPairs,
         display: displayOnly,
+        pyth: pythPairs,
         quickAccess: displayPairs.quickAccess,
-        total: tradingPairs.length + displayOnly.length
+        total: tradingPairs.length + displayOnly.length + pythPairs.length
       }
     };
+  },
+
+  // GET /api/v1/forex - Prix Forex via PYTH
+  '/api/v1/forex': async (params) => {
+    const symbolParam = (params.symbol || params.pair || '').toUpperCase();
+    if (symbolParam) {
+      const feed = externalFeedMap.get(symbolParam);
+      if (!feed || feed.category !== 'forex') {
+        throw { status: 404, message: 'Flux forex inconnu' };
+      }
+      const data = await getExternalPrice(feed);
+      return { success: true, data };
+    }
+
+    const data = await listExternalPrices('forex');
+    return { success: true, data };
+  },
+
+  // GET /api/v1/commodities - Prix matières premières via PYTH
+  '/api/v1/commodities': async (params) => {
+    const symbolParam = (params.symbol || params.pair || '').toUpperCase();
+    if (symbolParam) {
+      const feed = externalFeedMap.get(symbolParam);
+      if (!feed || feed.category !== 'commodity') {
+        throw { status: 404, message: 'Flux matières premières inconnu' };
+      }
+      const data = await getExternalPrice(feed);
+      return { success: true, data };
+    }
+
+    const data = await listExternalPrices('commodity');
+    return { success: true, data };
   },
 
   // GET /api/v1/ticker/:pair - Prix + stats 24h
@@ -173,23 +340,97 @@ const routes = {
     const pairStr = params.pair || params.symbol;
     if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
 
-    const pair = findPair(pairStr);
-    if (!pair) throw { status: 404, message: 'Paire non trouvée' };
+    const resolution = resolveSymbol(pairStr);
+    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
 
-    const cacheKey = formatPairKey(pair.base, pair.counter);
-    
-    // Vérifier le cache (5 secondes)
-    const cached = cache.tickers.get(cacheKey);
-    if (cached && Date.now() - cached.timestamp < 5000) {
-      return { success: true, data: cached.data };
+    if (resolution.type === 'external') {
+      const cacheKey = resolution.symbol;
+      const cachedLocal = cache.tickers.get(cacheKey);
+      if (cachedLocal && Date.now() - cachedLocal.timestamp < 3000) {
+        return { success: true, data: cachedLocal.data };
+      }
+
+      const price = await getExternalPrice(resolution.feed);
+      const mid = Number(price.midPrice || 0);
+      const metrics = await getSparklineMetrics(cacheKey, 'external');
+      const changeValue =
+        metrics.openPrice != null ? mid - metrics.openPrice : 0;
+      const changePercent =
+        metrics.openPrice != null && metrics.openPrice !== 0
+          ? (changeValue / metrics.openPrice) * 100
+          : 0;
+      const high =
+        metrics.sparkline.length > 0
+          ? Math.max(...metrics.sparkline, mid)
+          : mid;
+      const low =
+        metrics.sparkline.length > 0
+          ? Math.min(...metrics.sparkline, mid)
+          : mid;
+
+      const ticker = {
+        symbol: cacheKey,
+        lastPrice: mid.toFixed(8),
+        bidPrice: mid.toFixed(8),
+        askPrice: mid.toFixed(8),
+        spread: '0.00000000',
+        spreadPercent: '0.00',
+        high24h: high.toFixed(8),
+        low24h: low.toFixed(8),
+        volume24h: metrics.volume.toFixed(4),
+        change24h: changeValue.toFixed(8),
+        changePercent24h: changePercent.toFixed(2),
+        tradeCount24h: 0,
+        timestamp: price.publishTime || Date.now(),
+        source: price.source || 'pyth',
+        sparkline24h: metrics.sparkline
+      };
+
+      cache.tickers.set(cacheKey, { data: ticker, timestamp: Date.now() });
+      return { success: true, data: ticker };
     }
 
-    await connectXRPL();
+    const pair = resolution.pair;
+    const cacheKey = resolution.symbol;
+
+    const cachedShared = await getJSON(`ticker:${cacheKey}`);
+    if (cachedShared) {
+      const askPrice = Number(cachedShared.askPrice || 0);
+      const bidPrice = Number(cachedShared.bidPrice || 0);
+      const lastPrice = Number(cachedShared.lastPrice || askPrice || bidPrice || 0);
+      const spread = askPrice && bidPrice ? askPrice - bidPrice : 0;
+
+      const stats24h = tradeTracker.getStats24h(cacheKey, lastPrice);
+      const tickerFromCache = {
+        symbol: cacheKey,
+        lastPrice: lastPrice.toFixed(8),
+        bidPrice: bidPrice.toFixed(8),
+        askPrice: askPrice.toFixed(8),
+        spread: spread.toFixed(8),
+        spreadPercent: lastPrice > 0 ? ((spread / lastPrice) * 100).toFixed(2) : '0',
+        high24h: stats24h.high.toFixed(8),
+        low24h: stats24h.low.toFixed(8),
+        volume24h: stats24h.volume.toFixed(4),
+        change24h: stats24h.change.toFixed(8),
+        changePercent24h: stats24h.changePercent.toFixed(2),
+        tradeCount24h: stats24h.tradeCount,
+        timestamp: cachedShared.timestamp || Date.now(),
+        source: cachedShared.source || 'cache',
+        sparkline24h: cachedShared.sparkline24h || []
+      };
+
+      cache.tickers.set(cacheKey, { data: tickerFromCache, timestamp: Date.now() });
+      return { success: true, data: tickerFromCache };
+    }
+
+    const cachedLocal = cache.tickers.get(cacheKey);
+    if (cachedLocal && Date.now() - cachedLocal.timestamp < 5000) {
+      return { success: true, data: cachedLocal.data };
+    }
 
     const takerGets = toCurrency(pair.base, pair.issuer);
     const takerPays = toCurrency(pair.counter, pair.counterIssuer);
 
-    // Récupérer le meilleur ask (prix de vente)
     const askBook = await xrplRequest({
       command: 'book_offers',
       taker_gets: takerGets,
@@ -198,7 +439,6 @@ const routes = {
       ledger_index: 'validated'
     });
 
-    // Récupérer le meilleur bid (prix d'achat)
     const bidBook = await xrplRequest({
       command: 'book_offers',
       taker_gets: takerPays,
@@ -214,9 +454,8 @@ const routes = {
     const bidPrice = bestBid ? 1 / calculatePrice(bestBid) : 0;
     const lastPrice = askPrice > 0 ? askPrice : bidPrice;
     const spread = askPrice - bidPrice;
-
-    // Récupérer stats 24h depuis TradeTracker
     const stats24h = tradeTracker.getStats24h(cacheKey, lastPrice);
+    const sparklineMetrics = await getSparklineMetrics(cacheKey, 'xrpl');
 
     const ticker = {
       symbol: cacheKey,
@@ -231,12 +470,12 @@ const routes = {
       change24h: stats24h.change.toFixed(8),
       changePercent24h: stats24h.changePercent.toFixed(2),
       tradeCount24h: stats24h.tradeCount,
-      timestamp: Date.now()
+      timestamp: Date.now(),
+      source: 'xrpl',
+      sparkline24h: sparklineMetrics.sparkline
     };
 
-    // Mettre en cache
     cache.tickers.set(cacheKey, { data: ticker, timestamp: Date.now() });
-
     return { success: true, data: ticker };
   },
 
@@ -247,31 +486,56 @@ const routes = {
     
     if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
 
-    const pair = findPair(pairStr);
-    if (!pair) throw { status: 404, message: 'Paire non trouvée' };
+    const resolution = resolveSymbol(pairStr);
+    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
+    if (resolution.type === 'external') {
+      throw { status: 501, message: 'Orderbook non disponible pour ce marché externe' };
+    }
 
-    await connectXRPL();
+    const pair = resolution.pair;
+    const cacheKey = resolution.symbol;
+
+    const cachedOrderbook = await getJSON(`orderbook:${cacheKey}`);
+    if (cachedOrderbook) {
+      return {
+        success: true,
+        data: {
+          symbol: cacheKey,
+          bids: (cachedOrderbook.bids || []).map(entry => ({
+            price: parseFloat(entry.price).toFixed(8),
+            amount: parseFloat(entry.amount).toFixed(8),
+            total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
+          })),
+          asks: (cachedOrderbook.asks || []).map(entry => ({
+            price: parseFloat(entry.price).toFixed(8),
+            amount: parseFloat(entry.amount).toFixed(8),
+            total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
+          })),
+          timestamp: cachedOrderbook.timestamp || Date.now(),
+          source: cachedOrderbook.source || 'cache'
+        }
+      };
+    }
 
     const takerGets = toCurrency(pair.base, pair.issuer);
     const takerPays = toCurrency(pair.counter, pair.counterIssuer);
 
-    // Récupérer asks
-    const askBook = await xrplRequest({
-      command: 'book_offers',
-      taker_gets: takerGets,
-      taker_pays: takerPays,
-      limit,
-      ledger_index: 'validated'
-    });
-
-    // Récupérer bids
-    const bidBook = await xrplRequest({
-      command: 'book_offers',
-      taker_gets: takerPays,
-      taker_pays: takerGets,
-      limit,
-      ledger_index: 'validated'
-    });
+    const [askBook, bidBook] = await Promise.all([
+      xrplRequest({
+        command: 'book_offers',
+        taker_gets: takerGets,
+        taker_pays: takerPays,
+        limit,
+        ledger_index: 'validated'
+      }),
+      xrplRequest({
+        command: 'book_offers',
+        taker_gets: takerPays,
+        taker_pays: takerGets,
+        limit,
+        ledger_index: 'validated'
+      })
+    ]);
 
     const asks = (askBook.result.offers || []).map(offer => ({
       price: calculatePrice(offer).toFixed(8),
@@ -292,10 +556,11 @@ const routes = {
     return {
       success: true,
       data: {
-        symbol: formatPairKey(pair.base, pair.counter),
+        symbol: cacheKey,
         bids,
         asks,
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        source: 'xrpl'
       }
     };
   },
@@ -307,51 +572,31 @@ const routes = {
     
     if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
 
-    const pair = findPair(pairStr);
-    if (!pair) throw { status: 404, message: 'Paire non trouvée' };
+    const resolution = resolveSymbol(pairStr);
+    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
+    if (resolution.type === 'external') {
+      throw { status: 501, message: 'Trades indisponibles pour ce marché externe' };
+    }
 
-    const cacheKey = formatPairKey(pair.base, pair.counter);
+    const cacheKey = resolution.symbol;
 
     // Récupérer les trades depuis TradeTracker
     let trades = tradeTracker.getTrades(cacheKey, limit);
 
-    // Si aucun trade en mémoire, récupérer l'historique depuis XRPL
+    // Si aucun trade en mémoire, récupérer l'historique depuis MongoDB
     if (trades.length === 0) {
       try {
-        const takerGets = toCurrency(pair.base, pair.issuer || pair.baseIssuer);
-        const takerPays = toCurrency(pair.counter, pair.counterIssuer);
-        
-        const bookOffers = await xrplRequest({
-          command: 'book_offers',
-          taker_gets: takerGets,
-          taker_pays: takerPays,
-          limit: limit,
-          ledger_index: 'validated'
-        });
-
-        // Convertir les offres en format de trades (simulation)
-        if (bookOffers?.result?.offers && bookOffers.result.offers.length > 0) {
-          trades = bookOffers.result.offers.slice(0, limit).map((offer, idx) => {
-            const takerPays = typeof offer.TakerPays === 'string' ? 
-              parseFloat(offer.TakerPays) / 1000000 : parseFloat(offer.TakerPays.value);
-            const takerGets = typeof offer.TakerGets === 'string' ? 
-              parseFloat(offer.TakerGets) / 1000000 : parseFloat(offer.TakerGets.value);
-            
-            // Price = TakerPays / TakerGets (même formule que orderbook)
-            const price = takerPays / takerGets;
-            
-            return {
-              id: `orderbook_${offer.Account}_${idx}`,
-              txHash: `orderbook_${offer.Account}_${idx}`,
-              timestamp: Date.now() - (idx * 60000), // Simuler des timestamps espacés
-              price: price.toString(),
-              amount: takerGets.toString(), // Amount = ce que le taker reçoit (base currency)
-              side: 'buy' // Les offres du book sont des offres d'achat
-            };
-          });
-        }
+        const mongoTrades = await mongoClient.getTrades(cacheKey, limit);
+        trades = mongoTrades.map(t => ({
+          id: t.txHash,
+          txHash: t.txHash,
+          timestamp: t.timestamp instanceof Date ? t.timestamp.getTime() : new Date(t.timestamp).getTime(),
+          price: parseFloat(t.price).toFixed(8),
+          amount: parseFloat(t.amount || t.tradedGets || 0).toFixed(8),
+          side: t.side || (t.tradeType === 'sell' ? 'sell' : 'buy')
+        }));
       } catch (error) {
-        console.error('Erreur récupération orderbook:', error.message);
+        console.error('Erreur récupération trades MongoDB:', error.message);
       }
     }
 
@@ -381,11 +626,22 @@ const routes = {
     if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
     if (!TIMEFRAMES[interval]) throw { status: 400, message: 'Interval invalide' };
 
-    const pair = findPair(pairStr);
-    if (!pair) throw { status: 404, message: 'Paire non trouvée' };
+    const resolution = resolveSymbol(pairStr);
+    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
 
-    // Vérifier le cache (1 minute)
-    const cacheKey = `${formatPairKey(pair.base, pair.counter)}_${interval}_${limit}`;
+    if (resolution.type === 'external') {
+      const candles = await fetchExternalCandles(resolution.symbol, interval, limit);
+      const result = {
+        symbol: resolution.symbol,
+        interval,
+        candles
+      };
+      cache.candles.set(`${resolution.symbol}_${interval}_${limit}`, { data: result, timestamp: Date.now() });
+      return { success: true, data: result };
+    }
+
+    const pair = resolution.pair;
+    const cacheKey = `${resolution.symbol}_${interval}_${limit}`;
     const cached = cache.candles.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < 60000) {
       return { success: true, data: cached.data };
@@ -429,21 +685,42 @@ const routes = {
       console.error(`⚠️ Erreur lecture MongoDB candles, fallback vers générateur:`, err.message);
     }
 
-    // 🔄 FALLBACK : Générer les candles depuis XRPL (ancien système)
-    console.log(`⚠️ Pas de bougies MongoDB pour ${pair.base}/${pair.counter}, utilisation générateur`);
-    const candles = await candleGenerator.generateCandles(pair, interval, limit);
-    const formatted = candleGenerator.formatForLightweightCharts(candles);
+    // 🔄 FALLBACK : Générer les candles depuis XRPL (ancien système sans données synthétiques)
+    console.log(`⚠️ Pas de bougies MongoDB pour ${pair.base}/${pair.counter}, tentative récupération via historique XRPL`);
+    try {
+      const candles = await candleGenerator.generateCandles(pair, interval, limit);
+      const formatted = candleGenerator.formatForLightweightCharts(candles);
 
-    const result = {
-      symbol: formatPairKey(pair.base, pair.counter),
-      interval,
-      candles: formatted
-    };
+      const result = {
+        symbol: formatPairKey(pair.base, pair.counter),
+        interval,
+        candles: formatted,
+        source: 'xrpl'
+      };
 
-    // Mettre en cache
-    cache.candles.set(cacheKey, { data: result, timestamp: Date.now() });
+      // Mettre en cache uniquement si des données existent vraiment
+      cache.candles.set(cacheKey, { data: result, timestamp: Date.now() });
 
-    return { success: true, data: result };
+      return { success: true, data: result };
+    } catch (error) {
+      if (error.code === 'NO_MARKET_DATA') {
+        const emptyResult = {
+          symbol: formatPairKey(pair.base, pair.counter),
+          interval,
+          candles: [],
+          source: 'none'
+        };
+
+        return {
+          success: false,
+          error: 'NO_MARKET_DATA',
+          message: `Aucune donnée de marché disponible pour ${pair.base}/${pair.counter} sur ${interval}`,
+          data: emptyResult
+        };
+      }
+
+      throw error;
+    }
   },
 
   // GET /api/v1/depth/:pair - Market depth
@@ -451,10 +728,12 @@ const routes = {
     const pairStr = params.pair || params.symbol;
     if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
 
-    const pair = findPair(pairStr);
-    if (!pair) throw { status: 404, message: 'Paire non trouvée' };
+    const resolution = resolveSymbol(pairStr);
+    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
+    if (resolution.type === 'external') {
+      throw { status: 501, message: 'Depth non disponible pour ce marché externe' };
+    }
 
-    // Réutiliser l'orderbook
     const orderbookData = await routes['/api/v1/orderbook'](params);
     const { bids, asks } = orderbookData.data;
 
@@ -492,15 +771,14 @@ const routes = {
     
     if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
 
-    const pair = findPair(pairStr);
-    if (!pair) throw { status: 404, message: 'Paire non trouvée' };
+    const resolution = resolveSymbol(pairStr);
+    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
 
-    // Récupérer les candles
     const candlesData = await routes['/api/v1/klines']({ pair: pairStr, interval, limit: 200 });
     const candles = candlesData.data.candles;
 
     const result = {
-      symbol: formatPairKey(pair.base, pair.counter),
+      symbol: candlesData.data.symbol,
       interval,
       indicators: {}
     };
@@ -557,16 +835,29 @@ const routes = {
     if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
     if (!TIMEFRAMES[interval]) throw { status: 400, message: 'Interval invalide' };
 
-    const pair = findPair(pairStr);
-    if (!pair) throw { status: 404, message: 'Paire non trouvée' };
+    const resolution = resolveSymbol(pairStr);
+    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
+
+    if (resolution.type === 'external') {
+      const candles = await fetchExternalCandles(resolution.symbol, interval, limit, startTime, endTime);
+      return {
+        success: true,
+        data: {
+          symbol: resolution.symbol,
+          interval,
+          candles,
+          count: candles.length,
+          source: 'pyth'
+        }
+      };
+    }
 
     // Vérifier si MongoDB est disponible
     if (!mongoClient.isConnected) {
       throw { status: 503, message: 'MongoDB non disponible - Utilisez /api/v1/klines pour données récentes' };
     }
 
-    // Récupérer depuis MongoDB
-    const symbol = formatPairKey(pair.base, pair.counter);
+    const symbol = resolution.symbol;
     const candles = await mongoClient.getCandles(symbol, interval, limit, startTime, endTime);
 
     return {
@@ -590,16 +881,18 @@ const routes = {
     
     if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
 
-    const pair = findPair(pairStr);
-    if (!pair) throw { status: 404, message: 'Paire non trouvée' };
+    const resolution = resolveSymbol(pairStr);
+    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
+    if (resolution.type === 'external') {
+      throw { status: 501, message: 'Historique trades indisponible pour ce marché externe' };
+    }
 
     // Vérifier si MongoDB est disponible
     if (!mongoClient.isConnected) {
       throw { status: 503, message: 'MongoDB non disponible - Utilisez /api/v1/trades pour données récentes' };
     }
 
-    // Récupérer depuis MongoDB
-    const symbol = formatPairKey(pair.base, pair.counter);
+    const symbol = resolution.symbol;
     const trades = await mongoClient.getTrades(symbol, limit, startTime, endTime);
 
     return {
@@ -631,7 +924,7 @@ const routes = {
 };
 
 // Serveur HTTP
-const server = http.createServer(async (req, res) => {
+async function requestHandler(req, res) {
   const parsedUrl = url.parse(req.url, true);
   const pathname = parsedUrl.pathname;
   const params = parsedUrl.query;
@@ -689,30 +982,45 @@ const server = http.createServer(async (req, res) => {
     }));
     console.error(`❌ Erreur API ${pathname}:`, err);
   }
-});
+}
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`✅ Market Data API lancée sur http://0.0.0.0:${PORT}`);
-  console.log(`📡 Endpoints disponibles :`);
-  console.log(`   GET /api/v1/markets`);
-  console.log(`   GET /api/v1/markets/all`);
-  console.log(`   GET /api/v1/ticker?pair=XCS_XRP`);
-  console.log(`   GET /api/v1/orderbook?pair=XCS_XRP&limit=20`);
-  console.log(`   GET /api/v1/trades?pair=XCS_XRP&limit=50`);
-  console.log(`   GET /api/v1/klines?pair=XCS_XRP&interval=1h&limit=100`);
-  console.log(`   GET /api/v1/depth?pair=XCS_XRP`);
-  console.log(`   GET /api/v1/indicators?pair=XCS_XRP&indicators=sma20,ema12,rsi`);
-  console.log(`📦 Endpoints MongoDB (nouveaux) :`);
-  console.log(`   GET /api/v1/klines/history?pair=XCS_XRP&interval=1h&limit=1000`);
-  console.log(`   GET /api/v1/trades/history?pair=XCS_XRP&limit=1000`);
-  console.log(`   GET /api/v1/stats/mongodb`);
-});
+function createMarketDataServer() {
+  return http.createServer(requestHandler);
+}
 
-// Graceful shutdown
-process.on('SIGINT', () => {
-  console.log('\n🛑 Arrêt de Market Data API...');
-  server.close(() => {
-    console.log('✅ Market Data API arrêtée');
-    process.exit(0);
+const server = createMarketDataServer();
+
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`✅ Market Data API lancée sur http://0.0.0.0:${PORT}`);
+    console.log(`📡 Endpoints disponibles :`);
+    console.log(`   GET /api/v1/markets`);
+    console.log(`   GET /api/v1/markets/all`);
+    console.log(`   GET /api/v1/ticker?pair=XCS_XRP`);
+    console.log(`   GET /api/v1/orderbook?pair=XCS_XRP&limit=20`);
+    console.log(`   GET /api/v1/trades?pair=XCS_XRP&limit=50`);
+    console.log(`   GET /api/v1/klines?pair=XCS_XRP&interval=1h&limit=100`);
+    console.log(`   GET /api/v1/depth?pair=XCS_XRP`);
+    console.log(`   GET /api/v1/indicators?pair=XCS_XRP&indicators=sma20,ema12,rsi`);
+    console.log(`   GET /api/v1/forex (ou /api/v1/forex/EUR_USD)`);
+    console.log(`   GET /api/v1/commodities (ou /api/v1/commodities/GOLD_USD)`);
+    console.log(`📦 Endpoints MongoDB (nouveaux) :`);
+    console.log(`   GET /api/v1/klines/history?pair=XCS_XRP&interval=1h&limit=1000`);
+    console.log(`   GET /api/v1/trades/history?pair=XCS_XRP&limit=1000`);
+    console.log(`   GET /api/v1/stats/mongodb`);
   });
-});
+
+  process.on('SIGINT', () => {
+    console.log('\n🛑 Arrêt de Market Data API...');
+    server.close(() => {
+      console.log('✅ Market Data API arrêtée');
+      process.exit(0);
+    });
+  });
+}
+
+module.exports = {
+  routes,
+  requestHandler,
+  createMarketDataServer
+};

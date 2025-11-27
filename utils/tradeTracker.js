@@ -1,8 +1,7 @@
-const { connectXRPL } = require('../services/xrplClient');
-const { matchesPair } = require('./xrplHelpers');
-const settings = require('../config/settings.json');
+const { createSubscriber } = require('./cacheClient');
 const displayPairsConfig = require('../config/displayPairs.json');
 const dexPairs = { pairs: displayPairsConfig.categories.xcannes_pairs };
+const { mongoClient } = require('./mongoClient');
 
 /**
  * Tracker des trades en temps réel depuis XRPL
@@ -12,143 +11,117 @@ class TradeTracker {
   constructor() {
     this.trades = new Map(); // Map<pairKey, Trade[]>
     this.stats24h = new Map(); // Map<pairKey, Stats>
-    this.client = null;
     this.maxTradesPerPair = 1000; // Garder les 1000 derniers trades
-    this.txCount = 0;
-    this.matchCount = 0;
-    this.lastLogTime = Date.now();
+    this.subscriber = null;
+    this.isReady = false;
   }
 
   async connect() {
-    if (!this.client) {
-      this.client = await connectXRPL();
-      console.log('✅ TradeTracker connecté au XRPL');
-      await this.startListening();
+    if (this.isReady) return;
+
+    await this.bootstrapFromMongo();
+    await this.startListening();
+    this.isReady = true;
+  }
+
+  async bootstrapFromMongo() {
+    try {
+      const db = await mongoClient.connect();
+      if (!db) {
+        console.warn('⚠️ TradeTracker: MongoDB indisponible, bootstrap sauté');
+        return;
+      }
+
+      console.log('📦 TradeTracker: bootstrap des trades depuis MongoDB...');
+
+      for (const pair of dexPairs.pairs) {
+        const pairKey = `${pair.base}_${pair.counter}`;
+        try {
+          const trades = await mongoClient.getTrades(pairKey, this.maxTradesPerPair);
+          trades.reverse().forEach(trade => {
+            const normalized = this.normalizeMongoTrade(trade, pair);
+            if (normalized) {
+              this.addTrade(pair, normalized);
+            }
+          });
+          console.log(`  • ${pairKey}: ${trades.length} trades chargés`);
+        } catch (err) {
+          console.warn(`⚠️ TradeTracker bootstrap ${pairKey} échoué:`, err.message);
+        }
+      }
+    } catch (err) {
+      console.warn('⚠️ TradeTracker: erreur bootstrap Mongo:', err.message);
     }
   }
 
   async startListening() {
-    // S'abonner aux transactions validées
-    await this.client.request({
-      command: 'subscribe',
-      streams: ['transactions']
+    const channels = dexPairs.pairs.map(pair => `trade:update:${pair.base}_${pair.counter}`);
+
+    this.subscriber = await createSubscriber(channels, (payload, channel) => {
+      if (!payload) return;
+      const pairMatch = channel.split(':').pop();
+      const pair = dexPairs.pairs.find(p => `${p.base}_${p.counter}` === pairMatch);
+      if (!pair) return;
+      const trade = this.normalizeIncomingTrade(payload, pair);
+      if (!trade) return;
+
+      this.addTrade(pair, trade);
+      this.updateStats24h(pair, trade);
     });
 
-    this.client.on('transaction', (tx) => {
-      this.handleTransaction(tx);
-    });
-
-    // Logger les stats toutes les minutes
-    setInterval(() => {
-      const elapsed = Math.floor((Date.now() - this.lastLogTime) / 1000);
-      console.log(`📊 TradeTracker: ${this.txCount} TX reçues, ${this.matchCount} matchées (${elapsed}s)`);
-      this.txCount = 0;
-      this.matchCount = 0;
-      this.lastLogTime = Date.now();
-    }, 60000);
-
-    console.log('📡 TradeTracker en écoute des transactions XRPL');
-    console.log(`📌 Monitoring ${dexPairs.pairs.length} paires DEX`);
-  }
-
-  handleTransaction(tx) {
-    this.txCount++;
-    
-    if (tx.engine_result !== 'tesSUCCESS') return;
-    
-    const transaction = tx.transaction;
-    if (!transaction) return;
-
-    // Détecter les OfferCreate (trades)
-    if (transaction.TransactionType === 'OfferCreate') {
-      this.processOfferCreate(tx);
-    }
-
-    // Détecter les OfferCancel
-    if (transaction.TransactionType === 'OfferCancel') {
-      // On pourrait tracker les annulations
+    if (this.subscriber) {
+      console.log('📡 TradeTracker abonné aux flux Redis trades');
+    } else {
+      console.warn('⚠️ TradeTracker: aucun abonnement Redis actif (mode dégradé)');
     }
   }
 
-  processOfferCreate(tx) {
-    const t = tx.transaction;
-    const meta = tx.meta;
+  normalizeMongoTrade(trade, pair) {
+    if (!trade) return null;
+    const timestamp = trade.timestamp instanceof Date
+      ? Math.floor(trade.timestamp.getTime() / 1000)
+      : Math.floor(new Date(trade.timestamp).getTime() / 1000);
 
-    // Extraire les montants
-    const takerGets = t.TakerGets;
-    const takerPays = t.TakerPays;
-
-    if (!takerGets || !takerPays) return;
-
-    // Matcher avec TOUTES les paires DEX (pas seulement settings.pairs)
-    for (const pair of dexPairs.pairs) {
-      if (matchesPair(takerGets, takerPays, pair)) {
-        this.matchCount++;
-        const trade = this.extractTradeData(t, tx, pair);
-        this.addTrade(pair, trade);
-        this.updateStats24h(pair, trade);
-        break;
-      }
-    }
-  }
-
-  extractTradeData(transaction, tx, pair) {
-    const parseAmount = (amount) => {
-      if (typeof amount === 'string') {
-        return parseFloat(amount) / 1_000_000; // XRP drops
-      }
-      return parseFloat(amount.value || 0);
+    const normalized = {
+      id: trade.txHash || `${pair.base}_${pair.counter}_${timestamp}`,
+      timestamp,
+      price: parseFloat(trade.price),
+      amount: parseFloat(trade.amount || trade.tradedGets || 0),
+      total: parseFloat(trade.total || trade.price * (trade.amount || 0)),
+      side: trade.side || (trade.tradeType === 'sell' ? 'sell' : 'buy'),
+      txHash: trade.txHash,
+      account: trade.account,
+      tradeType: trade.tradeType || 'history'
     };
 
-    const gets = parseAmount(transaction.TakerGets);
-    const pays = parseAmount(transaction.TakerPays);
+    if (!Number.isFinite(normalized.price) || !Number.isFinite(normalized.amount)) {
+      return null;
+    }
+    return normalized;
+  }
 
-    // Déterminer le prix et le side
-    let price, amount, side;
+  normalizeIncomingTrade(payload, pair) {
+    const timestamp = payload.timestamp instanceof Date
+      ? Math.floor(payload.timestamp.getTime() / 1000)
+      : Math.floor(new Date(payload.timestamp).getTime() / 1000);
 
-    const getsIsBase = this.isBaseCurrency(transaction.TakerGets, pair);
-    
-    if (getsIsBase) {
-      // TakerGets = base, TakerPays = counter
-      price = pays / gets;
-      amount = gets;
-      side = 'sell'; // Maker vend la base
-    } else {
-      // TakerGets = counter, TakerPays = base
-      price = gets / pays;
-      amount = pays;
-      side = 'buy'; // Maker achète la base
+    const price = parseFloat(payload.price);
+    const amount = parseFloat(payload.amount || payload.tradedGets || 0);
+    if (!Number.isFinite(price) || !Number.isFinite(amount) || amount <= 0 || price <= 0) {
+      return null;
     }
 
     return {
-      id: tx.transaction.hash || `${Date.now()}_${Math.random()}`,
-      timestamp: this.rippleTimeToUnix(tx.transaction.date || Date.now()),
-      price: price,
-      amount: amount,
-      total: price * amount,
-      side: side,
-      txHash: tx.transaction.hash,
-      account: tx.transaction.Account
+      id: payload.txHash || `${pair.base}_${pair.counter}_${timestamp}_${Math.random().toString(36).substring(2, 8)}`,
+      timestamp,
+      price,
+      amount,
+      total: parseFloat(payload.total || price * amount),
+      side: payload.side || (payload.tradeType === 'complete' ? 'sell' : 'buy'),
+      txHash: payload.txHash,
+      account: payload.account,
+      tradeType: payload.tradeType || 'live'
     };
-  }
-
-  isBaseCurrency(amount, pair) {
-    if (typeof amount === 'string') {
-      return pair.base === 'XRP';
-    }
-    
-    // Gérer les codes hexadécimaux
-    let currency = amount.currency;
-    if (currency && currency.length === 40) {
-      currency = Buffer.from(currency, 'hex').toString('utf8').replace(/\0/g, '');
-    }
-    
-    return currency === pair.base;
-  }
-
-  rippleTimeToUnix(rippleTime) {
-    // Ripple epoch: 1er janvier 2000
-    return rippleTime + 946684800;
   }
 
   addTrade(pair, trade) {
@@ -254,10 +227,15 @@ class TradeTracker {
   }
 
   async disconnect() {
-    if (this.client && this.client.isConnected()) {
-      await this.client.disconnect();
-      console.log('🛑 TradeTracker déconnecté');
+    if (this.subscriber) {
+      try {
+        await this.subscriber.disconnect();
+      } catch (err) {
+        console.warn('⚠️ TradeTracker: erreur lors de la déconnexion du subscriber:', err.message);
+      }
+      this.subscriber = null;
     }
+    this.isReady = false;
   }
 }
 

@@ -1,12 +1,12 @@
 {
-  "description": "Paires actives XRPL sur le DEX Xcannes (3 paires configurées)",
+  "description": "Paires actives XRPL sur le DEX Xcannes",
   "categories": {
     "xcannes_pairs": [
       {
         "name": "XRP/RLUSD",
         "base": "XRP",
         "counter": "RLUSD",
-        "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
+        "counterIssuer": "rLSnM5KHoCZXgXX8jYzuqg1cRtmCE1XMhC",
         "source": "Ripple",
         "description": "XRP vs Ripple USD - Stablecoin officiel",
         "icon": "🏦",
@@ -16,7 +16,7 @@
         "name": "XCS/XRP",
         "base": "XCS",
         "counter": "XRP",
-        "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
+        "issuer": "rBXXYQ3e4JmLtDaSUgmLvtKC5dYvmCggxX",
         "source": "Xcannes",
         "description": "Token Xcannes vs XRP",
         "icon": "💎",
@@ -26,18 +26,91 @@
         "name": "XCS/RLUSD",
         "base": "XCS",
         "counter": "RLUSD",
-        "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
-        "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
+        "issuer": "rBXXYQ3e4JmLtDaSUgmLvtKC5dYvmCggxX",
+        "counterIssuer": "rLSnM5KHoCZXgXX8jYzuqg1cRtmCE1XMhC",
         "source": "Xcannes",
         "description": "Token Xcannes vs Ripple USD",
-        "icon": "�",
-        "recommended": true
+        "icon": "💶",
+      "recommended": true
+    }
+    ],
+    "external_markets": [
+      {
+        "name": "EUR/USD",
+        "base": "EUR",
+        "counter": "USD",
+        "source": "pyth",
+        "description": "Forex spot EUR/USD (oracle PYTH)",
+        "icon": "💱"
+      },
+      {
+        "name": "GBP/USD",
+        "base": "GBP",
+        "counter": "USD",
+        "source": "pyth",
+        "description": "Forex spot GBP/USD (oracle PYTH)",
+        "icon": "💷"
+      },
+      {
+        "name": "EUR/GBP",
+        "base": "EUR",
+        "counter": "GBP",
+        "source": "pyth",
+        "description": "Forex spot EUR/GBP (oracle PYTH)",
+        "icon": "💶"
+      },
+      {
+        "name": "XAU/USD",
+        "base": "XAU",
+        "counter": "USD",
+        "source": "pyth",
+        "description": "Gold spot (oracle PYTH)",
+        "icon": "🥇"
+      },
+      {
+        "name": "XAG/USD",
+        "base": "XAG",
+        "counter": "USD",
+        "source": "pyth",
+        "description": "Silver spot (oracle PYTH)",
+        "icon": "🥈"
+      },
+      {
+        "name": "XPT/USD",
+        "base": "XPT",
+        "counter": "USD",
+        "source": "pyth",
+        "description": "Platinum spot (oracle PYTH)",
+        "icon": "⚪"
+      },
+      {
+        "name": "XPD/USD",
+        "base": "XPD",
+        "counter": "USD",
+        "source": "pyth",
+        "description": "Palladium spot (oracle PYTH)",
+        "icon": "⚫"
+      },
+      {
+        "name": "OIL/USD",
+        "base": "OIL",
+        "counter": "USD",
+        "source": "pyth",
+        "description": "WTI Crude Oil spot (oracle PYTH)",
+        "icon": "🛢️"
       }
     ]
   },
   "quickAccess": [
     "XRP/RLUSD",
     "XCS/XRP",
-    "XCS/RLUSD"
+    "XCS/RLUSD",
+    "EUR/USD",
+    "GBP/USD",
+    "XAU/USD",
+    "XAG/USD",
+    "XPT/USD",
+    "XPD/USD",
+    "OIL/USD"
   ]
 }

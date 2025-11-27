@@ -1,24 +1,21 @@
 {
-  "wallets": [
-    "sXXXXXXXXXXXXXXX",
-    "sYYYYYYYYYYYYYYY"
-  ],
+  "wallets": [],
   "pairs": [
     {
       "base": "XRP",
       "counter": "RLUSD",
-      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+      "counterIssuer": "rLSnM5KHoCZXgXX8jYzuqg1cRtmCE1XMhC"
     },
     {
       "base": "XCS",
       "counter": "XRP",
-      "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx"
+      "issuer": "rBXXYQ3e4JmLtDaSUgmLvtKC5dYvmCggxX"
     },
     {
       "base": "XCS",
       "counter": "RLUSD",
-      "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
-      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+      "issuer": "rBXXYQ3e4JmLtDaSUgmLvtKC5dYvmCggxX",
+      "counterIssuer": "rLSnM5KHoCZXgXX8jYzuqg1cRtmCE1XMhC"
     }
   ],
   "botSettings": {

@@ -110,6 +110,26 @@ class MongoDBClient {
       const marketStats = this.db.collection('market_stats');
       await marketStats.createIndex({ symbol: 1, date: -1 });
 
+      // Collection: orderbooks (rétention contrôlée)
+      const orderbooks = this.db.collection('orderbooks');
+      await orderbooks.createIndex({ pair: 1, timestamp: -1 });
+      const orderbookTtl = parseInt(process.env.ORDERBOOK_HISTORY_TTL_SECONDS || String(7 * 24 * 3600), 10);
+      if (orderbookTtl > 0) {
+        await orderbooks.createIndex({ createdAt: 1 }, { expireAfterSeconds: orderbookTtl });
+      }
+
+      // Collections PYTH
+      const pythPrices = this.db.collection('pyth_prices');
+      await pythPrices.createIndex({ symbol: 1, publishTime: -1 });
+      await pythPrices.createIndex({ publishTime: -1 });
+
+      const pythTimeframes = ['1m', '5m', '15m', '1h', '4h', '1d'];
+      for (const tf of pythTimeframes) {
+        const collection = this.db.collection(`pyth_candles_${tf}`);
+        await collection.createIndex({ symbol: 1, time: -1 });
+        await collection.createIndex({ time: -1 });
+      }
+
       console.log('✅ Indexes créés avec succès');
       
     } catch (error) {

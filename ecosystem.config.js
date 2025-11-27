@@ -40,7 +40,19 @@ module.exports = {
       "out_file": "./logs/api-out.log",
       "env": {
         "NODE_ENV": "production",
-        "API_PORT": "3001"
+        "API_PORT": process.env.API_PORT || "3001",
+        "REDIS_URL": process.env.REDIS_URL || "redis://127.0.0.1:6379",
+        "CACHE_DEFAULT_TTL": process.env.CACHE_DEFAULT_TTL || "10",
+        "CACHE_ORDERBOOK_TTL": process.env.CACHE_ORDERBOOK_TTL || "10",
+        "CACHE_TICKER_TTL": process.env.CACHE_TICKER_TTL || "5",
+        "ALLOWED_ORIGINS": process.env.ALLOWED_ORIGINS || "*",
+        "FRONTEND_URL": process.env.FRONTEND_URL || "https://xcannes.com",
+        "XUMM_API_KEY": process.env.XUMM_API_KEY,
+        "XUMM_API_SECRET": process.env.XUMM_API_SECRET,
+        "XUMM_RETURN_URL_WEB": process.env.XUMM_RETURN_URL_WEB || "https://xcannes.com/dex",
+        "STRIPE_SECRET_KEY": process.env.STRIPE_SECRET_KEY,
+        "STRIPE_WEBHOOK_SECRET": process.env.STRIPE_WEBHOOK_SECRET,
+        "XCS_PRICE_USD": process.env.XCS_PRICE_USD || "0.10"
       }
     },
     {
@@ -55,7 +67,16 @@ module.exports = {
       "out_file": "./logs/websocket-out.log",
       "env": {
         "NODE_ENV": "production",
-        "WS_PORT": "3002"
+        "WS_PORT": process.env.WS_PORT || "3002",
+        "REDIS_URL": process.env.REDIS_URL || "redis://127.0.0.1:6379",
+        "CACHE_DEFAULT_TTL": process.env.CACHE_DEFAULT_TTL || "10",
+        "CACHE_ORDERBOOK_TTL": process.env.CACHE_ORDERBOOK_TTL || "10",
+        "CACHE_TICKER_TTL": process.env.CACHE_TICKER_TTL || "5",
+        "XRPL_REQUEST_INTERVAL_MS": process.env.XRPL_REQUEST_INTERVAL_MS || "250",
+        "XRPL_REQUEST_MAX_RETRIES": process.env.XRPL_REQUEST_MAX_RETRIES || "3",
+        "XRPL_REQUEST_BACKOFF_MS": process.env.XRPL_REQUEST_BACKOFF_MS || "500",
+        "XRPL_REQUEST_MAX_BACKOFF_MS": process.env.XRPL_REQUEST_MAX_BACKOFF_MS || "5000",
+        "WS_ENABLE_XRPL_BACKUP": process.env.WS_ENABLE_XRPL_BACKUP || "false"
       }
     },
     {
@@ -71,6 +92,20 @@ module.exports = {
       "env": {
         "NODE_ENV": "production",
         "MARKET_API_PORT": "3003"
+      }
+    },
+    {
+      "name": "xcannes-pyth",
+      "script": "/root/xcannes-dex/services/pythPriceFeed.js",
+      "cwd": "/root/xcannes-dex",
+      "instances": 1,
+      "autorestart": true,
+      "watch": false,
+      "max_memory_restart": "200M",
+      "error_file": "./logs/pyth-error.log",
+      "out_file": "./logs/pyth-out.log",
+      "env": {
+        "NODE_ENV": "production"
       }
     },
     {
