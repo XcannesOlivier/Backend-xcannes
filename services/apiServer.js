@@ -16,7 +16,7 @@ const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
 const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
-const RLUSD_ISSUER = 'rLSnM5KHoCZXgXX8jYzuqg1cRtmCE1XMhC';
+const RLUSD_ISSUER = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 
 const stripeSecret = process.env.STRIPE_SECRET_KEY;
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -207,169 +207,15 @@ app.get('/pairs', async (_req, res) => {
   });
 });
 
-app.get('/orderbook', async (req, res) => {
-  try {
-    const base = req.query.base || 'XCS';
-    const counter = req.query.counter || 'XRP';
+// ===================================================================
+// ❌ ENDPOINT /orderbook SUPPRIMÉ (Code mort - 0 utilisation frontend)
+// Frontend utilise WebSocket (port 3002) pour les orderbooks LIVE
+// ===================================================================
 
-    const pair = settings.pairs.find(p => p.base === base && p.counter === counter);
-    if (!pair) {
-      return res.status(404).json({ error: 'Paire non trouvée' });
-    }
-
-    const cacheKey = `${pair.base}_${pair.counter}`;
-    const cached = await getJSON(`orderbook:${cacheKey}`);
-    if (cached) {
-      return res.json({ pair: `${base}/${counter}`, source: 'cache', ...cached });
-    }
-
-    const toCurrency = (code, issuer) => (code === 'XRP' ? { currency: 'XRP' } : { currency: code, issuer });
-
-    const response = await xrplRequest({
-      command: 'book_offers',
-      taker_gets: toCurrency(pair.base, pair.issuer),
-      taker_pays: toCurrency(pair.counter, pair.counterIssuer),
-      limit: 20,
-      ledger_index: 'validated',
-    });
-
-    res.json({
-      pair: `${base}/${counter}`,
-      offers: response.result.offers || [],
-      timestamp: new Date().toISOString(),
-    });
-  } catch (error) {
-    console.error('❌ /orderbook error', error);
-    res.status(500).json({ error: 'Erreur serveur' });
-  }
-});
-
-app.get('/stable-swap/pairs', async (_req, res) => {
-  res.json({
-    pairs: STABLE_SWAP_PAIRS.map((pair) => ({
-      id: pair.id,
-      label: pair.label,
-      description: pair.description,
-      provider: pair.provider || null,
-      from: pair.from,
-      to: pair.to,
-      minAmount: pair.minAmount,
-      maxAmount: pair.maxAmount,
-      feeBps: pair.feeBps,
-      orderbook: pair.orderbook.cacheKey,
-    })),
-  });
-});
-
-app.get('/stable-swap/quote', async (req, res) => {
-  try {
-    const from = String(req.query.from || '').toUpperCase();
-    const to = String(req.query.to || '').toUpperCase();
-    const amount = Number(req.query.amount || '0');
-
-    if (!from || !to || from === to) {
-      return res.status(400).json({ error: 'Invalid from/to parameters' });
-    }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({ error: 'Invalid amount parameter' });
-    }
-
-    const pair = STABLE_SWAP_PAIRS.find(
-      (p) =>
-        (p.from.currency === from && p.to.currency === to) ||
-        (p.from.currency === to && p.to.currency === from),
-    );
-
-    if (!pair) {
-      return res.status(404).json({ error: 'Pair not supported' });
-    }
-
-    if (amount < pair.minAmount || amount > pair.maxAmount) {
-      return res
-        .status(400)
-        .json({ error: `Amount must be between ${pair.minAmount} and ${pair.maxAmount}` });
-    }
-
-    const direct = pair.from.currency === from && pair.to.currency === to;
-    const reverse = pair.from.currency === to && pair.to.currency === from;
-    const direction = direct ? 'forward' : reverse ? 'reverse' : null;
-    if (!direction) {
-      return res.status(400).json({ error: 'Unsupported direction for this pair' });
-    }
-
-    let orderbook =
-      normalizeOrderbook(await getJSON(`orderbook:${pair.orderbook.cacheKey}`), pair.orderbook.cacheKey) ||
-      normalizeOrderbook(
-        await fetchOrderbook(
-          {
-            base: pair.orderbook.base,
-            counter: pair.orderbook.counter,
-            issuer: pair.orderbook.issuer,
-            counterIssuer: pair.orderbook.counterIssuer,
-          },
-          20,
-        ),
-        pair.orderbook.cacheKey,
-      );
-
-    if (!orderbook || orderbook.asks.length === 0 || orderbook.bids.length === 0) {
-      return res.status(503).json({ error: 'No liquidity available for this pair' });
-    }
-
-    const bestAsk = orderbook.asks[0].price;
-    const bestBid = orderbook.bids[0].price;
-    const midPrice = (bestAsk + bestBid) / 2;
-    const spread = bestAsk - bestBid;
-    const spreadPercent = spread / midPrice;
-
-    let rate; // to currency per 1 unit of "from"
-    if (direction === 'forward') {
-      // from RLUSD -> to XRP (orderbook price is RLUSD per XRP)
-      rate = 1 / midPrice;
-    } else {
-      rate = midPrice;
-    }
-
-    const amountOut = amount * rate;
-    const fee = (pair.feeBps / 10000) * amount;
-    const amountOutAfterFee = amountOut * (1 - pair.feeBps / 10000);
-
-    res.json({
-      pair: {
-        id: pair.id,
-        label: pair.label,
-        direction,
-        provider: pair.provider || null,
-        from: {
-          currency: from,
-          issuer: direct ? pair.from.issuer : pair.to.issuer,
-          icon: direct ? pair.from.icon : pair.to.icon,
-        },
-        to: {
-          currency: to,
-          issuer: direct ? pair.to.issuer : pair.from.issuer,
-          icon: direct ? pair.to.icon : pair.from.icon,
-        },
-      },
-      amountIn: amount,
-      amountOut,
-      amountOutAfterFee,
-      rate,
-      inverseRate: rate ? 1 / rate : null,
-      fee,
-      feePercent: pair.feeBps / 100,
-      spread,
-      spreadPercent,
-      bestAsk,
-      bestBid,
-      timestamp: orderbook.timestamp,
-      source: orderbook.source,
-    });
-  } catch (error) {
-    console.error('❌ /stable-swap/quote error', error);
-    res.status(500).json({ error: 'Failed to compute quote', message: error.message });
-  }
-});
+// ===================================================================
+// ❌ ENDPOINTS /stable-swap/* SUPPRIMÉS (Code mort - 0 utilisation frontend)
+// Aucun composant Swap dans le frontend
+// ===================================================================
 
 app.post('/xumm/connect', rateLimiters.xummConnect, async (req, res) => {
   const xumm = getXummClient();
@@ -658,55 +504,8 @@ process.on('SIGINT', () => {
     process.exit(0);
   });
 });
-const STABLE_SWAP_PAIRS = [
-  {
-    id: 'RLUSD_XRP',
-    label: 'RLUSD ↔ XRP',
-    description: 'Exchange Ripple USD against XRP instantly',
-    provider: 'Ripple USD',
-    from: {
-      currency: 'RLUSD',
-      issuer: RLUSD_ISSUER,
-      icon: '🏦',
-    },
-    to: {
-      currency: 'XRP',
-      issuer: null,
-      icon: '⚡',
-    },
-    orderbook: {
-      base: 'XRP',
-      counter: 'RLUSD',
-      issuer: null,
-      counterIssuer: RLUSD_ISSUER,
-      cacheKey: 'XRP_RLUSD',
-    },
-    minAmount: 10,
-    maxAmount: 50000,
-    feeBps: 15,
-  },
-];
 
-function normalizeOrderbook(raw, fallbackKey) {
-  if (!raw) return null;
-  const mapRows = (rows = []) =>
-    rows
-      .map((row) => {
-        const price = Number(row.price);
-        const amount = Number(row.amount || row.quantity || 0);
-        const total =
-          row.total !== undefined ? Number(row.total) : Number((price || 0) * amount);
-        if (!Number.isFinite(price) || !Number.isFinite(amount)) {
-          return null;
-        }
-        return { price, amount, total };
-      })
-      .filter(Boolean);
-
-  return {
-    asks: mapRows(raw.asks),
-    bids: mapRows(raw.bids),
-    timestamp: raw.timestamp || Date.now(),
-    source: raw.source || (fallbackKey ? `orderbook:${fallbackKey}` : 'unknown'),
-  };
-}
+// ===================================================================
+// ❌ STABLE_SWAP_PAIRS et normalizeOrderbook SUPPRIMÉS
+// Configuration pour /stable-swap/* qui n'est plus utilisé
+// ===================================================================

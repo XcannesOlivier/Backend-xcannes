@@ -409,6 +409,146 @@
       "envVar": "PYTH_FEED_OIL_USD",
       "pythSymbol": "Energy.OIL/USD",
       "pythId": "0x925ca92ff005ae943c158e3563f59698ce7e75c5a8c8dd43303a0a154887b3e6"
+    },
+    {
+      "symbol": "AUD_CAD",
+      "displayName": "Australian Dollar / Canadian Dollar",
+      "base": "AUD",
+      "quote": "CAD",
+      "pythSymbol": "FX.AUD/CAD",
+      "pythId": "0x95330ad1bcac1bd79179fe59000bfe199ba3fe7f03254220548ef2d034bdf4d6",
+      "category": "forex",
+      "envVar": "PYTH_FEED_AUD_CAD"
+    },
+    {
+      "symbol": "AUD_CHF",
+      "displayName": "Australian Dollar / Swiss Franc",
+      "base": "AUD",
+      "quote": "CHF",
+      "pythSymbol": "FX.AUD/CHF",
+      "pythId": "0x56e94c0381e42a81a15a46daf35f59f391c074ef1770ef33829475c9b797b420",
+      "category": "forex",
+      "envVar": "PYTH_FEED_AUD_CHF"
+    },
+    {
+      "symbol": "AUD_NZD",
+      "displayName": "Australian Dollar / New Zealand Dollar",
+      "base": "AUD",
+      "quote": "NZD",
+      "pythSymbol": "FX.AUD/NZD",
+      "pythId": "0x67f98d83d2a5ae486d99bd2ab9da74b09f167fdd4928d4e1189f2360e6943522",
+      "category": "forex",
+      "envVar": "PYTH_FEED_AUD_NZD"
+    },
+    {
+      "symbol": "CAD_CHF",
+      "displayName": "Canadian Dollar / Swiss Franc",
+      "base": "CAD",
+      "quote": "CHF",
+      "pythSymbol": "FX.CAD/CHF",
+      "pythId": "0x4db9de9866f63172964e8fd048241253c62d50b73c6cba98ce65dd634c8fc6de",
+      "category": "forex",
+      "envVar": "PYTH_FEED_CAD_CHF"
+    },
+    {
+      "symbol": "CAD_JPY",
+      "displayName": "Canadian Dollar / Japanese Yen",
+      "base": "CAD",
+      "quote": "JPY",
+      "pythSymbol": "FX.CAD/JPY",
+      "pythId": "0x9e19cbf0b363b3ce3fa8533e171f449f605a7ca5bb272a9b80df4264591c4cbb",
+      "category": "forex",
+      "envVar": "PYTH_FEED_CAD_JPY"
+    },
+    {
+      "symbol": "EUR_CAD",
+      "displayName": "Euro / Canadian Dollar",
+      "base": "EUR",
+      "quote": "CAD",
+      "pythSymbol": "FX.EUR/CAD",
+      "pythId": "0xfec44951e54a606cbbca6fc7fb721c33bb54e4ae641a8a12d5df94313d635a12",
+      "category": "forex",
+      "envVar": "PYTH_FEED_EUR_CAD"
+    },
+    {
+      "symbol": "EUR_NZD",
+      "displayName": "Euro / New Zealand Dollar",
+      "base": "EUR",
+      "quote": "NZD",
+      "pythSymbol": "FX.EUR/NZD",
+      "pythId": "0x589174519ec8e38c11af84436f230bcf600fdb2c9c211303d0d578fda839ea60",
+      "category": "forex",
+      "envVar": "PYTH_FEED_EUR_NZD"
+    },
+    {
+      "symbol": "EUR_SEK",
+      "displayName": "Euro / Swedish Krona",
+      "base": "EUR",
+      "quote": "SEK",
+      "pythSymbol": "FX.EUR/SEK",
+      "pythId": "0x36c30f8e761825b74f40671ebb0bd9c9ebcc28f9f28bdc19b1e0cfad61be1442",
+      "category": "forex",
+      "envVar": "PYTH_FEED_EUR_SEK"
+    },
+    {
+      "symbol": "EUR_NOK",
+      "displayName": "Euro / Norwegian Krone",
+      "base": "EUR",
+      "quote": "NOK",
+      "pythSymbol": "FX.EUR/NOK",
+      "pythId": "0x19367df4d25080da5c5b7ea6f0e40e3f7347950a6b25245402b98f978fcfbf61",
+      "category": "forex",
+      "envVar": "PYTH_FEED_EUR_NOK"
+    },
+    {
+      "symbol": "GBP_CAD",
+      "displayName": "British Pound / Canadian Dollar",
+      "base": "GBP",
+      "quote": "CAD",
+      "pythSymbol": "FX.GBP/CAD",
+      "pythId": "0xff940d31a543df4485af8f08e81c638cab5af80e399d9928d34f73838a8a106b",
+      "category": "forex",
+      "envVar": "PYTH_FEED_GBP_CAD"
+    },
+    {
+      "symbol": "GBP_NZD",
+      "displayName": "British Pound / New Zealand Dollar",
+      "base": "GBP",
+      "quote": "NZD",
+      "pythSymbol": "FX.GBP/NZD",
+      "pythId": "0xb02ec3a90ad50a1e46006dd78a06b1ed70f38322c2cd2010c11f6a8c83c8eb33",
+      "category": "forex",
+      "envVar": "PYTH_FEED_GBP_NZD"
+    },
+    {
+      "symbol": "NZD_CAD",
+      "displayName": "New Zealand Dollar / Canadian Dollar",
+      "base": "NZD",
+      "quote": "CAD",
+      "pythSymbol": "FX.NZD/CAD",
+      "pythId": "0xc5f70bacad46457b551f4ae1e3b1d0bd15e9215a3ba857922c52db1b30f257ad",
+      "category": "forex",
+      "envVar": "PYTH_FEED_NZD_CAD"
+    },
+    {
+      "symbol": "NZD_CHF",
+      "displayName": "New Zealand Dollar / Swiss Franc",
+      "base": "NZD",
+      "quote": "CHF",
+      "pythSymbol": "FX.NZD/CHF",
+      "pythId": "0x861aca593c85b50f149ddea3221c8c690c078629ed1b0ed0f2971069684919ec",
+      "category": "forex",
+      "envVar": "PYTH_FEED_NZD_CHF"
+    },
+    {
+      "symbol": "NZD_JPY",
+      "displayName": "New Zealand Dollar / Japanese Yen",
+      "base": "NZD",
+      "quote": "JPY",
+      "pythSymbol": "FX.NZD/JPY",
+      "pythId": "0x40f3b8fa7d81f3087ebbe2fd2ad56cd9fa10327e262ca98f3cefdcbf92f94f2f",
+      "category": "forex",
+      "envVar": "PYTH_FEED_NZD_JPY"
     }
   ]
 }

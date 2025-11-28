@@ -9,7 +9,10 @@
     "restart": "pm2 restart ecosystem.config.js",
     "logs": "pm2 logs",
     "status": "pm2 status",
-    "test": "node --test tests"
+    "test": "node --test tests",
+    "validate:config": "node scripts/validateConfig.js",
+    "check:env": "node scripts/checkEnv.js",
+    "test:smoke": "node scripts/smokeTests.js"
   },
   "dependencies": {
     "axios": "^1.13.2",

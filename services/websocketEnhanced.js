@@ -8,6 +8,9 @@ const settings = require('../config/settings.json');
 const { getJSON, createSubscriber } = require('../utils/cacheClient');
 const pythFeeds = require('../config/pythFeeds.json');
 
+console.log(`[DEBUG] pythFeeds keys:`, Object.keys(pythFeeds));
+console.log(`[DEBUG] pythFeeds.feeds length:`, pythFeeds?.feeds?.length);
+
 const WS_PORT = process.env.WS_PORT || 3002;
 const ENABLE_XRPL_BACKUP = process.env.WS_ENABLE_XRPL_BACKUP === 'true';
 const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
@@ -64,6 +67,8 @@ const externalFeeds = (pythFeeds.feeds || []).map((feed) => ({
   symbol: feed.symbol.toUpperCase()
 }));
 const externalFeedMap = new Map(externalFeeds.map((feed) => [feed.symbol, feed]));
+
+console.log(`📋 Chargé ${externalFeeds.length} feeds Pyth depuis pythFeeds.json`);
 
 function toMillis(value) {
   if (!value) return Date.now();
@@ -433,13 +438,17 @@ function subscribeToPythPrices() {
     return;
   }
 
+  console.log(`🔔 Abonnement Redis channel: ${PYTH_PRICE_CHANNEL} pour ${externalFeeds.length} feeds`);
+
   redisSubscriberControllers.push(createResilientSubscriber(PYTH_PRICE_CHANNEL, (payload) => {
+    console.log('[Redis→WS] 📡 Message Pyth reçu:', payload?.symbol);
     if (!payload || !payload.symbol) {
       return;
     }
     const symbol = String(payload.symbol).toUpperCase();
     const feed = externalFeedMap.get(symbol);
     if (!feed) {
+      console.log(`⚠️  Feed ${symbol} non trouvé dans externalFeedMap`);
       return;
     }
     saveExternalPrice(feed, payload);

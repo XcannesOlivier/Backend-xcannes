@@ -88,7 +88,7 @@ function normalizeExternalPrice(feed, payload) {
 async function getExternalPrice(feed) {
   const cacheKey = `${feed.category}:${feed.symbol}`;
   const cached = cache.external.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < 4000) {
+  if (cached && Date.now() - cached.timestamp < 1500) { // 1.5s au lieu de 4s
     return cached.data;
   }
 
@@ -332,6 +332,22 @@ const routes = {
     }
 
     const data = await listExternalPrices('commodity');
+    return { success: true, data };
+  },
+
+  // GET /api/v1/crypto - Prix crypto via PYTH
+  '/api/v1/crypto': async (params) => {
+    const symbolParam = (params.symbol || params.pair || '').toUpperCase();
+    if (symbolParam) {
+      const feed = externalFeedMap.get(symbolParam);
+      if (!feed || feed.category !== 'crypto') {
+        throw { status: 404, message: 'Flux crypto inconnu' };
+      }
+      const data = await getExternalPrice(feed);
+      return { success: true, data };
+    }
+
+    const data = await listExternalPrices('crypto');
     return { success: true, data };
   },
 
@@ -755,7 +771,7 @@ const routes = {
     return {
       success: true,
       data: {
-        symbol: formatPairKey(pair.base, pair.counter),
+        symbol: formatPairKey(resolution.pair.base, resolution.pair.counter),
         bids: bidDepth,
         asks: askDepth,
         timestamp: Date.now()

@@ -6,7 +6,7 @@
         "name": "XRP/RLUSD",
         "base": "XRP",
         "counter": "RLUSD",
-        "counterIssuer": "rLSnM5KHoCZXgXX8jYzuqg1cRtmCE1XMhC",
+        "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
         "source": "Ripple",
         "description": "XRP vs Ripple USD - Stablecoin officiel",
         "icon": "🏦",
@@ -16,7 +16,7 @@
         "name": "XCS/XRP",
         "base": "XCS",
         "counter": "XRP",
-        "issuer": "rBXXYQ3e4JmLtDaSUgmLvtKC5dYvmCggxX",
+        "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
         "source": "Xcannes",
         "description": "Token Xcannes vs XRP",
         "icon": "💎",
@@ -26,13 +26,13 @@
         "name": "XCS/RLUSD",
         "base": "XCS",
         "counter": "RLUSD",
-        "issuer": "rBXXYQ3e4JmLtDaSUgmLvtKC5dYvmCggxX",
-        "counterIssuer": "rLSnM5KHoCZXgXX8jYzuqg1cRtmCE1XMhC",
+        "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
+        "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
         "source": "Xcannes",
         "description": "Token Xcannes vs Ripple USD",
         "icon": "💶",
-      "recommended": true
-    }
+        "recommended": true
+      }
     ],
     "external_markets": [
       {

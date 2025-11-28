@@ -109,6 +109,22 @@ module.exports = {
       }
     },
     {
+      "name": "xcannes-fawaz-forex",
+      "script": "/root/xcannes-dex/services/fawazForexFeed.js",
+      "cwd": "/root/xcannes-dex",
+      "instances": 1,
+      "autorestart": true,
+      "watch": false,
+      "max_memory_restart": "200M",
+      "error_file": "./logs/fawaz-forex-error.log",
+      "out_file": "./logs/fawaz-forex-out.log",
+      "env": {
+        "NODE_ENV": "production",
+        "FAWAZ_UPDATE_INTERVAL_HOURS": "24",
+        "FAWAZ_REQUEST_TIMEOUT_MS": "10000"
+      }
+    },
+    {
       "name": "xcannes-frontend",
       "script": "npm",
       "args": "start",
