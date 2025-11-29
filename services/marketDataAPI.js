@@ -193,6 +193,161 @@ async function fetchExternalCandles(symbol, interval, limit, startTime, endTime)
   }));
 }
 
+/**
+ * 🔁 Série EOD Fawaz pour une paire fiat générique BASE/QUOTE
+ * Source: collection forex_prices_eod (USD/XXX)
+ */
+async function getFawazEodSeries(base, quote, days = 365) {
+  if (!mongoClient.isConnected) {
+    throw { status: 503, message: 'MongoDB requis pour forex EOD' };
+  }
+
+  const BASE = String(base || '').toUpperCase();
+  const QUOTE = String(quote || '').toUpperCase();
+
+  if (!BASE || !QUOTE) {
+    throw { status: 400, message: 'Paramètres base et quote requis' };
+  }
+
+  if (BASE === QUOTE) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    return [{
+      time: nowSec,
+      open: 1,
+      high: 1,
+      low: 1,
+      close: 1,
+      volume: 0
+    }];
+  }
+
+  const coll = mongoClient.db.collection('forex_prices_eod');
+  const now = new Date();
+  const fromDate = new Date(now.getTime() - Math.max(1, days) * 24 * 3600 * 1000);
+
+  async function fetchSymbol(symbol) {
+    return coll.find({
+      symbol,
+      timestamp: { $gte: fromDate }
+    }).sort({ timestamp: 1 }).toArray();
+  }
+
+  if (BASE === 'USD') {
+    const docs = await fetchSymbol(`USD/${QUOTE}`);
+    let prevClose = null;
+    return docs.map((d) => {
+      const t = d.timestamp instanceof Date ? d.timestamp : new Date(d.timestamp);
+      const time = Math.floor(t.getTime() / 1000);
+      const close = Number(d.price) || 0;
+      const open = prevClose != null ? prevClose : close;
+      const high = Math.max(open, close);
+      const low = Math.min(open, close);
+      prevClose = close;
+      return {
+        time,
+        open,
+        high,
+        low,
+        close,
+        volume: 0
+      };
+    });
+  }
+
+  if (QUOTE === 'USD') {
+    const docs = await fetchSymbol(`USD/${BASE}`);
+    let prevClose = null;
+    return docs.map((d) => {
+      const t = d.timestamp instanceof Date ? d.timestamp : new Date(d.timestamp);
+      const time = Math.floor(t.getTime() / 1000);
+      const p = Number(d.price) || 0;
+      const close = p > 0 ? 1 / p : 0;
+      const open = prevClose != null ? prevClose : close;
+      const high = Math.max(open, close);
+      const low = Math.min(open, close);
+      prevClose = close;
+      return {
+        time,
+        open,
+        high,
+        low,
+        close,
+        volume: 0
+      };
+    });
+  }
+
+  // Cross: BASE/QUOTE = (USD/QUOTE) / (USD/BASE)
+  const [baseDocs, quoteDocs] = await Promise.all([
+    fetchSymbol(`USD/${BASE}`),
+    fetchSymbol(`USD/${QUOTE}`)
+  ]);
+
+  const baseByDate = new Map(baseDocs.map(d => [d.date, d]));
+  const quoteByDate = new Map(quoteDocs.map(d => [d.date, d]));
+
+  const dates = Array.from(
+    new Set([...baseByDate.keys()].filter(d => quoteByDate.has(d)))
+  ).sort();
+
+  let prevClose = null;
+  return dates.map((dateStr) => {
+    const b = baseByDate.get(dateStr);
+    const q = quoteByDate.get(dateStr);
+    const pb = Number(b.price) || 0;
+    const pq = Number(q.price) || 0;
+    const close = (pb > 0 && pq > 0) ? (pq / pb) : 0;
+
+    const t = b.timestamp instanceof Date ? b.timestamp : new Date(b.timestamp);
+    const time = Math.floor(t.getTime() / 1000);
+    const open = prevClose != null ? prevClose : close;
+    const high = Math.max(open, close);
+    const low = Math.min(open, close);
+    prevClose = close;
+
+    return {
+      time,
+      open,
+      high,
+      low,
+      close,
+      volume: 0
+    };
+  });
+}
+
+/**
+ * 📃 Liste des devises disponibles dans forex_prices_eod
+ * Retourne un tableau [{ code, name, symbol }]
+ */
+async function listFawazCurrencies() {
+  if (!mongoClient.isConnected) {
+    throw { status: 503, message: 'MongoDB requis pour forex EOD' };
+  }
+
+  const coll = mongoClient.db.collection('forex_prices_eod');
+  const quotes = await coll.distinct('quote');
+
+  const results = [];
+  for (const code of quotes) {
+    const doc = await coll.findOne({ quote: code }, { sort: { timestamp: -1 } });
+    if (!doc) continue;
+    const name =
+      typeof doc.name === 'string'
+        ? doc.name.split('/')[1]?.trim() || doc.name
+        : code;
+    results.push({
+      code,
+      name,
+      symbol: doc.symbol
+    });
+  }
+
+  // Trier alphabétiquement par code
+  results.sort((a, b) => a.code.localeCompare(b.code));
+  return results;
+}
+
 // Routes
 const routes = {
   // GET /health - Health check
@@ -349,6 +504,35 @@ const routes = {
 
     const data = await listExternalPrices('crypto');
     return { success: true, data };
+  },
+
+  // GET /api/v1/fx/currencies - Liste des devises Fawaz disponibles
+  '/api/v1/fx/currencies': async () => {
+    const currencies = await listFawazCurrencies();
+    return {
+      success: true,
+      data: currencies
+    };
+  },
+
+  // GET /api/v1/fx/eod - Bougies EOD Fawaz pour une paire fiat générique
+  '/api/v1/fx/eod': async (params) => {
+    const base = String(params.base || params.from || 'USD').toUpperCase();
+    const quote = String(params.quote || params.to || 'EUR').toUpperCase();
+    const days = Math.min(Math.max(parseInt(params.days || '365', 10), 1), 3650);
+
+    const candles = await getFawazEodSeries(base, quote, days);
+
+    return {
+      success: true,
+      data: {
+        base,
+        quote,
+        symbol: `${base}/${quote}`,
+        days,
+        candles
+      }
+    };
   },
 
   // GET /api/v1/ticker/:pair - Prix + stats 24h
@@ -970,6 +1154,12 @@ async function requestHandler(req, res) {
     }
     else if (pathname === '/api/v1/stats/mongodb') {
       route = '/api/v1/stats/mongodb';
+    }
+    else if (pathname === '/api/v1/fx/currencies') {
+      route = '/api/v1/fx/currencies';
+    }
+    else if (pathname === '/api/v1/fx/eod') {
+      route = '/api/v1/fx/eod';
     }
     // Pour les routes avec paramètres (/api/v1/ticker/XCS_XRP)
     else if (parts.length > 4) {
