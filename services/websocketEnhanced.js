@@ -108,11 +108,14 @@ function saveExternalPrice(feed, payload, { broadcast = true } = {}) {
   bucket.set(feed.symbol, normalized);
   marketCache.lastUpdated.set(`${feed.category}:${feed.symbol}`, Date.now());
   if (broadcast) {
-    broadcastToChannel(`${feed.category}:${feed.symbol}`, {
+    // ✅ Broadcast à TOUS les clients connectés (pas seulement les abonnés)
+    // Car les prix externes changent fréquemment et tous les clients peuvent en avoir besoin
+    const message = {
       type: feed.category,
       channel: `${feed.category}:${feed.symbol}`,
       data: normalized
-    });
+    };
+    broadcastToAll(message);
   }
   return normalized;
 }
@@ -337,14 +340,19 @@ function createResilientSubscriber(channels, handler, options = {}) {
   connect();
 
   return {
-    stop() {
+    async stop() {
       stopped = true;
       if (subscriberInstance) {
         try {
-          subscriberInstance.disconnect?.();
-          subscriberInstance.quit?.();
+          // Vérifier si le client est encore connecté avant de fermer
+          if (subscriberInstance.isOpen && subscriberInstance.isReady) {
+            await subscriberInstance.disconnect();
+          }
         } catch (err) {
-          console.warn(`[RedisSub] ${label} arrêt: ${err.message}`);
+          // Ignorer silencieusement les erreurs de fermeture
+          // Le client est probablement déjà fermé
+        } finally {
+          subscriberInstance = null;
         }
       }
     }
@@ -913,7 +921,7 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} indisponible pour ${requestedPair}` }));
             return;
           }
-        } else if ((channel === 'forex' || channel === 'commodities') && !isExternalSymbol) {
+        } else if ((channel === 'forex' || channel === 'commodity' || channel === 'commodities' || channel === 'crypto') && !isExternalSymbol) {
           ws.send(JSON.stringify({ type: 'error', message: `Flux externe ${requestedPair} inconnu` }));
           return;
         }
@@ -984,14 +992,19 @@ wss.on('connection', (ws, req) => {
               }
             }));
           }
-        } else if (channel === 'forex' || channel === 'commodities') {
+        } else if (channel === 'forex' || channel === 'commodity' || channel === 'commodities' || channel === 'crypto') {
           const feed = externalFeedMap.get(requestedPair);
-          if (!feed || feed.category !== channel) {
+          
+          // Normaliser le channel pour la comparaison avec feed.category
+          let normalizedChannel = channel;
+          if (channel === 'commodities') normalizedChannel = 'commodity';
+          
+          if (!feed || feed.category !== normalizedChannel) {
             ws.send(JSON.stringify({ type: 'error', message: `Flux ${channel} inconnu` }));
             return;
           }
 
-          const bucket = channel === 'forex' ? marketCache.forex : marketCache.commodities;
+          const bucket = feed.category === 'forex' ? marketCache.forex : marketCache.commodities;
           let payload = bucket.get(requestedPair);
           if (!payload) {
             payload = await hydrateExternalPrice(feed);
@@ -1262,19 +1275,21 @@ setInterval(() => {
 }, 60000);
 
 // Graceful shutdown
-process.on('SIGINT', () => {
+process.on('SIGINT', async () => {
   console.log('\n🛑 Arrêt WebSocket Enhanced...');
-  redisSubscriberControllers.forEach(controller => {
-    try {
-      controller.stop();
-    } catch (err) {
-      if (err && err.message && err.message.toLowerCase().includes('client is closed')) {
-        console.log('ℹ️ Subscriber Redis déjà fermé (client is closed)');
-      } else {
+  
+  // Arrêter les subscribers Redis proprement
+  const stopPromises = redisSubscriberControllers.map(controller => {
+    return controller.stop().catch(err => {
+      if (!err?.message?.toLowerCase().includes('closed')) {
         console.warn(`⚠️ Erreur arrêt subscriber Redis: ${err?.message || err}`);
       }
-    }
+    });
   });
+  
+  await Promise.all(stopPromises);
+  console.log('✅ Redis subscribers arrêtés');
+  
   if (statusServer) {
     try {
       statusServer.close();
@@ -1283,7 +1298,7 @@ process.on('SIGINT', () => {
     }
   }
   if (xrplStreamClient && xrplStreamClient.isConnected()) {
-    xrplStreamClient.disconnect().catch((err) => {
+    await xrplStreamClient.disconnect().catch((err) => {
       console.warn(`⚠️ Erreur déconnexion XRPL stream: ${err.message}`);
     });
   }

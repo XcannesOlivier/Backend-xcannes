@@ -1,6 +1,5 @@
 const { createSubscriber } = require('./cacheClient');
-const displayPairsConfig = require('../config/displayPairs.json');
-const dexPairs = { pairs: displayPairsConfig.categories.xcannes_pairs };
+const settings = require('../config/settings.json');
 const { mongoClient } = require('./mongoClient');
 
 /**
@@ -34,7 +33,7 @@ class TradeTracker {
 
       console.log('📦 TradeTracker: bootstrap des trades depuis MongoDB...');
 
-      for (const pair of dexPairs.pairs) {
+      for (const pair of settings.pairs) {
         const pairKey = `${pair.base}_${pair.counter}`;
         try {
           const trades = await mongoClient.getTrades(pairKey, this.maxTradesPerPair);
@@ -55,12 +54,12 @@ class TradeTracker {
   }
 
   async startListening() {
-    const channels = dexPairs.pairs.map(pair => `trade:update:${pair.base}_${pair.counter}`);
+    const channels = settings.pairs.map(pair => `trade:update:${pair.base}_${pair.counter}`);
 
     this.subscriber = await createSubscriber(channels, (payload, channel) => {
       if (!payload) return;
       const pairMatch = channel.split(':').pop();
-      const pair = dexPairs.pairs.find(p => `${p.base}_${p.counter}` === pairMatch);
+      const pair = settings.pairs.find(p => `${p.base}_${p.counter}` === pairMatch);
       if (!pair) return;
       const trade = this.normalizeIncomingTrade(payload, pair);
       if (!trade) return;

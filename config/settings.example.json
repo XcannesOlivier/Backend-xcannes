@@ -4,29 +4,35 @@
     {
       "base": "XRP",
       "counter": "RLUSD",
-      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
+      "description": "XRP vs Ripple USD - Stablecoin officiel",
+      "icon": "🏦",
+      "recommended": true
     },
     {
       "base": "XCS",
       "counter": "XRP",
-      "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx"
+      "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
+      "description": "Token Xcannes vs XRP",
+      "icon": "💎",
+      "recommended": true
     },
     {
       "base": "XCS",
       "counter": "RLUSD",
       "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
-      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
+      "description": "Token Xcannes vs Ripple USD",
+      "icon": "💶",
+      "recommended": true
     }
   ],
-  "botSettings": {
-    "marketMaking": true,
-    "maxSpread": 0.002,
-    "minLiquidity": 0.05,
-    "maxLiquidity": 0.2,
-    "updateInterval": 180000,
-    "minReserveXRP": 2,
-    "skipOnError": true,
-    "microPayments": true,
-    "adaptToBalance": true
-  }
+  "quickAccess": [
+    "XRP_RLUSD",
+    "XCS_XRP",
+    "XCS_RLUSD",
+    "EUR_USD",
+    "GBP_USD",
+    "XAU_USD"
+  ]
 }

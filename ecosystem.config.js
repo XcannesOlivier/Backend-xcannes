@@ -137,7 +137,9 @@ module.exports = {
       "out_file": "/root/.pm2/logs/xcannes-frontend-out.log",
       "env": {
         "NODE_ENV": "production",
-        "PORT": "2500"
+        "PORT": "2500",
+        "NEXT_PUBLIC_ENVIRONMENT": "production",
+        "NEXT_PUBLIC_XCANNES_API_URL": "http://149.28.238.173:3003"
       }
     }
   ]

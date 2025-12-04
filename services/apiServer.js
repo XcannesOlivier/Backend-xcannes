@@ -8,6 +8,7 @@ const { Client: XrplClient } = require('xrpl');
 
 const { xrplRequest } = require('./xrplClient');
 const { getJSON } = require('../utils/cacheClient');
+const { mongoClient } = require('../utils/mongoClient');
 const { fetchOrderbook } = require('../utils/xrplHelpers');
 const settings = require('../config/settings.json');
 
@@ -119,6 +120,13 @@ const rateLimiters = {
     envWindowVar: 'RATE_LIMIT_CHECKOUT_WINDOW_MS',
     envMaxVar: 'RATE_LIMIT_CHECKOUT_MAX',
     label: 'stripe_checkout',
+  }),
+  walletLines: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 60,
+    envWindowVar: 'RATE_LIMIT_WALLET_LINES_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_WALLET_LINES_MAX',
+    label: 'wallet_lines',
   }),
 };
 
@@ -456,6 +464,134 @@ app.post('/stripe/webhook', async (req, res) => {
   } catch (error) {
     console.error('❌ stripe/webhook handler failed', error);
     res.status(500).json({ error: 'Webhook processing failed' });
+  }
+});
+
+// -------------------------------------------------------------------
+// Wallet lines (composition interne des lignes de devises par wallet)
+// -------------------------------------------------------------------
+
+app.get('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
+  const { address } = req.query;
+  if (!address) {
+    return res.status(400).json({ error: 'Missing address parameter' });
+  }
+
+  try {
+    const db = await mongoClient.connect();
+    if (!db) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const collection = db.collection('wallet_lines');
+    const lines = await collection
+      .find({ address })
+      .sort({ currencyCode: 1 })
+      .toArray();
+
+    const totalLockedXcs = lines.reduce((sum, line) => {
+      const v = Number.parseFloat(line.lockedXcs || 0);
+      return sum + (Number.isFinite(v) ? v : 0);
+    }, 0);
+
+    res.json({
+      address,
+      totalLockedXcs,
+      lines,
+    });
+  } catch (error) {
+    console.error('❌ wallet/lines GET failed', error);
+    res.status(500).json({ error: 'Failed to fetch wallet lines' });
+  }
+});
+
+app.post('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
+  const { address, currencyCode, lockedXcs } = req.body || {};
+
+  if (!address || !currencyCode) {
+    return res.status(400).json({ error: 'Missing address or currencyCode' });
+  }
+
+  const normalizedCurrency = String(currencyCode).toUpperCase();
+  const defaultLocked = Number.parseFloat(
+    process.env.WALLET_LINE_DEFAULT_LOCKED_XCS || '100'
+  );
+  const lockedAmount = Number.isFinite(Number.parseFloat(lockedXcs))
+    ? Number.parseFloat(lockedXcs)
+    : defaultLocked;
+
+  if (!Number.isFinite(lockedAmount) || lockedAmount <= 0) {
+    return res.status(400).json({ error: 'Invalid lockedXcs value' });
+  }
+
+  try {
+    const db = await mongoClient.connect();
+    if (!db) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const collection = db.collection('wallet_lines');
+    const now = new Date();
+
+    const result = await collection.updateOne(
+      { address, currencyCode: normalizedCurrency },
+      {
+        $set: {
+          address,
+          currencyCode: normalizedCurrency,
+          lockedXcs: lockedAmount,
+          updatedAt: now,
+        },
+        $setOnInsert: {
+          createdAt: now,
+        },
+      },
+      { upsert: true }
+    );
+
+    res.json({
+      success: true,
+      address,
+      currencyCode: normalizedCurrency,
+      lockedXcs: lockedAmount,
+      upserted: !!result.upsertedId,
+    });
+  } catch (error) {
+    console.error('❌ wallet/lines POST failed', error);
+    res.status(500).json({ error: 'Failed to upsert wallet line' });
+  }
+});
+
+app.delete('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
+  const { address, currencyCode } = req.body || {};
+
+  if (!address || !currencyCode) {
+    return res.status(400).json({ error: 'Missing address or currencyCode' });
+  }
+
+  const normalizedCurrency = String(currencyCode).toUpperCase();
+
+  try {
+    const db = await mongoClient.connect();
+    if (!db) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const collection = db.collection('wallet_lines');
+    const result = await collection.deleteOne({
+      address,
+      currencyCode: normalizedCurrency,
+    });
+
+    res.json({
+      success: true,
+      address,
+      currencyCode: normalizedCurrency,
+      deletedCount: result.deletedCount || 0,
+    });
+  } catch (error) {
+    console.error('❌ wallet/lines DELETE failed', error);
+    res.status(500).json({ error: 'Failed to delete wallet line' });
   }
 });
 

@@ -30,7 +30,7 @@ const REQUIRED_SETS = {
 function loadEnv() {
   try {
     require('dotenv').config({
-      path: path.resolve(__dirname, '../.env')
+      path: path.resolve(__dirname, '../../.env')
     });
   } catch (error) {
     // .env est optionnel, les variables peuvent venir de l'environnement.

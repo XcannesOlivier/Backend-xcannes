@@ -5,7 +5,7 @@ const { fetchOrderbook } = require('../utils/xrplHelpers');
 const { setJSON, publish, getJSON } = require('../utils/cacheClient');
 
 const tradingPairs = settings.pairs;
-const UPDATE_INTERVAL = 30000; // 30 secondes
+const UPDATE_INTERVAL = 1000; // 1 seconde pour mise à jour ultra-rapide
 const ORDERBOOK_CACHE_TTL = parseInt(process.env.CACHE_ORDERBOOK_TTL || '10', 10);
 const TICKER_CACHE_TTL = parseInt(process.env.CACHE_TICKER_TTL || '5', 10);
 const STALE_THRESHOLD_MS = parseInt(

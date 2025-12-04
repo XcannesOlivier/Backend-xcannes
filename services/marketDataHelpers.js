@@ -1,5 +1,4 @@
 const settings = require('../config/settings.json');
-const displayPairs = require('../config/displayPairs.json');
 const pythFeeds = require('../config/pythFeeds.json');
 
 const externalFeeds = (pythFeeds.feeds || []).map((feed) => ({
@@ -28,20 +27,18 @@ function findPair(pairStr) {
     };
   }
 
-  for (const [category, pairs] of Object.entries(displayPairs.categories)) {
-    for (const p of pairs) {
-      if (p.base === base && p.counter === counter) {
-        return {
-          base: p.base,
-          counter: p.counter,
-          issuer: p.issuer || null,
-          counterIssuer: p.counterIssuer || null,
-          source: p.source || (category === 'external_markets' ? 'pyth' : 'display'),
-          category,
-          displayOnly: true
-        };
-      }
-    }
+  // Vérifier dans les feeds Pyth (externes)
+  const pythFeed = externalFeedMap.get(`${base}_${counter}`);
+  if (pythFeed) {
+    return {
+      base: pythFeed.base,
+      counter: pythFeed.quote,
+      issuer: null,
+      counterIssuer: null,
+      source: 'pyth',
+      category: pythFeed.category,
+      displayOnly: true
+    };
   }
 
   return null;

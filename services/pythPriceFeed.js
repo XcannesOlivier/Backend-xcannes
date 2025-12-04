@@ -6,7 +6,7 @@ const { setJSON, publish } = require('../utils/cacheClient');
 const { mongoClient } = require('../utils/mongoClient');
 
 const HERMES_BASE_URL = process.env.PYTH_HERMES_URL || 'https://hermes.pyth.network';
-const POLL_INTERVAL_MS = parseInt(process.env.PYTH_POLL_INTERVAL_MS || '3000', 10); // 3s au lieu de 10s
+const POLL_INTERVAL_MS = parseInt(process.env.PYTH_POLL_INTERVAL_MS || '1000', 10); // 1s pour mise à jour ultra-rapide
 const PRICE_CACHE_TTL = parseInt(process.env.PYTH_PRICE_TTL || '10', 10); // 10s au lieu de 45s
 const REQUEST_TIMEOUT_MS = parseInt(process.env.PYTH_REQUEST_TIMEOUT_MS || '5000', 10); // 5s au lieu de 8s
 const REDIS_CHANNEL = process.env.PYTH_REDIS_CHANNEL || 'pyth:price:update';

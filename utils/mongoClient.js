@@ -157,6 +157,14 @@ class MongoDBClient {
       // TTL basé sur 'timestamp' car 'date' est une string YYYY-MM-DD
       await forexPricesEod.createIndex({ timestamp: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
 
+      // Collection: wallet_lines (composition des lignes de devises par wallet)
+      const walletLines = this.db.collection('wallet_lines');
+      await walletLines.createIndex(
+        { address: 1, currencyCode: 1 },
+        { unique: true }
+      );
+      await walletLines.createIndex({ address: 1 });
+
       console.log('✅ Indexes créés avec succès');
       
     } catch (error) {

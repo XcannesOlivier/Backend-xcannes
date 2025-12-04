@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const CONFIG_DIR = path.resolve(__dirname, '../config');
+const CONFIG_DIR = path.resolve(__dirname, '../../config');
 
 function isJsonFile(file) {
   return file.toLowerCase().endsWith('.json');

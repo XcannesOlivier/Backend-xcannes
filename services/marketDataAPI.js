@@ -11,7 +11,6 @@ const { TechnicalIndicators } = require('../utils/technicalIndicators');
 const { tradeTracker } = require('../utils/tradeTracker');
 const { mongoClient } = require('../utils/mongoClient');
 const { getJSON } = require('../utils/cacheClient');
-const displayPairs = require('../config/displayPairs.json');
 const settings = require('../config/settings.json');
 const {
   formatPairKey,
@@ -367,7 +366,7 @@ const routes = {
         },
         pairs: {
           trading: settings.pairs.length,
-          display: Object.values(displayPairs.categories).flat().length
+          pyth: externalFeeds.length
         }
       }
     };
@@ -388,41 +387,23 @@ const routes = {
     return { success: true, data: markets };
   },
 
-  // GET /api/v1/markets/all - Toutes les paires (inclut paires display)
+  // GET /api/v1/markets/all - Toutes les paires (inclut paires Pyth)
   '/api/v1/markets/all': async () => {
-    // Paires avec market making
+    // Paires avec market making (XRPL)
     const tradingPairs = settings.pairs.map(pair => ({
       symbol: formatPairKey(pair.base, pair.counter),
       base: pair.base,
       quote: pair.counter,
-      baseIssuer: pair.issuer,
-      quoteIssuer: pair.counterIssuer,
+      baseIssuer: pair.issuer || pair.baseIssuer || null,
+      quoteIssuer: pair.counterIssuer || null,
       active: true,
       marketMaking: true,
-      type: 'trading'
+      type: 'trading',
+      source: 'xrpl',
+      description: pair.description || `${pair.base}/${pair.counter}`,
+      icon: pair.icon || '💱',
+      recommended: pair.recommended || false
     }));
-
-    // Paires d'affichage (lecture seule)
-    const displayOnly = [];
-    for (const [category, pairs] of Object.entries(displayPairs.categories)) {
-      for (const pair of pairs) {
-        displayOnly.push({
-          symbol: pair.name.replace('/', '_'),
-          base: pair.base,
-          quote: pair.counter,
-          baseIssuer: pair.issuer || null,
-          quoteIssuer: pair.counterIssuer || null,
-          active: true,
-          marketMaking: false,
-          type: 'display',
-          category: category,
-          source: pair.source,
-          description: pair.description,
-          icon: pair.icon,
-          recommended: pair.recommended || false
-        });
-      }
-    }
 
     // Paires Pyth (forex & commodities)
     const pythPairs = externalFeeds.map((feed) => {
@@ -441,7 +422,7 @@ const routes = {
         category: feed.category,
         source: 'pyth',
         description: feed.displayName,
-        icon: feed.category === 'forex' ? '💱' : '🏭',
+        icon: feed.category === 'forex' ? '💱' : (feed.category === 'metal' ? '🥇' : '🏭'),
         recommended: hasId
       };
     });
@@ -450,10 +431,9 @@ const routes = {
       success: true,
       data: {
         trading: tradingPairs,
-        display: displayOnly,
         pyth: pythPairs,
-        quickAccess: displayPairs.quickAccess,
-        total: tradingPairs.length + displayOnly.length + pythPairs.length
+        quickAccess: settings.quickAccess || [],
+        total: tradingPairs.length + pythPairs.length
       }
     };
   },
@@ -654,7 +634,33 @@ const routes = {
     const bidPrice = bestBid ? 1 / calculatePrice(bestBid) : 0;
     const lastPrice = askPrice > 0 ? askPrice : bidPrice;
     const spread = askPrice - bidPrice;
-    const stats24h = tradeTracker.getStats24h(cacheKey, lastPrice);
+    let stats24h = tradeTracker.getStats24h(cacheKey, lastPrice);
+    
+    // ✅ Fallback sur MongoDB si stats24h invalides (high/low = 0 ou = lastPrice)
+    if (mongoClient.isConnected && (stats24h.high === 0 || stats24h.high === lastPrice)) {
+      try {
+        const now = Math.floor(Date.now() / 1000);
+        const h24ago = now - 86400;
+        const candles24h = await mongoClient.db.collection('candles_1h')
+          .find({ symbol: cacheKey, time: { $gte: h24ago } })
+          .toArray();
+        
+        if (candles24h.length > 0) {
+          const high = Math.max(...candles24h.map(c => c.high));
+          const low = Math.min(...candles24h.map(c => c.low));
+          const volume = candles24h.reduce((sum, c) => sum + (c.volume || 0), 0);
+          const firstPrice = candles24h[0].open;
+          const change = lastPrice - firstPrice;
+          const changePercent = firstPrice > 0 ? (change / firstPrice) * 100 : 0;
+          
+          stats24h = { high, low, volume, change, changePercent, tradeCount: candles24h.length };
+          console.log(`✅ Stats 24h depuis MongoDB pour ${cacheKey}: H:${high.toFixed(4)} L:${low.toFixed(4)} V:${volume.toFixed(0)}`);
+        }
+      } catch (err) {
+        console.warn(`⚠️ Fallback stats 24h MongoDB échoué pour ${cacheKey}:`, err.message);
+      }
+    }
+    
     const sparklineMetrics = await getSparklineMetrics(cacheKey, 'xrpl');
 
     const ticker = {
