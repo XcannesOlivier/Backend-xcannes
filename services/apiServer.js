@@ -10,6 +10,7 @@ const { xrplRequest } = require('./xrplClient');
 const { getJSON } = require('../utils/cacheClient');
 const { mongoClient } = require('../utils/mongoClient');
 const { fetchOrderbook } = require('../utils/xrplHelpers');
+const { getArticles, LANGUAGE_MAP } = require('./newsFeedService');
 const settings = require('../config/settings.json');
 
 const PORT = Number(process.env.API_PORT || 3001);
@@ -213,6 +214,29 @@ app.get('/pairs', async (_req, res) => {
       counterIssuer: p.counterIssuer,
     })),
   });
+});
+
+// News feed endpoint
+app.get('/news', async (req, res) => {
+  try {
+    const locale = req.query.locale || 'en';
+    const limit = Math.min(parseInt(req.query.limit) || 20, 100);
+    
+    // Convertir le code locale en langue GDELT
+    const language = LANGUAGE_MAP[locale] || 'English';
+    
+    const articles = await getArticles(language, limit);
+    
+    res.json({
+      locale,
+      language,
+      count: articles.length,
+      articles
+    });
+  } catch (error) {
+    console.error('[API] Error fetching news:', error);
+    res.status(500).json({ error: 'Failed to fetch news' });
+  }
 });
 
 // ===================================================================

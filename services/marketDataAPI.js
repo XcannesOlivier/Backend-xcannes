@@ -580,7 +580,40 @@ const routes = {
       const lastPrice = Number(cachedShared.lastPrice || askPrice || bidPrice || 0);
       const spread = askPrice && bidPrice ? askPrice - bidPrice : 0;
 
-      const stats24h = tradeTracker.getStats24h(cacheKey, lastPrice);
+      let stats24h = tradeTracker.getStats24h(cacheKey, lastPrice);
+      
+      // ✅ Fallback sur MongoDB si stats24h invalides (même logique que plus bas)
+      const needsFallback = mongoClient.isConnected && (
+        stats24h.volume === 0 || 
+        stats24h.tradeCount === 0 ||
+        stats24h.high === 0 || 
+        stats24h.high === lastPrice
+      );
+      
+      if (needsFallback) {
+        try {
+          const now = Math.floor(Date.now() / 1000);
+          const h24ago = now - 86400;
+          const candles24h = await mongoClient.db.collection('candles_1h')
+            .find({ symbol: cacheKey, time: { $gte: h24ago } })
+            .toArray();
+          
+          if (candles24h.length > 0) {
+            const high = Math.max(...candles24h.map(c => c.high));
+            const low = Math.min(...candles24h.map(c => c.low));
+            const volume = candles24h.reduce((sum, c) => sum + (c.volume || 0), 0);
+            const firstPrice = candles24h[0].open;
+            const change = lastPrice - firstPrice;
+            const changePercent = firstPrice > 0 ? (change / firstPrice) * 100 : 0;
+            
+            stats24h = { high, low, volume, change, changePercent, tradeCount: candles24h.length };
+            console.log(`✅ Stats 24h depuis MongoDB (cache) pour ${cacheKey}: H:${high.toFixed(4)} L:${low.toFixed(4)} V:${volume.toFixed(0)}`);
+          }
+        } catch (err) {
+          console.warn(`⚠️ Fallback stats 24h MongoDB (cache) échoué pour ${cacheKey}:`, err.message);
+        }
+      }
+      
       const tickerFromCache = {
         symbol: cacheKey,
         lastPrice: lastPrice.toFixed(8),
@@ -636,8 +669,15 @@ const routes = {
     const spread = askPrice - bidPrice;
     let stats24h = tradeTracker.getStats24h(cacheKey, lastPrice);
     
-    // ✅ Fallback sur MongoDB si stats24h invalides (high/low = 0 ou = lastPrice)
-    if (mongoClient.isConnected && (stats24h.high === 0 || stats24h.high === lastPrice)) {
+    // ✅ Fallback sur MongoDB si stats24h invalides (volume = 0, tradeCount = 0, ou high/low = 0)
+    const needsFallback = mongoClient.isConnected && (
+      stats24h.volume === 0 || 
+      stats24h.tradeCount === 0 ||
+      stats24h.high === 0 || 
+      stats24h.high === lastPrice
+    );
+    
+    if (needsFallback) {
       try {
         const now = Math.floor(Date.now() / 1000);
         const h24ago = now - 86400;

@@ -1,0 +1,3030 @@
+require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
+
+const Parser = require('rss-parser');
+const { mongoClient } = require('../utils/mongoClient');
+
+const parser = new Parser();
+const COLLECTION_NAME = 'news_articles';
+const MAX_ARTICLES_PER_FEED = 20;
+
+/**
+ * Configuration des flux RSS par pays/langue
+ */
+const RSS_FEEDS = [
+  {
+    name: 'The South African',
+    url: 'https://www.thesouthafrican.com/feed/',
+    language: 'English',
+    country: 'South Africa',
+    locales: ['en']
+  },
+  {
+    name: 'Balkanweb',
+    url: 'https://www.balkanweb.com/feed/',
+    language: 'Albanian',
+    country: 'Albania',
+    locales: ['sq']
+  },
+  {
+    name: 'TSA Algérie',
+    url: 'https://www.tsa-algerie.com/feed/',
+    language: 'French',
+    country: 'Algeria',
+    locales: ['fr']
+  },
+  {
+    name: 'Der Spiegel',
+    url: 'https://www.spiegel.de/schlagzeilen/index.rss',
+    language: 'German',
+    country: 'Germany',
+    locales: ['de']
+  },
+  {
+    name: 'Diari d\'Andorra',
+    url: 'https://www.diariandorra.ad/rss',
+    language: 'Catalan',
+    country: 'Andorra',
+    locales: ['ca']
+  },
+  {
+    name: 'Jornal de Angola',
+    url: '[ERROR] https://jornaldeangola.ao/rss',
+    language: 'Portuguese',
+    country: 'Angola',
+    locales: ['pt']
+  },
+  {
+    name: 'Antigua News Room',
+    url: 'https://antiguanewsroom.com/feed/',
+    language: 'English',
+    country: 'Antigua and Barbuda',
+    locales: ['en']
+  },
+  {
+    name: 'Okaz',
+    url: '[ERROR] https://www.okaz.com.sa/rss',
+    language: 'Arabic',
+    country: 'Saudi Arabia',
+    locales: ['ar']
+  },
+  {
+    name: 'La Nación',
+    url: '[404] https://www.lanacion.com.ar/herramientas/rss/',
+    language: 'Spanish',
+    country: 'Argentina',
+    locales: ['es']
+  },
+  {
+    name: 'Armenpress',
+    url: '[403] https://armenpress.am/arm/rss/',
+    language: 'Armenian',
+    country: 'Armenia',
+    locales: ['hy']
+  },
+  {
+    name: 'ABC News Australia',
+    url: 'https://www.abc.net.au/news/feed/51120/rss.xml',
+    language: 'English',
+    country: 'Australia',
+    locales: ['en']
+  },
+  {
+    name: 'Der Standard',
+    url: 'https://www.derstandard.at/rss',
+    language: 'German',
+    country: 'Austria',
+    locales: ['de']
+  },
+  {
+    name: 'Trend AZ',
+    url: '[404] https://az.trend.az/rss.html',
+    language: 'Azerbaijani',
+    country: 'Azerbaijan',
+    locales: ['az']
+  },
+  {
+    name: 'Tolonews',
+    url: '[403] https://tolonews.com/dari/rss',
+    language: 'Dari',
+    country: 'Afghanistan',
+    locales: ['fa', 'ps']
+  },
+  // 🇧🇸 Bahamas
+  {
+    name: 'The Tribune',
+    url: '[404] https://tribune242.com/rss/',
+    language: 'English',
+    country: 'Bahamas',
+    locales: ['en']
+  },
+  // 🇧🇭 Bahreïn
+  {
+    name: 'Akhbar Al Khaleej',
+    url: '[404] https://www.akhbar-alkhaleej.com/rss',
+    language: 'Arabic',
+    country: 'Bahrain',
+    locales: ['ar']
+  },
+  {
+    name: 'Al Ayam',
+    url: '[403] https://www.alayam.com/rss',
+    language: 'Arabic',
+    country: 'Bahrain',
+    locales: ['ar']
+  },
+  // 🇧🇩 Bangladesh
+  {
+    name: 'প্রথম আলো',
+    url: 'https://www.prothomalo.com/feed/',
+    language: 'Bengali',
+    country: 'Bangladesh',
+    locales: ['bn']
+  },
+  {
+    name: 'কালের কণ্ঠ',
+    url: 'https://www.kalerkantho.com/rss.xml',
+    language: 'Bengali',
+    country: 'Bangladesh',
+    locales: ['bn']
+  },
+  // 🇧🇧 Barbade
+  {
+    name: 'Nation News',
+    url: 'https://nationnews.com/feed/',
+    language: 'English',
+    country: 'Barbados',
+    locales: ['en']
+  },
+  {
+    name: 'Barbados Today',
+    url: 'https://barbadostoday.bb/feed/',
+    language: 'English',
+    country: 'Barbados',
+    locales: ['en']
+  },
+  // 🇧🇪 Belgique
+  {
+    name: 'RTBF',
+    url: '[404] https://www.rtbf.be/rss',
+    language: 'French',
+    country: 'Belgium',
+    locales: ['fr']
+  },
+  {
+    name: 'Le Soir',
+    url: '[403] https://www.lesoir.be/rss/',
+    language: 'French',
+    country: 'Belgium',
+    locales: ['fr']
+  },
+  // 🇧🇿 Belize
+  {
+    name: 'The San Pedro Sun',
+    url: 'https://sanpedrosun.com/feed/',
+    language: 'English',
+    country: 'Belize',
+    locales: ['en']
+  },
+  {
+    name: 'Amandala',
+    url: '[404] https://amandala.com.bz/feed/',
+    language: 'English',
+    country: 'Belize',
+    locales: ['en']
+  },
+  // 🇧🇯 Bénin
+  {
+    name: 'La Nouvelle Tribune',
+    url: 'https://lanouvelletribune.info/feed/',
+    language: 'French',
+    country: 'Benin',
+    locales: ['fr']
+  },
+  // 🇧🇹 Bhoutan
+  {
+    name: 'BBS News', // Bhutan Broadcasting Service
+    url: '[404] https://www.bbs.bt/news/?feed=rss',
+    language: 'Dzongkha',
+    country: 'Bhutan',
+    locales: ['dz']
+  },
+  {
+    name: 'Kuensel',
+    url: '[404] https://kuenselonline.com/feed/',
+    language: 'Dzongkha',
+    country: 'Bhutan',
+    locales: ['dz', 'en']
+  },
+  // 🇧🇾 Biélorussie
+  {
+    name: 'BelTA',
+    url: 'https://www.belta.by/rss',
+    language: 'Belarusian',
+    country: 'Belarus',
+    locales: ['be', 'ru']
+  },
+  // 🇲🇲 Birmanie
+  {
+    name: 'Myanmar Now',
+    url: 'https://myanmar-now.org/mm/feed',
+    language: 'Burmese',
+    country: 'Myanmar',
+    locales: ['my']
+  },
+  {
+    name: '7Day News',
+    url: '[530] https://7day.news/feed',
+    language: 'Burmese',
+    country: 'Myanmar',
+    locales: ['my']
+  },
+  // 🇧🇴 Bolivie
+  {
+    name: 'La Razón',
+    url: 'https://www.la-razon.com/feed/',
+    language: 'Spanish',
+    country: 'Bolivia',
+    locales: ['es']
+  },
+  {
+    name: 'Página Siete',
+    url: 'https://www.paginasiete.bo/feed/',
+    language: 'Spanish',
+    country: 'Bolivia',
+    locales: ['es']
+  },
+  // 🇧🇦 Bosnie-Herzégovine
+  {
+    name: 'Klix.ba',
+    url: 'https://www.klix.ba/rss',
+    language: 'Bosnian',
+    country: 'Bosnia and Herzegovina',
+    locales: ['bs']
+  },
+  {
+    name: 'Dnevni Avaz',
+    url: 'https://avaz.ba/rss',
+    language: 'Bosnian',
+    country: 'Bosnia and Herzegovina',
+    locales: ['bs']
+  },
+  // 🇧🇼 Botswana
+  {
+    name: 'Mmegi Online',
+    url: '[ERROR] https://www.mmegi.bw/rss',
+    language: 'English',
+    country: 'Botswana',
+    locales: ['en']
+  },
+  {
+    name: 'The Botswana Gazette',
+    url: 'https://thegazette.news/feed/',
+    language: 'English',
+    country: 'Botswana',
+    locales: ['en']
+  },
+  // 🇧🇷 Brésil
+  {
+    name: 'O Globo',
+    url: 'https://oglobo.globo.com/rss.xml',
+    language: 'Portuguese',
+    country: 'Brazil',
+    locales: ['pt']
+  },
+  {
+    name: 'Folha de São Paulo',
+    url: 'https://feeds.folha.uol.com.br/emcimadahora/rss091.xml',
+    language: 'Portuguese',
+    country: 'Brazil',
+    locales: ['pt']
+  },
+  // 🇧🇳 Brunei
+  {
+    name: 'RTB',
+    url: '[ERROR] https://rtbnews.rtb.gov.bn/feed',
+    language: 'Malay',
+    country: 'Brunei',
+    locales: ['ms']
+  },
+  {
+    name: 'Media Permata',
+    url: '[403] https://mediapermata.com.bn/feed/',
+    language: 'Malay',
+    country: 'Brunei',
+    locales: ['ms']
+  },
+  // 🇧🇬 Bulgarie
+  {
+    name: 'Dnevnik',
+    url: 'https://www.dnevnik.bg/rss/',
+    language: 'Bulgarian',
+    country: 'Bulgaria',
+    locales: ['bg']
+  },
+  {
+    name: '24 часа',
+    url: 'https://www.24chasa.bg/rss',
+    language: 'Bulgarian',
+    country: 'Bulgaria',
+    locales: ['bg']
+  },
+  // 🇧🇫 Burkina Faso
+  {
+    name: 'Le Faso',
+    url: 'https://lefaso.net/spip.php?page=backend',
+    language: 'French',
+    country: 'Burkina Faso',
+    locales: ['fr']
+  },
+  {
+    name: 'Sidwaya',
+    url: '[ERROR] https://sidwaya.info/feed/',
+    language: 'French',
+    country: 'Burkina Faso',
+    locales: ['fr']
+  },
+  // 🇧🇮 Burundi
+  {
+    name: 'Iwacu',
+    url: 'https://www.iwacu-burundi.org/feed/',
+    language: 'French',
+    country: 'Burundi',
+    locales: ['fr']
+  },
+
+  // 🇰🇭 Cambodia
+  {
+    name: 'ភ្នំពេញប៉ុស្តិ៍',
+    url: '[403] https://www.phnompenhpost.com/rss.xml',
+    language: 'Khmer',
+    country: 'Cambodia',
+    locales: ['km']
+  },
+  {
+    name: 'Khmer Times',
+    url: 'https://www.khmertimeskh.com/feed/',
+    language: 'Khmer',
+    country: 'Cambodia',
+    locales: ['km']
+  },
+
+  // 🇨🇲 Cameroon
+  {
+    name: 'Journal du Cameroun',
+    url: 'https://www.journalducameroun.com/feed/',
+    language: 'French',
+    country: 'Cameroon',
+    locales: ['fr', 'en']
+  },
+
+  // 🇨🇦 Canada
+  {
+    name: 'CBC News',
+    url: 'https://www.cbc.ca/webfeed/rss/rss-topstories',
+    language: 'English',
+    country: 'Canada',
+    locales: ['en', 'fr']
+  },
+  {
+    name: 'Global News',
+    url: 'https://globalnews.ca/feed/',
+    language: 'English',
+    country: 'Canada',
+    locales: ['en', 'fr']
+  },
+
+  // 🇨🇻 Cape Verde
+  {
+    name: 'A Nação',
+    url: 'https://anacao.cv/feed/',
+    language: 'Portuguese',
+    country: 'Cape Verde',
+    locales: ['pt']
+  },
+  {
+    name: 'Expresso das Ilhas',
+    url: '[ERROR] https://expresso.sapo.cv/rss',
+    language: 'Portuguese',
+    country: 'Cape Verde',
+    locales: ['pt']
+  },
+
+  // 🇨🇫 Central African Republic
+  {
+    name: 'Centrafrique Presse',
+    url: '[404] https://centrafrique-presse.info/feed/',
+    language: 'French',
+    country: 'Central African Republic',
+    locales: ['fr']
+  },
+
+  // 🇨🇱 Chile
+  {
+    name: 'La Tercera',
+    url: '[404] https://www.latercera.com/feed/',
+    language: 'Spanish',
+    country: 'Chile',
+    locales: ['es']
+  },
+  {
+    name: 'El Mercurio',
+    url: '[ERROR] https://www.emol.com/rss/',
+    language: 'Spanish',
+    country: 'Chile',
+    locales: ['es']
+  },
+
+  // 🇨🇳 China
+  {
+    name: 'People\'s Daily',
+    url: 'http://www.people.com.cn/rss/politics.xml',
+    language: 'Chinese',
+    country: 'China',
+    locales: ['zh']
+  },
+  {
+    name: 'Xinhua Net',
+    url: 'http://www.xinhuanet.com/politics/news_politics.xml',
+    language: 'Chinese',
+    country: 'China',
+    locales: ['zh']
+  },
+
+  // 🇨🇾 Cyprus
+  {
+    name: 'Σίγμα Live',
+    url: 'https://www.sigmalive.com/rss',
+    language: 'Greek',
+    country: 'Cyprus',
+    locales: ['el']
+  },
+  {
+    name: 'Kathimerini Cyprus',
+    url: '[404] https://www.kathimerini.com.cy/rss',
+    language: 'Greek',
+    country: 'Cyprus',
+    locales: ['el']
+  },
+
+  // 🇨🇴 Colombia
+  {
+    name: 'El Tiempo',
+    url: '[ERROR] https://www.eltiempo.com/rss',
+    language: 'Spanish',
+    country: 'Colombia',
+    locales: ['es']
+  },
+  {
+    name: 'El Espectador',
+    url: '[404] https://www.elespectador.com/feed/',
+    language: 'Spanish',
+    country: 'Colombia',
+    locales: ['es']
+  },
+
+  // 🇰🇲 Comoros
+  {
+    name: 'La Gazette des Comores',
+    url: '[404] https://lagazettedescomores.com/feed/',
+    language: 'French',
+    country: 'Comoros',
+    locales: ['fr']
+  },
+  {
+    name: 'Comores Infos',
+    url: '[DNS_ERROR] https://comoresinfos.com/feed/',
+    language: 'French',
+    country: 'Comoros',
+    locales: ['fr']
+  },
+
+  // 🇨🇬 Congo (Brazzaville)
+  {
+    name: 'Les Dépêches de Brazzaville',
+    url: 'https://www.adiac-congo.com/rss.xml',
+    language: 'French',
+    country: 'Congo',
+    locales: ['fr']
+  },
+
+  // 🇨🇩 Congo (Kinshasa) - DRC
+  {
+    name: 'Actualité.cd',
+    url: '[404] https://actualite.cd/rss',
+    language: 'French',
+    country: 'Democratic Republic of the Congo',
+    locales: ['fr']
+  },
+  {
+    name: 'Radio Okapi',
+    url: '[404] https://www.radiookapi.net/rss',
+    language: 'French',
+    country: 'Democratic Republic of the Congo',
+    locales: ['fr']
+  },
+
+  // 🇰🇵 North Korea
+  {
+    name: '조선중앙통신', // KCNA Korean
+    url: '[ERROR] http://www.kcna.kp/rss.php',
+    language: 'Korean',
+    country: 'North Korea',
+    locales: ['ko']
+  },
+
+  // 🇰🇷 South Korea
+  {
+    name: '조선일보',
+    url: '[404] https://www.chosun.com/arc/outboundfeeds/rss/',
+    language: 'Korean',
+    country: 'South Korea',
+    locales: ['ko']
+  },
+  {
+    name: '한겨레',
+    url: 'http://www.hani.co.kr/rss/',
+    language: 'Korean',
+    country: 'South Korea',
+    locales: ['ko']
+  },
+
+  // 🇨🇷 Costa Rica
+  {
+    name: 'La Nación',
+    url: 'https://www.nacion.com/rss/',
+    language: 'Spanish',
+    country: 'Costa Rica',
+    locales: ['es']
+  },
+  {
+    name: 'CRHoy',
+    url: '[404] https://www.crhoy.com/feed/',
+    language: 'Spanish',
+    country: 'Costa Rica',
+    locales: ['es']
+  },
+
+  // 🇨🇮 Côte d'Ivoire
+  {
+    name: 'Abidjan.net',
+    url: '[ERROR] https://news.abidjan.net/rss',
+    language: 'French',
+    country: 'Côte d\'Ivoire',
+    locales: ['fr']
+  },
+  {
+    name: 'Fraternité Matin',
+    url: '[404] https://www.fratmat.info/feed/',
+    language: 'French',
+    country: 'Côte d\'Ivoire',
+    locales: ['fr']
+  },
+
+  // 🇭🇷 Croatia
+  {
+    name: 'Večernji list',
+    url: 'https://www.vecernji.hr/rss',
+    language: 'Croatian',
+    country: 'Croatia',
+    locales: ['hr']
+  },
+  {
+    name: '24sata',
+    url: '[404] https://www.24sata.hr/feeds/latest.xml',
+    language: 'Croatian',
+    country: 'Croatia',
+    locales: ['hr']
+  },
+
+  // 🇨🇺 Cuba
+  {
+    name: 'Granma',
+    url: '[404] https://www.granma.cu/rss',
+    language: 'Spanish',
+    country: 'Cuba',
+    locales: ['es']
+  },
+  {
+    name: 'Cubadebate',
+    url: 'http://www.cubadebate.cu/feed/',
+    language: 'Spanish',
+    country: 'Cuba',
+    locales: ['es']
+  },
+
+  // 🇩🇰 Denmark
+  {
+    name: 'DR News',
+    url: '[404] https://www.dr.dk/nyheder/service/feeds/',
+    language: 'Danish',
+    country: 'Denmark',
+    locales: ['da']
+  },
+  {
+    name: 'Politiken',
+    url: '[ERROR] https://politiken.dk/rss/',
+    language: 'Danish',
+    country: 'Denmark',
+    locales: ['da']
+  },
+
+  // 🇩🇯 Djibouti
+  {
+    name: 'La Nation Djibouti',
+    url: 'http://www.lanation.dj/feed/',
+    language: 'French',
+    country: 'Djibouti',
+    locales: ['fr']
+  },
+
+  // 🇩🇲 Dominica
+  {
+    name: 'Dominica News Online',
+    url: '[403] https://dominicanewsonline.com/feed/',
+    language: 'English',
+    country: 'Dominica',
+    locales: ['en']
+  },
+  {
+    name: 'The Sun Dominica',
+    url: '[404] https://sundominica.com/feed/',
+    language: 'English',
+    country: 'Dominica',
+    locales: ['en']
+  },
+
+  // 🇪🇬 Egypt
+  {
+    name: 'اليوم السابع',
+    url: 'https://www.youm7.com/rss/SectionRss?SectionID=1',
+    language: 'Arabic',
+    country: 'Egypt',
+    locales: ['ar']
+  },
+  {
+    name: 'الأهرام',
+    url: '[403] http://gate.ahram.org.eg/rssFeed/Feed.aspx',
+    language: 'Arabic',
+    country: 'Egypt',
+    locales: ['ar']
+  },
+
+  // 🇦🇪 United Arab Emirates
+  {
+    name: 'الخليج',
+    url: '[403] https://www.alkhaleej.ae/rss',
+    language: 'Arabic',
+    country: 'United Arab Emirates',
+    locales: ['ar']
+  },
+  {
+    name: 'البيان',
+    url: '[404] https://www.albayan.ae/rss',
+    language: 'Arabic',
+    country: 'United Arab Emirates',
+    locales: ['ar']
+  },
+
+  // 🇪🇨 Ecuador
+  {
+    name: 'El Universo',
+    url: '[ERROR] https://www.eluniverso.com/rss/',
+    language: 'Spanish',
+    country: 'Ecuador',
+    locales: ['es']
+  },
+  {
+    name: 'El Comercio',
+    url: 'https://www.elcomercio.com/rss/',
+    language: 'Spanish',
+    country: 'Ecuador',
+    locales: ['es']
+  },
+
+  // 🇪🇷 Eritrea
+  {
+    name: 'ሃገረ ኤርትራ', // Hadas Eritrea
+    url: '[DNS_ERROR] https://hadas-eritrea.org/feed/',
+    language: 'Tigrinya',
+    country: 'Eritrea',
+    locales: ['ti']
+  },
+  {
+    name: 'ደምፂ ሓፋሽ', // Voice of the Broad Masses
+    url: '[403] https://shabait.com/feed/',
+    language: 'Tigrinya',
+    country: 'Eritrea',
+    locales: ['ti', 'ar']
+  },
+
+  // 🇪🇸 Spain
+  {
+    name: 'El País',
+    url: 'https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada',
+    language: 'Spanish',
+    country: 'Spain',
+    locales: ['es']
+  },
+  {
+    name: 'El Mundo',
+    url: 'https://e00-elmundo.uecdn.es/elmundo/rss/portada.xml',
+    language: 'Spanish',
+    country: 'Spain',
+    locales: ['es']
+  },
+
+  // 🇪🇪 Estonia
+  {
+    name: 'Postimees',
+    url: 'https://www.postimees.ee/rss',
+    language: 'Estonian',
+    country: 'Estonia',
+    locales: ['et']
+  },
+  {
+    name: 'Delfi',
+    url: '[404] https://www.delfi.ee/rss',
+    language: 'Estonian',
+    country: 'Estonia',
+    locales: ['et']
+  },
+
+  // 🇸🇿 Eswatini
+  {
+    name: 'SNAT', // Swaziland News Agency
+    url: '[ERROR] https://www.gov.sz/rss',
+    language: 'Swati',
+    country: 'Eswatini',
+    locales: ['ss']
+  },
+  {
+    name: 'Swazi Observer',
+    url: '[ERROR] https://www.observer.org.sz/feed',
+    language: 'Swati',
+    country: 'Eswatini',
+    locales: ['ss', 'en']
+  },
+
+  // 🇺🇸 United States
+  {
+    name: 'CNN',
+    url: '[ERROR] https://rss.cnn.com/rss/edition.rss',
+    language: 'English',
+    country: 'United States',
+    locales: ['en']
+  },
+  {
+    name: 'AP News',
+    url: '[404] https://apnews.com/hub/feed',
+    language: 'English',
+    country: 'United States',
+    locales: ['en']
+  },
+
+  // 🇪🇹 Ethiopia
+  {
+    name: 'ኢትዮጵያ ሪፖርተር', // Ethiopian Reporter
+    url: '[403] https://www.ethiopianreporter.com/feed',
+    language: 'Amharic',
+    country: 'Ethiopia',
+    locales: ['am']
+  },
+  {
+    name: 'ፋና ብሮድካስቲንግ', // Fana Broadcasting
+    url: '[404] https://www.fanabc.com/amharic/feed/',
+    language: 'Amharic',
+    country: 'Ethiopia',
+    locales: ['am']
+  },
+
+  // 🇫🇯 Fiji
+  {
+    name: 'Fiji Times',
+    url: '[ERROR] https://fijitimes.com/feed/',
+    language: 'English',
+    country: 'Fiji',
+    locales: ['en']
+  },
+  {
+    name: 'FBC News',
+    url: 'https://fbcnews.com.fj/feed/',
+    language: 'English',
+    country: 'Fiji',
+    locales: ['en']
+  },
+
+  // 🇫🇮 Finland
+  {
+    name: 'Helsingin Sanomat',
+    url: 'https://www.hs.fi/rss/tuoreimmat.xml',
+    language: 'Finnish',
+    country: 'Finland',
+    locales: ['fi']
+  },
+  {
+    name: 'Ilta-Sanomat',
+    url: 'https://www.is.fi/rss/tuoreimmat.xml',
+    language: 'Finnish',
+    country: 'Finland',
+    locales: ['fi']
+  },
+
+  // 🇫🇷 France
+  {
+    name: 'Le Monde',
+    url: 'https://www.lemonde.fr/rss/une.xml',
+    language: 'French',
+    country: 'France',
+    locales: ['fr']
+  },
+  {
+    name: 'France 24',
+    url: '[403] https://www.france24.com/fr/rss',
+    language: 'French',
+    country: 'France',
+    locales: ['fr']
+  },
+
+  // 🇬🇦 Gabon
+  {
+    name: 'Gabon Media Time',
+    url: '[ERROR] https://gabonmediatime.com/feed/',
+    language: 'French',
+    country: 'Gabon',
+    locales: ['fr']
+  },
+
+  // 🇬🇲 Gambia
+  {
+    name: 'The Point Newspaper',
+    url: '[404] https://thepoint.gm/feed/',
+    language: 'English',
+    country: 'Gambia',
+    locales: ['en']
+  },
+  {
+    name: 'Foroyaa',
+    url: '[ERROR] https://foroyaa.net/feed/',
+    language: 'English',
+    country: 'Gambia',
+    locales: ['en']
+  },
+
+  // 🇬🇪 Georgia
+  {
+    name: 'ინტერპრესნიუსი',
+    url: '[ERROR] https://interpressnews.ge/ka/rss/',
+    language: 'Georgian',
+    country: 'Georgia',
+    locales: ['ka']
+  },
+  {
+    name: 'ფორმულა',
+    url: '[404] https://formulanews.ge/RSS/News',
+    language: 'Georgian',
+    country: 'Georgia',
+    locales: ['ka']
+  },
+
+  // 🇬🇭 Ghana
+  {
+    name: 'GhanaWeb',
+    url: '[404] https://www.ghanaweb.com/GhanaHomePage/rss/',
+    language: 'English',
+    country: 'Ghana',
+    locales: ['en']
+  },
+  {
+    name: 'Joy News',
+    url: 'https://www.myjoyonline.com/feed/',
+    language: 'English',
+    country: 'Ghana',
+    locales: ['en']
+  },
+
+  // 🇬🇷 Greece
+  {
+    name: 'Καθημερινή',
+    url: '[403] https://www.kathimerini.gr/rss',
+    language: 'Greek',
+    country: 'Greece',
+    locales: ['el']
+  },
+  {
+    name: 'Το Βήμα',
+    url: 'https://www.tovima.gr/feed/',
+    language: 'Greek',
+    country: 'Greece',
+    locales: ['el']
+  },
+
+  // 🇬🇩 Grenada
+  {
+    name: 'Now Grenada',
+    url: 'https://www.nowgrenada.com/feed/',
+    language: 'English',
+    country: 'Grenada',
+    locales: ['en']
+  },
+  {
+    name: 'The New Today',
+    url: 'https://thenewtoday.gd/feed/',
+    language: 'English',
+    country: 'Grenada',
+    locales: ['en']
+  },
+
+  // 🇬🇹 Guatemala
+  {
+    name: 'Prensa Libre',
+    url: 'https://www.prensalibre.com/feed/',
+    language: 'Spanish',
+    country: 'Guatemala',
+    locales: ['es']
+  },
+  {
+    name: 'Publinews',
+    url: '[404] https://www.publinews.gt/feed/',
+    language: 'Spanish',
+    country: 'Guatemala',
+    locales: ['es']
+  },
+
+  // 🇬🇳 Guinea
+  {
+    name: 'Guinée360',
+    url: 'https://www.guinee360.com/feed/',
+    language: 'French',
+    country: 'Guinea',
+    locales: ['fr']
+  },
+  {
+    name: 'GuinéeNews',
+    url: 'https://guineenews.org/feed/',
+    language: 'French',
+    country: 'Guinea',
+    locales: ['fr']
+  },
+
+  // 🇬🇼 Guinea-Bissau
+  {
+    name: 'O Democrata',
+    url: '[404] https://odemocratagb.com/feed/',
+    language: 'Portuguese',
+    country: 'Guinea-Bissau',
+    locales: ['pt']
+  },
+
+  // 🇬🇶 Equatorial Guinea
+  {
+    name: 'Ahora EG',
+    url: 'https://ahoraeg.com/feed/',
+    language: 'Spanish',
+    country: 'Equatorial Guinea',
+    locales: ['es']
+  },
+
+  // 🇬🇾 Guyana
+  {
+    name: 'Stabroek News',
+    url: 'https://www.stabroeknews.com/feed/',
+    language: 'English',
+    country: 'Guyana',
+    locales: ['en']
+  },
+  {
+    name: 'Kaieteur News',
+    url: 'https://www.kaieteurnewsonline.com/feed/',
+    language: 'English',
+    country: 'Guyana',
+    locales: ['en']
+  },
+
+  // 🇭🇹 Haiti
+  {
+    name: 'Le Nouvelliste',
+    url: '[ERROR] https://lenouvelliste.com/rss',
+    language: 'French',
+    country: 'Haiti',
+    locales: ['fr']
+  },
+  {
+    name: 'Le Matin',
+    url: '[DNS_ERROR] https://lematinhaiti.com/feed/',
+    language: 'French',
+    country: 'Haiti',
+    locales: ['fr']
+  },
+
+  // 🇭🇳 Honduras
+  {
+    name: 'La Prensa',
+    url: '[404] https://www.laprensa.hn/rss/',
+    language: 'Spanish',
+    country: 'Honduras',
+    locales: ['es']
+  },
+  {
+    name: 'El Heraldo',
+    url: '[404] https://www.elheraldo.hn/rss/',
+    language: 'Spanish',
+    country: 'Honduras',
+    locales: ['es']
+  },
+
+  // 🇭🇺 Hungary
+  {
+    name: 'Index',
+    url: 'https://index.hu/24ora/rss/',
+    language: 'Hungarian',
+    country: 'Hungary',
+    locales: ['hu']
+  },
+  {
+    name: 'Origo',
+    url: '[404] https://www.origo.hu/contentpartner/rss/origoall/origo.rss',
+    language: 'Hungarian',
+    country: 'Hungary',
+    locales: ['hu']
+  },
+
+  // 🇲🇭 Marshall Islands
+  {
+    name: 'Marshall Islands Journal',
+    url: '[ERROR] https://marshallislandsjournal.com/feed/',
+    language: 'English',
+    country: 'Marshall Islands',
+    locales: ['en']
+  },
+
+  // 🇸🇧 Solomon Islands
+  {
+    name: 'Solomon Times',
+    url: '[404] https://www.solomontimes.com/rss',
+    language: 'English',
+    country: 'Solomon Islands',
+    locales: ['en']
+  },
+  {
+    name: 'Island Sun',
+    url: 'https://theislandsun.com.sb/feed/',
+    language: 'English',
+    country: 'Solomon Islands',
+    locales: ['en']
+  },
+
+  // 🇮🇳 India
+  {
+    name: 'दैनिक जागरण',
+    url: '[404] https://www.jagran.com/rss/news.xml',
+    language: 'Hindi',
+    country: 'India',
+    locales: ['hi']
+  },
+  {
+    name: 'आज तक',
+    url: '[404] https://aajtak.intoday.in/rss.html',
+    language: 'Hindi',
+    country: 'India',
+    locales: ['hi']
+  },
+
+  // 🇮🇩 Indonesia
+  {
+    name: 'Kompas',
+    url: '[404] https://www.kompas.com/rss/',
+    language: 'Indonesian',
+    country: 'Indonesia',
+    locales: ['id']
+  },
+  {
+    name: 'Detik',
+    url: '[ERROR] https://rss.detik.com/index.php/detikcom',
+    language: 'Indonesian',
+    country: 'Indonesia',
+    locales: ['id']
+  },
+
+  // 🇮🇶 Iraq
+  {
+    name: 'السومرية',
+    url: '[404] https://www.alsumaria.tv/xml/rss-ar.xml',
+    language: 'Arabic',
+    country: 'Iraq',
+    locales: ['ar']
+  },
+  {
+    name: 'الصباح',
+    url: '[404] http://alsabaah.iq/rss.php',
+    language: 'Arabic',
+    country: 'Iraq',
+    locales: ['ar']
+  },
+
+  // 🇮🇷 Iran
+  {
+    name: 'ایرنا',
+    url: 'https://www.irna.ir/rss',
+    language: 'Persian',
+    country: 'Iran',
+    locales: ['fa']
+  },
+  {
+    name: 'تسنیم',
+    url: '[404] https://www.tasnimnews.com/fa/rss/feed/0/8/0',
+    language: 'Persian',
+    country: 'Iran',
+    locales: ['fa']
+  },
+
+  // 🇮🇪 Ireland
+  {
+    name: 'Irish Times',
+    url: '[404] https://www.irishtimes.com/rss',
+    language: 'English',
+    country: 'Ireland',
+    locales: ['en']
+  },
+  {
+    name: 'RTE News',
+    url: '[404] https://www.rte.ie/news/rss',
+    language: 'English',
+    country: 'Ireland',
+    locales: ['en']
+  },
+
+  // 🇮🇸 Iceland
+  {
+    name: 'Morgunblaðið',
+    url: 'https://www.mbl.is/feeds/togt/',
+    language: 'Icelandic',
+    country: 'Iceland',
+    locales: ['is']
+  },
+  {
+    name: 'RÚV',
+    url: 'https://www.ruv.is/rss/frettir',
+    language: 'Icelandic',
+    country: 'Iceland',
+    locales: ['is']
+  },
+
+  // 🇮🇱 Israel
+  {
+    name: 'ידיעות אחרונות',
+    url: 'https://www.ynet.co.il/Integration/StoryRss2.xml',
+    language: 'Hebrew',
+    country: 'Israel',
+    locales: ['he']
+  },
+  {
+    name: 'הארץ',
+    url: '[ERROR] https://www.haaretz.co.il/cmlink/1.1617952',
+    language: 'Hebrew',
+    country: 'Israel',
+    locales: ['he']
+  },
+
+  // 🇮🇹 Italy
+  {
+    name: 'La Repubblica',
+    url: 'https://www.repubblica.it/rss/homepage/rss2.0.xml',
+    language: 'Italian',
+    country: 'Italy',
+    locales: ['it']
+  },
+  {
+    name: 'Corriere della Sera',
+    url: 'https://xml2.corriereobjects.it/rss/homepage.xml',
+    language: 'Italian',
+    country: 'Italy',
+    locales: ['it']
+  },
+
+  // 🇯🇲 Jamaica
+  {
+    name: 'The Gleaner',
+    url: '[404] https://jamaica-gleaner.com/rss',
+    language: 'English',
+    country: 'Jamaica',
+    locales: ['en']
+  },
+  {
+    name: 'Jamaica Observer',
+    url: 'https://www.jamaicaobserver.com/feed/',
+    language: 'English',
+    country: 'Jamaica',
+    locales: ['en']
+  },
+
+  // 🇯🇵 Japan
+  {
+    name: '朝日新聞',
+    url: 'https://www.asahi.com/rss/asahi/newsheadlines.rdf',
+    language: 'Japanese',
+    country: 'Japan',
+    locales: ['ja']
+  },
+  {
+    name: 'NHK ニュース',
+    url: 'https://www.nhk.or.jp/rss/news/cat0.xml',
+    language: 'Japanese',
+    country: 'Japan',
+    locales: ['ja']
+  },
+
+  // 🇯🇴 Jordan
+  {
+    name: 'الغد',
+    url: '[403] https://alghad.com/feed/',
+    language: 'Arabic',
+    country: 'Jordan',
+    locales: ['ar']
+  },
+  {
+    name: 'الرأي',
+    url: '[403] http://alrai.com/rss.xml',
+    language: 'Arabic',
+    country: 'Jordan',
+    locales: ['ar']
+  },
+
+  // 🇰🇿 Kazakhstan
+  {
+    name: 'Tengrinews',
+    url: '[ERROR] https://tengrinews.kz/rss/',
+    language: 'Russian',
+    country: 'Kazakhstan',
+    locales: ['ru', 'kk']
+  },
+  {
+    name: 'Kazinform',
+    url: '[404] https://www.inform.kz/ru/rss',
+    language: 'Russian',
+    country: 'Kazakhstan',
+    locales: ['ru', 'kk']
+  },
+
+  // 🇰🇪 Kenya
+  {
+    name: 'Daily Nation',
+    url: '[403] https://nation.africa/kenya/news/rss',
+    language: 'English',
+    country: 'Kenya',
+    locales: ['en']
+  },
+  {
+    name: 'The Standard',
+    url: 'https://www.standardmedia.co.ke/rss/headlines.php',
+    language: 'English',
+    country: 'Kenya',
+    locales: ['en']
+  },
+
+  // 🇰🇬 Kyrgyzstan
+  {
+    name: 'Kabar',
+    url: '[404] http://kabar.kg/rss/news.rss',
+    language: 'Russian',
+    country: 'Kyrgyzstan',
+    locales: ['ru', 'ky']
+  },
+  {
+    name: '24.kg',
+    url: 'https://24.kg/rss/',
+    language: 'Russian',
+    country: 'Kyrgyzstan',
+    locales: ['ru', 'ky']
+  },
+
+  // 🇰🇮 Kiribati
+  {
+    name: 'Te Uekera',
+    url: '[404] http://www.parliament.gov.ki/feed/',
+    language: 'Gilbertese',
+    country: 'Kiribati',
+    locales: ['gil']
+  },
+
+  // 🇰🇼 Kuwait
+  {
+    name: 'القبس',
+    url: '[404] https://alqabas.com/feed/',
+    language: 'Arabic',
+    country: 'Kuwait',
+    locales: ['ar']
+  },
+  {
+    name: 'الراي',
+    url: '[ERROR] https://www.alraimedia.com/Rss/ar/news',
+    language: 'Arabic',
+    country: 'Kuwait',
+    locales: ['ar']
+  },
+
+  // 🇱🇦 Laos
+  {
+    name: 'ຂ່າວສານລາວ',
+    url: '[404] http://www.kpl.gov.la/rss.xml',
+    language: 'Lao',
+    country: 'Laos',
+    locales: ['lo']
+  },
+  {
+    name: 'Lao News Agency',
+    url: '[ERROR] http://kpl.gov.la/En/rss.xml',
+    language: 'Lao',
+    country: 'Laos',
+    locales: ['lo']
+  },
+
+  // 🇱🇸 Lesotho
+  {
+    name: 'Lesotho Times',
+    url: 'https://lestimes.com/feed/',
+    language: 'English',
+    country: 'Lesotho',
+    locales: ['en']
+  },
+  {
+    name: 'Public Eye',
+    url: 'https://publiceyenews.com/feed/',
+    language: 'English',
+    country: 'Lesotho',
+    locales: ['en']
+  },
+
+  // 🇱🇻 Latvia
+  {
+    name: 'Delfi',
+    url: '[ERROR] https://www.delfi.lv/rss/',
+    language: 'Latvian',
+    country: 'Latvia',
+    locales: ['lv']
+  },
+  {
+    name: 'Tvnet',
+    url: 'https://www.tvnet.lv/rss',
+    language: 'Latvian',
+    country: 'Latvia',
+    locales: ['lv']
+  },
+
+  // 🇱🇧 Lebanon
+  {
+    name: 'النهار',
+    url: 'https://www.annahar.com/rss',
+    language: 'Arabic',
+    country: 'Lebanon',
+    locales: ['ar']
+  },
+  {
+    name: 'الأخبار',
+    url: '[403] https://al-akhbar.com/RSS',
+    language: 'Arabic',
+    country: 'Lebanon',
+    locales: ['ar']
+  },
+
+  // 🇱🇷 Liberia
+  {
+    name: 'Front Page Africa',
+    url: 'https://frontpageafricaonline.com/feed/',
+    language: 'English',
+    country: 'Liberia',
+    locales: ['en']
+  },
+  {
+    name: 'Liberian Observer',
+    url: '[404] https://www.liberianobserver.com/feed/',
+    language: 'English',
+    country: 'Liberia',
+    locales: ['en']
+  },
+
+  // 🇱🇾 Libya
+  {
+    name: 'وكالة الأنباء الليبية', // LANA
+    url: '[ERROR] https://lana.gov.ly/rss',
+    language: 'Arabic',
+    country: 'Libya',
+    locales: ['ar']
+  },
+  {
+    name: 'بوابة الوسط',
+    url: '[404] https://alwasat.ly/rss',
+    language: 'Arabic',
+    country: 'Libya',
+    locales: ['ar']
+  },
+
+  // 🇱🇮 Liechtenstein
+  {
+    name: 'Volksblatt',
+    url: '[ERROR] https://www.volksblatt.li/rss',
+    language: 'German',
+    country: 'Liechtenstein',
+    locales: ['de']
+  },
+  {
+    name: 'Liechtensteiner Vaterland',
+    url: '[404] https://www.vaterland.li/rss',
+    language: 'German',
+    country: 'Liechtenstein',
+    locales: ['de']
+  },
+
+  // 🇱🇹 Lithuania
+  {
+    name: 'LRT',
+    url: '[404] https://www.lrt.lt/rss',
+    language: 'Lithuanian',
+    country: 'Lithuania',
+    locales: ['lt']
+  },
+  {
+    name: 'Delfi Lithuania',
+    url: 'https://www.delfi.lt/rss.php',
+    language: 'Lithuanian',
+    country: 'Lithuania',
+    locales: ['lt']
+  },
+
+  // 🇱🇺 Luxembourg
+  {
+    name: 'Luxemburger Wort',
+    url: '[ERROR] https://wort.lu/de/feed',
+    language: 'German',
+    country: 'Luxembourg',
+    locales: ['de']
+  },
+  {
+    name: 'L\'essentiel',
+    url: 'https://www.lessentiel.lu/fr/rss',
+    language: 'French',
+    country: 'Luxembourg',
+    locales: ['fr']
+  },
+
+  // 🇲🇰 North Macedonia
+  {
+    name: 'Нова Македонија',
+    url: '[404] https://www.novamakedonija.com.mk/rss.xml',
+    language: 'Macedonian',
+    country: 'North Macedonia',
+    locales: ['mk']
+  },
+  {
+    name: 'Сител',
+    url: '[404] https://sitel.com.mk/rss',
+    language: 'Macedonian',
+    country: 'North Macedonia',
+    locales: ['mk']
+  },
+
+  // 🇲🇬 Madagascar
+  {
+    name: 'L\'Express de Madagascar',
+    url: 'https://lexpress.mg/feed/',
+    language: 'French',
+    country: 'Madagascar',
+    locales: ['fr']
+  },
+  {
+    name: 'Midi Madagasikara',
+    url: '[ERROR] https://midi-madagasikara.mg/feed/',
+    language: 'French',
+    country: 'Madagascar',
+    locales: ['fr']
+  },
+
+  // 🇲🇾 Malaysia
+  {
+    name: 'Berita Harian',
+    url: '[404] https://www.bharian.com.my/rss/berita-nasional',
+    language: 'Malay',
+    country: 'Malaysia',
+    locales: ['ms']
+  },
+  {
+    name: 'Harian Metro',
+    url: '[404] https://www.hmetro.com.my/rss/terkini',
+    language: 'Malay',
+    country: 'Malaysia',
+    locales: ['ms']
+  },
+
+  // 🇲🇼 Malawi
+  {
+    name: 'Nyasa Times',
+    url: 'https://www.nyasatimes.com/feed/',
+    language: 'English',
+    country: 'Malawi',
+    locales: ['en']
+  },
+  {
+    name: 'Malawi24',
+    url: 'https://malawi24.com/feed/',
+    language: 'English',
+    country: 'Malawi',
+    locales: ['en']
+  },
+
+  // 🇲🇻 Maldives
+  {
+    name: 'ސަން', // Sun.mv
+    url: '[ERROR] https://sun.mv/rss/dv',
+    language: 'Dhivehi',
+    country: 'Maldives',
+    locales: ['dv']
+  },
+  {
+    name: 'އަވަސް', // Avas Dhivehi
+    url: '[403] https://avas.mv/dv/rss',
+    language: 'Dhivehi',
+    country: 'Maldives',
+    locales: ['dv']
+  },
+
+  // 🇲🇱 Mali
+  {
+    name: 'Maliweb',
+    url: '[ERROR] https://www.maliweb.net/feed',
+    language: 'French',
+    country: 'Mali',
+    locales: ['fr']
+  },
+
+  // 🇲🇹 Malta
+  {
+    name: 'Times of Malta',
+    url: '[410] https://timesofmalta.com/feed',
+    language: 'English',
+    country: 'Malta',
+    locales: ['en']
+  },
+  {
+    name: 'Malta Independent',
+    url: '[406] https://www.independent.com.mt/feed/',
+    language: 'English',
+    country: 'Malta',
+    locales: ['en']
+  },
+
+  // 🇲🇦 Morocco
+  {
+    name: 'Le Matin',
+    url: '[ERROR] https://lematin.ma/rss',
+    language: 'French',
+    country: 'Morocco',
+    locales: ['fr', 'ar']
+  },
+  {
+    name: 'Hespress',
+    url: 'https://www.hespress.com/feed',
+    language: 'Arabic',
+    country: 'Morocco',
+    locales: ['ar']
+  },
+
+  // 🇲🇺 Mauritius
+  {
+    name: 'L\'Express Maurice',
+    url: 'https://www.lexpress.mu/rss',
+    language: 'French',
+    country: 'Mauritius',
+    locales: ['fr']
+  },
+  {
+    name: 'Defi Media',
+    url: '[404] https://defimedia.info/rss',
+    language: 'French',
+    country: 'Mauritius',
+    locales: ['fr']
+  },
+
+  // 🇲🇷 Mauritania
+  {
+    name: 'Sahara Media',
+    url: 'https://saharamedias.net/feed/',
+    language: 'French',
+    country: 'Mauritania',
+    locales: ['fr', 'ar']
+  },
+  {
+    name: 'Alakhbar',
+    url: '[404] https://alakhbar.info/rss',
+    language: 'Arabic',
+    country: 'Mauritania',
+    locales: ['ar']
+  },
+
+  // 🇲🇽 Mexico
+  {
+    name: 'El Universal',
+    url: '[404] https://www.eluniversal.com.mx/rss',
+    language: 'Spanish',
+    country: 'Mexico',
+    locales: ['es']
+  },
+  {
+    name: 'Milenio',
+    url: 'https://www.milenio.com/rss',
+    language: 'Spanish',
+    country: 'Mexico',
+    locales: ['es']
+  },
+
+  // 🇫🇲 Micronesia
+  {
+    name: 'Pacific Island Times',
+    url: '[404] https://pacificislandtimes.com/feed/',
+    language: 'English',
+    country: 'Micronesia',
+    locales: ['en']
+  },
+
+  // 🇲🇩 Moldova
+  {
+    name: 'Unimedia',
+    url: '[404] https://unimedia.info/rss/',
+    language: 'Romanian',
+    country: 'Moldova',
+    locales: ['ro']
+  },
+  {
+    name: 'Ziarul Național',
+    url: '[500] https://www.ziarulnational.md/rss/',
+    language: 'Romanian',
+    country: 'Moldova',
+    locales: ['ro']
+  },
+
+  // 🇲🇨 Monaco
+  {
+    name: 'Monaco-Matin',
+    url: 'https://monacomatin.mc/rss',
+    language: 'French',
+    country: 'Monaco',
+    locales: ['fr']
+  },
+  {
+    name: 'La Gazette de Monaco',
+    url: '[404] https://lagazettedemonaco.com/feed/',
+    language: 'French',
+    country: 'Monaco',
+    locales: ['fr']
+  },
+
+  // 🇲🇳 Mongolia
+  {
+    name: 'Монцамэ',
+    url: '[404] https://montsame.mn/mn/rss',
+    language: 'Mongolian',
+    country: 'Mongolia',
+    locales: ['mn']
+  },
+  {
+    name: 'Өдрийн сонин',
+    url: '[404] https://www.sonin.mn/rss',
+    language: 'Mongolian',
+    country: 'Mongolia',
+    locales: ['mn']
+  },
+
+  // 🇲🇪 Montenegro
+  {
+    name: 'Vijesti',
+    url: 'https://www.vijesti.me/rss',
+    language: 'Montenegrin',
+    country: 'Montenegro',
+    locales: ['sr']
+  },
+  {
+    name: 'CDM',
+    url: 'https://www.cdm.me/feed/',
+    language: 'Montenegrin',
+    country: 'Montenegro',
+    locales: ['sr']
+  },
+
+  // 🇲🇿 Mozambique
+  {
+    name: 'O País',
+    url: 'https://opais.co.mz/feed/',
+    language: 'Portuguese',
+    country: 'Mozambique',
+    locales: ['pt']
+  },
+  {
+    name: 'Notícias',
+    url: 'https://www.jornalnoticias.co.mz/rss',
+    language: 'Portuguese',
+    country: 'Mozambique',
+    locales: ['pt']
+  },
+
+  // 🇳🇦 Namibia
+  {
+    name: 'The Namibian',
+    url: 'https://www.namibian.com.na/rss',
+    language: 'English',
+    country: 'Namibia',
+    locales: ['en']
+  },
+  {
+    name: 'New Era',
+    url: 'https://neweralive.na/feed/',
+    language: 'English',
+    country: 'Namibia',
+    locales: ['en']
+  },
+
+  // 🇳🇷 Nauru
+  {
+    name: 'Nauru Government',
+    url: '[ERROR] http://www.naurugov.nr/feed/',
+    language: 'Nauruan',
+    country: 'Nauru',
+    locales: ['na']
+  },
+
+  // 🇳🇵 Nepal
+  {
+    name: 'कान्तिपुर',
+    url: '[ERROR] https://ekantipur.com/rss',
+    language: 'Nepali',
+    country: 'Nepal',
+    locales: ['ne']
+  },
+  {
+    name: 'हिमाल खबर',
+    url: '[404] https://www.himalkhabar.com/rss',
+    language: 'Nepali',
+    country: 'Nepal',
+    locales: ['ne']
+  },
+
+  // 🇳🇮 Nicaragua
+  {
+    name: 'La Prensa Nicaragua',
+    url: '[DNS_ERROR] https://www.laprensa.com.ni/feed/',
+    language: 'Spanish',
+    country: 'Nicaragua',
+    locales: ['es']
+  },
+  {
+    name: 'Confidencial',
+    url: '[DNS_ERROR] https://confidencial.com.ni/feed/',
+    language: 'Spanish',
+    country: 'Nicaragua',
+    locales: ['es']
+  },
+
+  // 🇳🇪 Niger
+  {
+    name: 'ActuNiger',
+    url: '[404] https://actuniger.com/feed/',
+    language: 'French',
+    country: 'Niger',
+    locales: ['fr']
+  },
+  {
+    name: 'Sahelien',
+    url: 'https://sahelien.com/feed/',
+    language: 'French',
+    country: 'Niger',
+    locales: ['fr']
+  },
+
+  // 🇳🇬 Nigeria
+  {
+    name: 'Punch NG',
+    url: 'https://punchng.com/feed/',
+    language: 'English',
+    country: 'Nigeria',
+    locales: ['en']
+  },
+  {
+    name: 'The Guardian Nigeria',
+    url: 'https://guardian.ng/feed/',
+    language: 'English',
+    country: 'Nigeria',
+    locales: ['en']
+  },
+
+  // 🇳🇴 Norway
+  {
+    name: 'Aftenposten',
+    url: 'https://www.aftenposten.no/rss',
+    language: 'Norwegian',
+    country: 'Norway',
+    locales: ['no']
+  },
+  {
+    name: 'VG',
+    url: 'https://www.vg.no/rss/feed/',
+    language: 'Norwegian',
+    country: 'Norway',
+    locales: ['no']
+  },
+
+  // 🇳🇿 New Zealand
+  {
+    name: 'NZ Herald',
+    url: '[ERROR] https://www.nzherald.co.nz/rss/',
+    language: 'English',
+    country: 'New Zealand',
+    locales: ['en']
+  },
+  {
+    name: 'Stuff.co.nz',
+    url: 'https://www.stuff.co.nz/rss',
+    language: 'English',
+    country: 'New Zealand',
+    locales: ['en']
+  },
+
+  // 🇴🇲 Oman
+  {
+    name: 'الشبيبة',
+    url: '[404] https://shabiba.com/rss',
+    language: 'Arabic',
+    country: 'Oman',
+    locales: ['ar']
+  },
+  {
+    name: 'عمان',
+    url: '[ERROR] https://www.omandaily.om/rss',
+    language: 'Arabic',
+    country: 'Oman',
+    locales: ['ar']
+  },
+
+  // 🇺🇬 Uganda
+  {
+    name: 'Daily Monitor',
+    url: '[404] https://www.monitor.co.ug/rss',
+    language: 'English',
+    country: 'Uganda',
+    locales: ['en']
+  },
+  {
+    name: 'New Vision',
+    url: '[404] https://www.newvision.co.ug/rss',
+    language: 'English',
+    country: 'Uganda',
+    locales: ['en']
+  },
+
+  // 🇺🇿 Uzbekistan
+  {
+    name: 'UzReport',
+    url: '[404] https://uzreport.news/rss',
+    language: 'Uzbek',
+    country: 'Uzbekistan',
+    locales: ['uz']
+  },
+  {
+    name: 'Газета.uz',
+    url: 'https://www.gazeta.uz/ru/rss/',
+    language: 'Russian',
+    country: 'Uzbekistan',
+    locales: ['ru', 'uz']
+  },
+
+  // 🇵🇰 Pakistan
+  {
+    name: 'Dawn',
+    url: 'https://www.dawn.com/feed',
+    language: 'English',
+    country: 'Pakistan',
+    locales: ['en', 'ur']
+  },
+  {
+    name: 'The Express Tribune',
+    url: '[ERROR] https://tribune.com.pk/rss',
+    language: 'English',
+    country: 'Pakistan',
+    locales: ['en', 'ur']
+  },
+
+  // 🇵🇼 Palau
+  {
+    name: 'Island Times',
+    url: 'https://islandtimes.org/feed/',
+    language: 'English',
+    country: 'Palau',
+    locales: ['en']
+  },
+
+  // 🇵🇦 Panama
+  {
+    name: 'La Prensa Panamá',
+    url: '[ERROR] https://www.prensa.com/rss/',
+    language: 'Spanish',
+    country: 'Panama',
+    locales: ['es']
+  },
+  {
+    name: 'Telemetro',
+    url: '[404] https://www.telemetro.com/rss/',
+    language: 'Spanish',
+    country: 'Panama',
+    locales: ['es']
+  },
+
+  // 🇵🇬 Papua New Guinea
+  {
+    name: 'PNG Post Courier',
+    url: 'https://postcourier.com.pg/feed/',
+    language: 'English',
+    country: 'Papua New Guinea',
+    locales: ['en']
+  },
+  {
+    name: 'PNG Loop',
+    url: '[ERROR] https://www.looppng.com/rss/all',
+    language: 'English',
+    country: 'Papua New Guinea',
+    locales: ['en']
+  },
+
+  // 🇵🇾 Paraguay
+  {
+    name: 'ABC Color',
+    url: '[404] https://www.abc.com.py/rss/',
+    language: 'Spanish',
+    country: 'Paraguay',
+    locales: ['es']
+  },
+  {
+    name: 'Ultima Hora',
+    url: '[404] https://www.ultimahora.com/rss',
+    language: 'Spanish',
+    country: 'Paraguay',
+    locales: ['es']
+  },
+
+  // 🇳🇱 Netherlands
+  {
+    name: 'NOS',
+    url: 'https://feeds.nos.nl/nosnieuwsalgemeen',
+    language: 'Dutch',
+    country: 'Netherlands',
+    locales: ['nl']
+  },
+  {
+    name: 'NU.nl',
+    url: 'https://www.nu.nl/rss',
+    language: 'Dutch',
+    country: 'Netherlands',
+    locales: ['nl']
+  },
+
+  // 🇵🇪 Peru
+  {
+    name: 'El Comercio Perú',
+    url: '[ERROR] https://elcomercio.pe/feed/',
+    language: 'Spanish',
+    country: 'Peru',
+    locales: ['es']
+  },
+  {
+    name: 'La República',
+    url: '[404] https://larepublica.pe/feed/',
+    language: 'Spanish',
+    country: 'Peru',
+    locales: ['es']
+  },
+
+  // 🇵🇭 Philippines
+  {
+    name: 'Philippine Daily Inquirer',
+    url: 'https://www.inquirer.net/fullfeed',
+    language: 'English',
+    country: 'Philippines',
+    locales: ['en']
+  },
+  {
+    name: 'ABS-CBN News',
+    url: '[403] https://news.abs-cbn.com/rss/topstories',
+    language: 'English',
+    country: 'Philippines',
+    locales: ['en']
+  },
+
+  // 🇵🇱 Poland
+  {
+    name: 'TVN24',
+    url: 'https://tvn24.pl/najnowsze.xml',
+    language: 'Polish',
+    country: 'Poland',
+    locales: ['pl']
+  },
+  {
+    name: 'Gazeta Wyborcza',
+    url: 'https://wiadomosci.gazeta.pl/pub/rss/wiadomosci.xml',
+    language: 'Polish',
+    country: 'Poland',
+    locales: ['pl']
+  },
+
+  // 🇵🇹 Portugal
+  {
+    name: 'Público',
+    url: '[404] https://www.publico.pt/rss',
+    language: 'Portuguese',
+    country: 'Portugal',
+    locales: ['pt']
+  },
+  {
+    name: 'Diário de Notícias',
+    url: '[404] https://www.dn.pt/rss.html',
+    language: 'Portuguese',
+    country: 'Portugal',
+    locales: ['pt']
+  },
+
+  // 🇶🇦 Qatar
+  {
+    name: 'الراية',
+    url: '[ERROR] https://www.raya.com/rss/',
+    language: 'Arabic',
+    country: 'Qatar',
+    locales: ['ar']
+  },
+  {
+    name: 'الشرق',
+    url: '[ERROR] https://www.al-sharq.com/rss',
+    language: 'Arabic',
+    country: 'Qatar',
+    locales: ['ar']
+  },
+
+  // 🇷🇴 Romania
+  {
+    name: 'Adevărul',
+    url: 'https://adevarul.ro/rss',
+    language: 'Romanian',
+    country: 'Romania',
+    locales: ['ro']
+  },
+  {
+    name: 'Digi24',
+    url: 'https://www.digi24.ro/rss',
+    language: 'Romanian',
+    country: 'Romania',
+    locales: ['ro']
+  },
+
+  // 🇬🇧 United Kingdom
+  {
+    name: 'BBC News',
+    url: 'http://feeds.bbci.co.uk/news/rss.xml',
+    language: 'English',
+    country: 'United Kingdom',
+    locales: ['en']
+  },
+  {
+    name: 'The Guardian',
+    url: 'https://www.theguardian.com/uk/rss',
+    language: 'English',
+    country: 'United Kingdom',
+    locales: ['en']
+  },
+
+  // 🇷🇺 Russia
+  {
+    name: 'РИА Новости',
+    url: 'https://ria.ru/export/rss2/archive/index.xml',
+    language: 'Russian',
+    country: 'Russia',
+    locales: ['ru']
+  },
+  {
+    name: 'ТАСС',
+    url: 'https://tass.ru/rss/v2.xml',
+    language: 'Russian',
+    country: 'Russia',
+    locales: ['ru']
+  },
+
+  // 🇷🇼 Rwanda
+  {
+    name: 'The New Times Rwanda',
+    url: '[ERROR] https://www.newtimes.co.rw/rss',
+    language: 'English',
+    country: 'Rwanda',
+    locales: ['en']
+  },
+  {
+    name: 'KT Press',
+    url: 'https://ktpress.rw/feed/',
+    language: 'English',
+    country: 'Rwanda',
+    locales: ['en']
+  },
+
+  // 🇰🇳 Saint Kitts and Nevis
+  {
+    name: 'St Kitts Nevis Observer',
+    url: '[403] https://www.thestkittsnevisobserver.com/feed/',
+    language: 'English',
+    country: 'Saint Kitts and Nevis',
+    locales: ['en']
+  },
+  {
+    name: 'SKN Vibes',
+    url: '[ERROR] https://www.sknvibes.com/news/rss.cfm',
+    language: 'English',
+    country: 'Saint Kitts and Nevis',
+    locales: ['en']
+  },
+
+  // 🇱🇨 Saint Lucia
+  {
+    name: 'St Lucia Times',
+    url: 'https://www.stluciatimes.com/feed/',
+    language: 'English',
+    country: 'Saint Lucia',
+    locales: ['en']
+  },
+  {
+    name: 'The Voice',
+    url: 'https://www.thevoiceslu.com/feed/',
+    language: 'English',
+    country: 'Saint Lucia',
+    locales: ['en']
+  },
+
+  // 🇸🇲 San Marino
+  {
+    name: 'San Marino RTV',
+    url: '[404] https://www.sanmarinortv.sm/feed',
+    language: 'Italian',
+    country: 'San Marino',
+    locales: ['it']
+  },
+  {
+    name: 'Libertas San Marino',
+    url: 'https://www.libertas.sm/feed/',
+    language: 'Italian',
+    country: 'San Marino',
+    locales: ['it']
+  },
+
+  // 🇻🇨 Saint Vincent and the Grenadines
+  {
+    name: 'iWitness News',
+    url: 'https://www.iwnsvg.com/feed/',
+    language: 'English',
+    country: 'Saint Vincent and the Grenadines',
+    locales: ['en']
+  },
+  {
+    name: 'Searchlight',
+    url: 'https://searchlight.vc/feed/',
+    language: 'English',
+    country: 'Saint Vincent and the Grenadines',
+    locales: ['en']
+  },
+
+  // 🇼🇸 Samoa
+  {
+    name: 'Samoa Observer',
+    url: '[404] https://www.samoaobserver.ws/feed/',
+    language: 'English',
+    country: 'Samoa',
+    locales: ['en']
+  },
+  {
+    name: 'Talamua',
+    url: '[404] https://talamua.com/feed/',
+    language: 'English',
+    country: 'Samoa',
+    locales: ['en']
+  },
+
+  // 🇸🇹 São Tomé and Príncipe
+  {
+    name: 'Téla Nón',
+    url: 'https://www.telanon.info/feed/',
+    language: 'Portuguese',
+    country: 'São Tomé and Príncipe',
+    locales: ['pt']
+  },
+  {
+    name: 'STP Digital',
+    url: '[ERROR] https://www.stpdigital.com/feed/',
+    language: 'Portuguese',
+    country: 'São Tomé and Príncipe',
+    locales: ['pt']
+  },
+
+  // 🇸🇳 Senegal
+  {
+    name: 'Senego',
+    url: 'https://senego.com/feed',
+    language: 'French',
+    country: 'Senegal',
+    locales: ['fr']
+  },
+  {
+    name: 'Dakar Actu',
+    url: '[404] https://www.dakaractu.com/feed',
+    language: 'French',
+    country: 'Senegal',
+    locales: ['fr']
+  },
+
+  // 🇷🇸 Serbia
+  {
+    name: 'Блиц',
+    url: 'https://www.blic.rs/rss/vesti',
+    language: 'Serbian',
+    country: 'Serbia',
+    locales: ['sr']
+  },
+  {
+    name: 'Курир',
+    url: 'https://www.kurir.rs/rss',
+    language: 'Serbian',
+    country: 'Serbia',
+    locales: ['sr']
+  },
+
+  // 🇸🇨 Seychelles
+  {
+    name: 'Seychelles News Agency',
+    url: 'https://www.seychellesnewsagency.com/rss',
+    language: 'English',
+    country: 'Seychelles',
+    locales: ['en']
+  },
+  {
+    name: 'Seychelles Nation',
+    url: '[404] https://www.nation.sc/feed/',
+    language: 'English',
+    country: 'Seychelles',
+    locales: ['en']
+  },
+
+  // 🇸🇱 Sierra Leone
+  {
+    name: 'Awoko',
+    url: '[ERROR] https://awoko.org/feed/',
+    language: 'English',
+    country: 'Sierra Leone',
+    locales: ['en']
+  },
+  {
+    name: 'Sierra Leone Telegraph',
+    url: 'https://www.thesierraleonetelegraph.com/feed/',
+    language: 'English',
+    country: 'Sierra Leone',
+    locales: ['en']
+  },
+
+  // 🇸🇬 Singapore
+  {
+    name: 'The Straits Times',
+    url: 'https://www.straitstimes.com/news/singapore/rss.xml',
+    language: 'English',
+    country: 'Singapore',
+    locales: ['en']
+  },
+  {
+    name: 'CNA Singapore',
+    url: '[404] https://www.channelnewsasia.com/rss/latest-news',
+    language: 'English',
+    country: 'Singapore',
+    locales: ['en']
+  },
+
+  // 🇸🇰 Slovakia
+  {
+    name: 'SME',
+    url: 'https://www.sme.sk/rss-title',
+    language: 'Slovak',
+    country: 'Slovakia',
+    locales: ['sk']
+  },
+  {
+    name: 'Pravda',
+    url: '[ERROR] https://www.pravda.sk/rss/',
+    language: 'Slovak',
+    country: 'Slovakia',
+    locales: ['sk']
+  },
+
+  // 🇸🇮 Slovenia
+  {
+    name: 'Delo',
+    url: 'https://www.delo.si/rss',
+    language: 'Slovenian',
+    country: 'Slovenia',
+    locales: ['sl']
+  },
+  {
+    name: '24ur',
+    url: 'https://www.24ur.com/rss',
+    language: 'Slovenian',
+    country: 'Slovenia',
+    locales: ['sl']
+  },
+
+  // 🇸🇴 Somalia
+  {
+    name: 'Hiiraan',
+    url: '[404] https://www.hiiraan.com/rss.php?lang=so',
+    language: 'Somali',
+    country: 'Somalia',
+    locales: ['so']
+  },
+  {
+    name: 'Garowe',
+    url: '[500] https://www.garoweonline.com/so/feed',
+    language: 'Somali',
+    country: 'Somalia',
+    locales: ['so']
+  },
+
+  // 🇸🇩 Sudan
+  {
+    name: 'سودان تربيون', // Sudan Tribune Arabic
+    url: '[403] https://sudantribune.com/spip.php?page=backend-ar',
+    language: 'Arabic',
+    country: 'Sudan',
+    locales: ['ar']
+  },
+  {
+    name: 'دبنقا سودان', // Dabanga Sudan Arabic
+    url: 'https://www.dabangasudan.org/ar/feed/',
+    language: 'Arabic',
+    country: 'Sudan',
+    locales: ['ar']
+  },
+
+  // 🇸🇸 South Sudan
+  {
+    name: 'راديو تمازج', // Radio Tamazuj Arabic
+    url: '[404] https://radiotamazuj.org/ar/rss.xml',
+    language: 'Arabic',
+    country: 'South Sudan',
+    locales: ['ar']
+  },
+  {
+    name: 'جوبا مونيتور', // Juba Monitor
+    url: 'https://www.eyeradio.org/feed/',
+    language: 'Arabic',
+    country: 'South Sudan',
+    locales: ['ar', 'en']
+  },
+
+  // 🇱🇰 Sri Lanka
+  {
+    name: 'දිනමිණ',
+    url: '[403] https://www.dinamina.lk/feed/',
+    language: 'Sinhala',
+    country: 'Sri Lanka',
+    locales: ['si']
+  },
+  {
+    name: 'லங்கா தீபம்',
+    url: '[DNS_ERROR] http://www.lankaatheepa.lk/rss',
+    language: 'Tamil',
+    country: 'Sri Lanka',
+    locales: ['ta']
+  },
+
+  // 🇸🇪 Sweden
+  {
+    name: 'Dagens Nyheter',
+    url: 'https://www.dn.se/rss/',
+    language: 'Swedish',
+    country: 'Sweden',
+    locales: ['sv']
+  },
+  {
+    name: 'Aftonbladet',
+    url: 'https://rss.aftonbladet.se/rss2/small/pages/sections/senastenytt/',
+    language: 'Swedish',
+    country: 'Sweden',
+    locales: ['sv']
+  },
+
+  // 🇨🇭 Switzerland
+  {
+    name: '20 Minuten',
+    url: '[404] https://www.20min.ch/rss/rss.tmpl',
+    language: 'German',
+    country: 'Switzerland',
+    locales: ['de']
+  },
+  {
+    name: 'Le Temps',
+    url: '[406] https://www.letemps.ch/rss',
+    language: 'French',
+    country: 'Switzerland',
+    locales: ['fr']
+  },
+
+  // 🇸🇷 Suriname
+  {
+    name: 'Starnieuws',
+    url: '[404] https://www.starnieuws.com/feed/',
+    language: 'Dutch',
+    country: 'Suriname',
+    locales: ['nl']
+  },
+  {
+    name: 'Waterkant',
+    url: 'https://www.waterkant.net/feed/',
+    language: 'Dutch',
+    country: 'Suriname',
+    locales: ['nl']
+  },
+
+  // 🇸🇾 Syria
+  {
+    name: 'سانا',
+    url: 'https://www.sana.sy/?feed=rss2',
+    language: 'Arabic',
+    country: 'Syria',
+    locales: ['ar']
+  },
+  {
+    name: 'البعث',
+    url: '[DNS_ERROR] http://albaath.news/rss',
+    language: 'Arabic',
+    country: 'Syria',
+    locales: ['ar']
+  },
+
+  // 🇹🇯 Tajikistan
+  {
+    name: 'Ховар',
+    url: 'http://khovar.tj/rus/feed/',
+    language: 'Russian',
+    country: 'Tajikistan',
+    locales: ['ru', 'tg']
+  },
+  {
+    name: 'Asia-Plus',
+    url: 'https://asiaplustj.info/ru/rss',
+    language: 'Russian',
+    country: 'Tajikistan',
+    locales: ['ru', 'tg']
+  },
+
+  // 🇹🇿 Tanzania
+  {
+    name: 'The Citizen Tanzania',
+    url: '[ERROR] https://www.thecitizen.co.tz/tanzania/rss',
+    language: 'English',
+    country: 'Tanzania',
+    locales: ['en']
+  },
+  {
+    name: 'Daily News Tanzania',
+    url: 'https://dailynews.co.tz/feed/',
+    language: 'English',
+    country: 'Tanzania',
+    locales: ['en']
+  },
+
+  // 🇹🇩 Chad
+  {
+    name: 'Tchadinfos',
+    url: '[410] https://www.tchadinfos.com/feed/',
+    language: 'French',
+    country: 'Chad',
+    locales: ['fr']
+  },
+  {
+    name: 'Alwihda Info',
+    url: '[404] https://www.alwihdainfo.com/rss.xml',
+    language: 'French',
+    country: 'Chad',
+    locales: ['fr']
+  },
+
+  // 🇨🇿 Czech Republic
+  {
+    name: 'iDNES',
+    url: '[404] https://www.idnes.cz/rss.aspx',
+    language: 'Czech',
+    country: 'Czech Republic',
+    locales: ['cs']
+  },
+  {
+    name: 'Aktuálně',
+    url: 'https://www.aktualne.cz/rss/',
+    language: 'Czech',
+    country: 'Czech Republic',
+    locales: ['cs']
+  },
+
+  // 🇹🇭 Thailand
+  {
+    name: 'ไทยรัฐ',
+    url: 'https://www.thairath.co.th/rss/news',
+    language: 'Thai',
+    country: 'Thailand',
+    locales: ['th']
+  },
+  {
+    name: 'เดลินิวส์',
+    url: '[403] https://www.dailynews.co.th/rss',
+    language: 'Thai',
+    country: 'Thailand',
+    locales: ['th']
+  },
+
+  // 🇹🇱 Timor-Leste
+  {
+    name: 'Timor Post',
+    url: '[DNS_ERROR] https://www.timorpost.com/feed/',
+    language: 'Portuguese',
+    country: 'Timor-Leste',
+    locales: ['pt']
+  },
+  {
+    name: 'Tatoli',
+    url: 'https://www.tatoli.tl/feed/',
+    language: 'Portuguese',
+    country: 'Timor-Leste',
+    locales: ['pt']
+  },
+
+  // 🇹🇬 Togo
+  {
+    name: 'Republicoftogo',
+    url: '[404] https://www.republicoftogo.com/feed/',
+    language: 'French',
+    country: 'Togo',
+    locales: ['fr']
+  },
+  {
+    name: 'Togosite',
+    url: '[ERROR] https://www.togosite.com/feed/',
+    language: 'French',
+    country: 'Togo',
+    locales: ['fr']
+  },
+
+  // 🇹🇴 Tonga
+  {
+    name: 'Matangi Tonga',
+    url: '[404] https://matangitonga.to/feed',
+    language: 'Tongan',
+    country: 'Tonga',
+    locales: ['to']
+  },
+  {
+    name: 'Kaniva Tonga',
+    url: '[404] https://www.kanivatonga.nz/feed/',
+    language: 'Tongan',
+    country: 'Tonga',
+    locales: ['to', 'en']
+  },
+
+  // 🇹🇹 Trinidad and Tobago
+  {
+    name: 'Trinidad Express',
+    url: '[429] https://trinidadexpress.com/feed/',
+    language: 'English',
+    country: 'Trinidad and Tobago',
+    locales: ['en']
+  },
+  {
+    name: 'Newsday Trinidad',
+    url: 'https://newsday.co.tt/feed/',
+    language: 'English',
+    country: 'Trinidad and Tobago',
+    locales: ['en']
+  },
+
+  // 🇹🇳 Tunisia
+  {
+    name: 'Tunisia Live',
+    url: 'https://www.tunisie-tribune.com/feed/',
+    language: 'French',
+    country: 'Tunisia',
+    locales: ['fr', 'ar']
+  },
+  {
+    name: 'Webdo Tunisia',
+    url: 'https://www.webdo.tn/feed/',
+    language: 'French',
+    country: 'Tunisia',
+    locales: ['fr', 'ar']
+  },
+
+  // 🇹🇲 Turkmenistan
+  {
+    name: 'TDH',
+    url: '[404] http://tdh.gov.tm/rss/news.xml',
+    language: 'Turkmen',
+    country: 'Turkmenistan',
+    locales: ['tk']
+  },
+  {
+    name: 'Türkmenportal',
+    url: '[ERROR] https://turkmenportal.com/rss',
+    language: 'Turkmen',
+    country: 'Turkmenistan',
+    locales: ['tk']
+  },
+
+  // 🇹🇷 Turkey
+  {
+    name: 'Hürriyet',
+    url: 'https://www.hurriyet.com.tr/rss/gundem',
+    language: 'Turkish',
+    country: 'Turkey',
+    locales: ['tr']
+  },
+  {
+    name: 'Sabah',
+    url: 'https://www.sabah.com.tr/rss/gundem.xml',
+    language: 'Turkish',
+    country: 'Turkey',
+    locales: ['tr']
+  },
+
+  // 🇹🇻 Tuvalu
+  {
+    name: 'Te Lama',
+    url: '[ERROR] https://www.tuvaluislands.com/news/feed/',
+    language: 'Tuvaluan',
+    country: 'Tuvalu',
+    locales: ['tvl']
+  },
+  {
+    name: 'Government of Tuvalu',
+    url: '[ERROR] http://www.tuvaluislands.com/rss/',
+    language: 'Tuvaluan',
+    country: 'Tuvalu',
+    locales: ['tvl']
+  },
+
+  // 🇺🇦 Ukraine
+  {
+    name: 'Українська правда',
+    url: 'https://www.pravda.com.ua/rss/',
+    language: 'Ukrainian',
+    country: 'Ukraine',
+    locales: ['uk']
+  },
+  {
+    name: 'УНІАН',
+    url: 'https://rss.unian.net/site/news_ukr.rss',
+    language: 'Ukrainian',
+    country: 'Ukraine',
+    locales: ['uk']
+  },
+
+  // 🇺🇾 Uruguay
+  {
+    name: 'El Observador',
+    url: '[ERROR] https://www.elobservador.com.uy/rss',
+    language: 'Spanish',
+    country: 'Uruguay',
+    locales: ['es']
+  },
+  {
+    name: 'El País Uruguay',
+    url: '[403] https://www.elpais.com.uy/feed/',
+    language: 'Spanish',
+    country: 'Uruguay',
+    locales: ['es']
+  },
+
+  // 🇻🇺 Vanuatu
+  {
+    name: 'Vanuatu Daily Post',
+    url: '[429] https://dailypost.vu/feed/',
+    language: 'English',
+    country: 'Vanuatu',
+    locales: ['en']
+  },
+  {
+    name: 'Vanuatu Independent',
+    url: 'https://vanuatuindependent.com/feed/',
+    language: 'English',
+    country: 'Vanuatu',
+    locales: ['en']
+  },
+
+  // 🇻🇦 Vatican City
+  {
+    name: 'Vatican News',
+    url: 'https://www.vaticannews.va/it.rss.xml',
+    language: 'Italian',
+    country: 'Vatican City',
+    locales: ['it']
+  },
+  {
+    name: 'Radio Vaticana',
+    url: 'https://www.vaticannews.va/it/vaticano.rss.xml',
+    language: 'Italian',
+    country: 'Vatican City',
+    locales: ['it']
+  },
+
+  // 🇻🇪 Venezuela
+  {
+    name: 'El Nacional',
+    url: 'https://www.elnacional.com/feed/',
+    language: 'Spanish',
+    country: 'Venezuela',
+    locales: ['es']
+  },
+  {
+    name: 'Tal Cual',
+    url: '[404] https://talcualdigital.com/feed/',
+    language: 'Spanish',
+    country: 'Venezuela',
+    locales: ['es']
+  },
+
+  // 🇻🇳 Vietnam
+  {
+    name: 'VnExpress',
+    url: 'https://vnexpress.net/rss/tin-moi-nhat.rss',
+    language: 'Vietnamese',
+    country: 'Vietnam',
+    locales: ['vi']
+  },
+  {
+    name: 'Tuổi Trẻ',
+    url: 'https://tuoitre.vn/rss/tin-moi-nhat.rss',
+    language: 'Vietnamese',
+    country: 'Vietnam',
+    locales: ['vi']
+  },
+
+  // 🇾🇪 Yemen
+  {
+    name: 'سبأ',
+    url: '[ERROR] http://www.sabanews.net/ar/rss.xml',
+    language: 'Arabic',
+    country: 'Yemen',
+    locales: ['ar']
+  },
+  {
+    name: 'المصدر أونلاين',
+    url: '[403] https://almasdaronline.com/feed',
+    language: 'Arabic',
+    country: 'Yemen',
+    locales: ['ar']
+  },
+
+  // 🇿🇲 Zambia
+  {
+    name: 'Lusaka Times',
+    url: 'https://www.lusakatimes.com/feed/',
+    language: 'English',
+    country: 'Zambia',
+    locales: ['en']
+  },
+  {
+    name: 'Zambia Daily Mail',
+    url: 'https://www.daily-mail.co.zm/feed/',
+    language: 'English',
+    country: 'Zambia',
+    locales: ['en']
+  },
+
+  // 🇿🇼 Zimbabwe
+  {
+    name: 'NewsDay Zimbabwe',
+    url: '[ERROR] https://www.newsday.co.zw/feed/',
+    language: 'English',
+    country: 'Zimbabwe',
+    locales: ['en']
+  },
+  {
+    name: 'The Herald Zimbabwe',
+    url: '[403] https://www.herald.co.zw/feed/',
+    language: 'English',
+    country: 'Zimbabwe',
+    locales: ['en']
+  }
+];
+
+/**
+ * Récupère et parse un flux RSS
+ */
+async function fetchRSSFeed(feedConfig) {
+  try {
+    console.log(`[NewsFeed] Fetching RSS: ${feedConfig.name}`);
+    const feed = await parser.parseURL(feedConfig.url);
+    
+    const articles = feed.items.slice(0, MAX_ARTICLES_PER_FEED).map(item => ({
+      title: item.title || '',
+      description: item.contentSnippet || item.description || '',
+      image: item.enclosure?.url || item.image?.url || '',
+      url: item.link || '',
+      publishedAt: item.pubDate ? new Date(item.pubDate) : new Date(),
+      source: feedConfig.name,
+      language: feedConfig.language,
+      country: feedConfig.country,
+      categories: item.categories || []
+    }));
+    
+    console.log(`[NewsFeed] ${feedConfig.name}: ${articles.length} articles fetched`);
+    return articles;
+    
+  } catch (error) {
+    console.error(`[NewsFeed] Error fetching RSS ${feedConfig.name}:`, error.message);
+    return [];
+  }
+}
+
+/**
+ * Stocke les articles dans MongoDB
+ */
+async function storeArticles(articles) {
+  try {
+    const db = await mongoClient.connect();
+    if (!db) {
+      console.warn('[NewsFeed] MongoDB not available');
+      return 0;
+    }
+    
+    const collection = db.collection(COLLECTION_NAME);
+    
+    let stored = 0;
+    let duplicates = 0;
+    
+    for (const article of articles) {
+      try {
+        // Vérifier si l'article existe déjà (par URL)
+        const existing = await collection.findOne({ url: article.url });
+        
+        if (!existing) {
+          await collection.insertOne({
+            ...article,
+            createdAt: new Date()
+          });
+          stored++;
+        } else {
+          duplicates++;
+        }
+      } catch (error) {
+        if (error.code === 11000) {
+          duplicates++;
+        } else {
+          console.error('[NewsFeed] Error inserting article:', error.message);
+        }
+      }
+    }
+    
+    console.log(`[NewsFeed] Stored ${stored} new articles, ${duplicates} duplicates skipped`);
+    return stored;
+    
+  } catch (error) {
+    console.error('[NewsFeed] Error storing articles:', error);
+    return 0;
+  }
+}
+
+/**
+ * Récupère les articles depuis MongoDB
+ */
+async function getArticles(language = "English", limit = 20) {
+  try {
+    const db = await mongoClient.connect();
+    if (!db) {
+      console.warn('[NewsFeed] MongoDB not available');
+      return [];
+    }
+    
+    const collection = db.collection(COLLECTION_NAME);
+    
+    // Filtre : articles des dernières 7 jours
+    const last7Days = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    
+    const articles = await collection
+      .find({ 
+        language,
+        publishedAt: { $gte: last7Days }
+      })
+      .sort({ publishedAt: -1 })
+      .limit(limit)
+      .toArray();
+    
+    return articles.map(article => ({
+      title: article.title,
+      description: article.description,
+      image: article.image,
+      url: article.url,
+      publishedAt: article.publishedAt,
+      source: article.source,
+      language: article.language,
+      country: article.country
+    }));
+    
+  } catch (error) {
+    console.error('[NewsFeed] Error getting articles:', error);
+    return [];
+  }
+}
+
+/**
+ * Tâche principale : fetch et store tous les flux RSS
+ */
+async function fetchAndStoreNews() {
+  const timestamp = new Date().toISOString();
+  console.log(`[NewsFeed] [${timestamp}] Starting RSS fetch cycle...`);
+  console.log(`[NewsFeed] Configured feeds: ${RSS_FEEDS.length}`);
+  
+  try {
+    let allArticles = [];
+    
+    // Fetch tous les flux RSS
+    for (const feedConfig of RSS_FEEDS) {
+      const articles = await fetchRSSFeed(feedConfig);
+      allArticles = allArticles.concat(articles);
+    }
+    
+    console.log(`[NewsFeed] [${timestamp}] Total articles fetched: ${allArticles.length}`);
+    
+    if (allArticles.length > 0) {
+      const stored = await storeArticles(allArticles);
+      console.log(`[NewsFeed] [${timestamp}] Cycle complete: ${stored} new articles stored`);
+    } else {
+      console.log(`[NewsFeed] [${timestamp}] No articles fetched`);
+    }
+    
+  } catch (error) {
+    console.error(`[NewsFeed] [${timestamp}] Error in fetch cycle:`, error);
+  }
+}
+
+/**
+ * Crée les index MongoDB
+ */
+async function createIndexes() {
+  try {
+    const db = await mongoClient.connect();
+    if (!db) return;
+    
+    const collection = db.collection(COLLECTION_NAME);
+    
+    // Index unique sur URL pour éviter les duplicates
+    await collection.createIndex({ url: 1 }, { unique: true });
+    
+    // Index sur langue + date pour les requêtes
+    await collection.createIndex({ language: 1, publishedAt: -1 });
+    
+    // TTL index : supprimer automatiquement les articles > 30 jours
+    await collection.createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
+    
+    console.log('[NewsFeed] MongoDB indexes created');
+  } catch (error) {
+    console.error('[NewsFeed] Error creating indexes:', error);
+  }
+}
+
+/**
+ * Démarre le service avec interval de 30 minutes
+ */
+async function startNewsFeedService() {
+  console.log('[NewsFeed] Starting news feed service...');
+  console.log('[NewsFeed] Will fetch RSS every 30 minutes');
+  
+  try {
+    // Créer les index
+    await createIndexes();
+    
+    // Premier fetch immédiat
+    await fetchAndStoreNews();
+    
+    // Puis toutes les 30 minutes
+    const interval = 30 * 60 * 1000; // 30 minutes
+    setInterval(fetchAndStoreNews, interval);
+    
+    console.log(`[NewsFeed] Service started successfully (interval: ${interval}ms = 30 min)`);
+    
+  } catch (error) {
+    console.error('[NewsFeed] Error starting service:', error);
+    process.exit(1);
+  }
+}
+
+// Exports
+module.exports = {
+  startNewsFeedService,
+  getArticles,
+  fetchAndStoreNews,
+  RSS_FEEDS
+};
+
+// Démarrer le service si exécuté directement
+if (require.main === module) {
+  startNewsFeedService();
+}
