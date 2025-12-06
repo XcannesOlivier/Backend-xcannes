@@ -123,9 +123,7 @@ module.exports = {
         "FAWAZ_UPDATE_INTERVAL_HOURS": "24",
         "FAWAZ_REQUEST_TIMEOUT_MS": "10000"
       }
-    }
-  ]
-};
+    },
     {
       "name": "xcannes-frontend",
       "script": "npm",

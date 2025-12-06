@@ -10,7 +10,7 @@ const { xrplRequest } = require('./xrplClient');
 const { getJSON } = require('../utils/cacheClient');
 const { mongoClient } = require('../utils/mongoClient');
 const { fetchOrderbook } = require('../utils/xrplHelpers');
-const { getArticles, LANGUAGE_MAP } = require('./newsFeedService');
+const { getArticles } = require('./newsFeedService');
 const settings = require('../config/settings.json');
 
 const PORT = Number(process.env.API_PORT || 3001);
@@ -219,17 +219,14 @@ app.get('/pairs', async (_req, res) => {
 // News feed endpoint
 app.get('/news', async (req, res) => {
   try {
-    const locale = req.query.locale || 'en';
+    // Accepter soit 'country' (nouveau) soit 'locale' (ancien) pour compatibilité
+    const country = req.query.country || req.query.locale || 'United Kingdom';
     const limit = Math.min(parseInt(req.query.limit) || 20, 100);
     
-    // Convertir le code locale en langue GDELT
-    const language = LANGUAGE_MAP[locale] || 'English';
-    
-    const articles = await getArticles(language, limit);
+    const articles = await getArticles(country, limit);
     
     res.json({
-      locale,
-      language,
+      country,
       count: articles.length,
       articles
     });
