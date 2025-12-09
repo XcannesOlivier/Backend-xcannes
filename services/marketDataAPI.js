@@ -24,10 +24,10 @@ const {
 mongoClient.connect().catch(err => console.warn('⚠️  MongoDB non disponible:', err.message));
 
 const PORT = process.env.MARKET_API_PORT || 3003;
-const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
+const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
 
 // Instance du générateur de candles (FALLBACK uniquement - paires sans volume)
-// ✅ Système principal: MongoDB.candles_* (lecture directe, 28-35ms)
+// ✅ Système principal: MongoDB mongo_xrpl_candles_* (lecture directe, 28-35ms)
 const candleGenerator = new CandlestickGenerator();
 
 // Initialiser le trade tracker
@@ -57,8 +57,54 @@ const TIMEFRAMES = {
   '1d': 86400
 };
 
-function setCorsHeaders(res) {
-  res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGINS);
+function normalizeOrigin(origin) {
+  if (!origin) return '';
+  try {
+    const { protocol, host } = new URL(origin);
+    return `${protocol}//${host}`;
+  } catch (err) {
+    return origin.trim().replace(/\/$/, '');
+  }
+}
+
+function buildAllowedOriginsConfig(envValue) {
+  const raw = (envValue || '').trim();
+  if (!raw || raw === '*') {
+    return { allowAll: true, origins: new Set() };
+  }
+
+  const origins = raw
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+
+  return {
+    allowAll: origins.length === 0,
+    origins: new Set(origins),
+  };
+}
+
+const MARKET_CORS = buildAllowedOriginsConfig(RAW_ALLOWED_ORIGINS);
+
+function isOriginAllowed(origin) {
+  if (!origin) return true;
+  if (MARKET_CORS.allowAll) return true;
+  const normalized = normalizeOrigin(origin);
+  return MARKET_CORS.origins.has(normalized);
+}
+
+function setCorsHeaders(req, res) {
+  const origin = req.headers.origin;
+
+  if (isOriginAllowed(origin)) {
+    if (MARKET_CORS.allowAll) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    } else if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+    res.setHeader('Vary', 'Origin');
+  }
+
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Content-Type', 'application/json');
@@ -72,7 +118,7 @@ function normalizeExternalPrice(feed, payload) {
   return {
     symbol: feed.symbol,
     displayName: feed.displayName,
-    category: feed.category,
+    category: 'pyth',
     base: feed.base,
     quote: feed.quote,
     midPrice,
@@ -85,7 +131,7 @@ function normalizeExternalPrice(feed, payload) {
 }
 
 async function getExternalPrice(feed) {
-  const cacheKey = `${feed.category}:${feed.symbol}`;
+  const cacheKey = `pyth:${feed.symbol}`;
   const cached = cache.external.get(cacheKey);
   if (cached && Date.now() - cached.timestamp < 1500) { // 1.5s au lieu de 4s
     return cached.data;
@@ -105,8 +151,8 @@ async function getExternalPrice(feed) {
   return normalized;
 }
 
-async function listExternalPrices(category) {
-  const feedsOfCategory = externalFeeds.filter((feed) => feed.category === category);
+async function listExternalPrices() {
+  const feedsOfCategory = externalFeeds;
   const results = [];
   for (const feed of feedsOfCategory) {
     try {
@@ -117,6 +163,7 @@ async function listExternalPrices(category) {
         symbol: feed.symbol,
         displayName: feed.displayName,
         category: feed.category,
+    segment: null,
         error: error.message || 'UNAVAILABLE',
         source: 'pyth'
       });
@@ -136,7 +183,7 @@ async function getSparklineMetrics(symbol, type) {
     return { sparkline: [], openPrice: null, volume: 0 };
   }
 
-  const collection = type === 'external' ? 'pyth_candles_1h' : 'candles_1h';
+  const collection = type === 'external' ? 'mongo_pyth_candles_1h' : 'mongo_xrpl_candles_1h';
   const docs = await mongoClient.db
     .collection(collection)
     .find({ symbol })
@@ -159,9 +206,12 @@ async function getSparklineMetrics(symbol, type) {
 
 async function fetchExternalCandles(symbol, interval, limit, startTime, endTime) {
   if (!mongoClient.isConnected) {
-    throw { status: 503, message: 'MongoDB requis pour les marchés externes' };
+    const db = await mongoClient.connect();
+    if (!db) {
+      throw { status: 503, message: 'MongoDB requis pour les marchés externes' };
+    }
   }
-  const collectionName = `pyth_candles_${interval}`;
+  const collectionName = `mongo_pyth_candles_${interval}`;
   const query = { symbol };
   const normalizeTime = (value) => {
     if (!value && value !== 0) return null;
@@ -194,11 +244,14 @@ async function fetchExternalCandles(symbol, interval, limit, startTime, endTime)
 
 /**
  * 🔁 Série EOD Fawaz pour une paire fiat générique BASE/QUOTE
- * Source: collection forex_prices_eod (USD/XXX)
+ * Source: collection fawaz_prices_eod
  */
 async function getFawazEodSeries(base, quote, days = 365) {
   if (!mongoClient.isConnected) {
-    throw { status: 503, message: 'MongoDB requis pour forex EOD' };
+    const db = await mongoClient.connect();
+    if (!db) {
+      throw { status: 503, message: 'MongoDB requis pour les données EOD Fawaz' };
+    }
   }
 
   const BASE = String(base || '').toUpperCase();
@@ -220,7 +273,7 @@ async function getFawazEodSeries(base, quote, days = 365) {
     }];
   }
 
-  const coll = mongoClient.db.collection('forex_prices_eod');
+  const coll = mongoClient.db.collection('fawaz_prices_eod');
   const now = new Date();
   const fromDate = new Date(now.getTime() - Math.max(1, days) * 24 * 3600 * 1000);
 
@@ -316,15 +369,15 @@ async function getFawazEodSeries(base, quote, days = 365) {
 }
 
 /**
- * 📃 Liste des devises disponibles dans forex_prices_eod
+ * 📃 Liste des devises disponibles (EOD Fawaz)
  * Retourne un tableau [{ code, name, symbol }]
  */
 async function listFawazCurrencies() {
   if (!mongoClient.isConnected) {
-    throw { status: 503, message: 'MongoDB requis pour forex EOD' };
+    throw { status: 503, message: 'MongoDB requis pour les données EOD Fawaz' };
   }
 
-  const coll = mongoClient.db.collection('forex_prices_eod');
+  const coll = mongoClient.db.collection('fawaz_prices_eod');
   const quotes = await coll.distinct('quote');
 
   const results = [];
@@ -405,7 +458,7 @@ const routes = {
       recommended: pair.recommended || false
     }));
 
-    // Paires Pyth (forex & commodities)
+    // Paires Pyth (externes)
     const pythPairs = externalFeeds.map((feed) => {
       const envVar = feed.envVar;
       const hasId = process.env[envVar] && process.env[envVar].length > 0;
@@ -419,10 +472,11 @@ const routes = {
         active: hasId,
         marketMaking: false,
         type: 'pyth',
-        category: feed.category,
+        category: 'pyth',
+        segment: null,
         source: 'pyth',
         description: feed.displayName,
-        icon: feed.category === 'forex' ? '💱' : (feed.category === 'metal' ? '🥇' : '🏭'),
+        icon: '🌐',
         recommended: hasId
       };
     });
@@ -436,54 +490,6 @@ const routes = {
         total: tradingPairs.length + pythPairs.length
       }
     };
-  },
-
-  // GET /api/v1/forex - Prix Forex via PYTH
-  '/api/v1/forex': async (params) => {
-    const symbolParam = (params.symbol || params.pair || '').toUpperCase();
-    if (symbolParam) {
-      const feed = externalFeedMap.get(symbolParam);
-      if (!feed || feed.category !== 'forex') {
-        throw { status: 404, message: 'Flux forex inconnu' };
-      }
-      const data = await getExternalPrice(feed);
-      return { success: true, data };
-    }
-
-    const data = await listExternalPrices('forex');
-    return { success: true, data };
-  },
-
-  // GET /api/v1/commodities - Prix matières premières via PYTH
-  '/api/v1/commodities': async (params) => {
-    const symbolParam = (params.symbol || params.pair || '').toUpperCase();
-    if (symbolParam) {
-      const feed = externalFeedMap.get(symbolParam);
-      if (!feed || feed.category !== 'commodity') {
-        throw { status: 404, message: 'Flux matières premières inconnu' };
-      }
-      const data = await getExternalPrice(feed);
-      return { success: true, data };
-    }
-
-    const data = await listExternalPrices('commodity');
-    return { success: true, data };
-  },
-
-  // GET /api/v1/crypto - Prix crypto via PYTH
-  '/api/v1/crypto': async (params) => {
-    const symbolParam = (params.symbol || params.pair || '').toUpperCase();
-    if (symbolParam) {
-      const feed = externalFeedMap.get(symbolParam);
-      if (!feed || feed.category !== 'crypto') {
-        throw { status: 404, message: 'Flux crypto inconnu' };
-      }
-      const data = await getExternalPrice(feed);
-      return { success: true, data };
-    }
-
-    const data = await listExternalPrices('crypto');
-    return { success: true, data };
   },
 
   // GET /api/v1/fx/currencies - Liste des devises Fawaz disponibles
@@ -594,7 +600,7 @@ const routes = {
         try {
           const now = Math.floor(Date.now() / 1000);
           const h24ago = now - 86400;
-          const candles24h = await mongoClient.db.collection('candles_1h')
+          const candles24h = await mongoClient.db.collection('mongo_xrpl_candles_1h')
             .find({ symbol: cacheKey, time: { $gte: h24ago } })
             .toArray();
           
@@ -681,7 +687,7 @@ const routes = {
       try {
         const now = Math.floor(Date.now() / 1000);
         const h24ago = now - 86400;
-        const candles24h = await mongoClient.db.collection('candles_1h')
+          const candles24h = await mongoClient.db.collection('mongo_xrpl_candles_1h')
           .find({ symbol: cacheKey, time: { $gte: h24ago } })
           .toArray();
         
@@ -893,39 +899,42 @@ const routes = {
       return { success: true, data: cached.data };
     }
 
-    // ✨ NOUVEAU : Lire depuis MongoDB d'abord (performance x10)
+    // ✨ Lecture préférentielle depuis MongoDB (performance x10) si disponible
     try {
-      const symbol = `${pair.base}_${pair.counter}`;
-      const mongoCandlesRaw = await mongoClient.db
-        .collection(`candles_${interval}`)
-        .find({ symbol })
-        .sort({ time: -1 })
-        .limit(limit)
-        .toArray();
+      if (!mongoClient.isConnected) {
+        await mongoClient.connect();
+      }
 
-      if (mongoCandlesRaw.length > 0) {
-        // Formater pour Lightweight Charts
-        const mongoCandles = mongoCandlesRaw
-          .reverse()
-          .map(c => ({
-            time: c.time,
-            open: parseFloat(c.open),
-            high: parseFloat(c.high),
-            low: parseFloat(c.low),
-            close: parseFloat(c.close),
-            volume: parseFloat(c.volume || 0)
-          }));
+      if (mongoClient.isConnected && mongoClient.db) {
+        const symbol = `${pair.base}_${pair.counter}`;
+        const mongoCandlesRaw = await mongoClient.db
+          .collection(`mongo_xrpl_candles_${interval}`)
+          .find({ symbol })
+          .sort({ time: -1 })
+          .limit(limit)
+          .toArray();
 
-        const result = {
-          symbol: formatPairKey(pair.base, pair.counter),
-          interval,
-          candles: mongoCandles
-        };
+        if (mongoCandlesRaw.length > 0) {
+          const mongoCandles = mongoCandlesRaw
+            .reverse()
+            .map(c => ({
+              time: c.time,
+              open: parseFloat(c.open),
+              high: parseFloat(c.high),
+              low: parseFloat(c.low),
+              close: parseFloat(c.close),
+              volume: parseFloat(c.volume || 0)
+            }));
 
-        // Mettre en cache
-        cache.candles.set(cacheKey, { data: result, timestamp: Date.now() });
-        
-        return { success: true, data: result };
+          const result = {
+            symbol: formatPairKey(pair.base, pair.counter),
+            interval,
+            candles: mongoCandles
+          };
+
+          cache.candles.set(cacheKey, { data: result, timestamp: Date.now() });
+          return { success: true, data: result };
+        }
       }
     } catch (err) {
       console.error(`⚠️ Erreur lecture MongoDB candles, fallback vers générateur:`, err.message);
@@ -1175,7 +1184,7 @@ async function requestHandler(req, res) {
   const pathname = parsedUrl.pathname;
   const params = parsedUrl.query;
 
-  setCorsHeaders(res);
+  setCorsHeaders(req, res);
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -1254,8 +1263,6 @@ if (require.main === module) {
     console.log(`   GET /api/v1/klines?pair=XCS_XRP&interval=1h&limit=100`);
     console.log(`   GET /api/v1/depth?pair=XCS_XRP`);
     console.log(`   GET /api/v1/indicators?pair=XCS_XRP&indicators=sma20,ema12,rsi`);
-    console.log(`   GET /api/v1/forex (ou /api/v1/forex/EUR_USD)`);
-    console.log(`   GET /api/v1/commodities (ou /api/v1/commodities/GOLD_USD)`);
     console.log(`📦 Endpoints MongoDB (nouveaux) :`);
     console.log(`   GET /api/v1/klines/history?pair=XCS_XRP&interval=1h&limit=1000`);
     console.log(`   GET /api/v1/trades/history?pair=XCS_XRP&limit=1000`);

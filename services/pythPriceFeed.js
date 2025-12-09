@@ -1,9 +1,9 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 
 const axios = require('axios');
-const feedsConfig = require('../config/pythFeeds.json');
 const { setJSON, publish } = require('../utils/cacheClient');
 const { mongoClient } = require('../utils/mongoClient');
+const { buildPythFeeds, logInactiveFeeds } = require('./pythFeeds');
 
 const HERMES_BASE_URL = process.env.PYTH_HERMES_URL || 'https://hermes.pyth.network';
 const POLL_INTERVAL_MS = parseInt(process.env.PYTH_POLL_INTERVAL_MS || '1000', 10); // 1s pour mise à jour ultra-rapide
@@ -12,20 +12,10 @@ const REQUEST_TIMEOUT_MS = parseInt(process.env.PYTH_REQUEST_TIMEOUT_MS || '5000
 const REDIS_CHANNEL = process.env.PYTH_REDIS_CHANNEL || 'pyth:price:update';
 const BATCH_SIZE = Math.max(1, parseInt(process.env.PYTH_BATCH_SIZE || '10', 10));
 
-const feeds = feedsConfig.feeds.map((feed) => ({
-  ...feed,
-  pythId: process.env[feed.envVar] || feed.pythId || null,
-}));
+const { feeds: allFeeds } = buildPythFeeds({ includeInactive: true });
+logInactiveFeeds(allFeeds);
 
-const activeFeeds = feeds.filter((feed) => {
-  if (!feed.pythId) {
-    console.warn(
-      `⚠️  Flux ${feed.symbol} ignoré: définir ${feed.envVar} dans l'environnement (.env) pour activer ce marché`
-    );
-    return false;
-  }
-  return true;
-});
+const { feeds: activeFeeds, feedById } = buildPythFeeds({ includeInactive: false });
 
 if (activeFeeds.length === 0) {
   console.error('❌ Aucun flux PYTH configuré. Ajoutez les IDs dans .env (PYTH_FEED_XXX) pour démarrer.');
@@ -35,8 +25,6 @@ if (activeFeeds.length === 0) {
 mongoClient.connect().catch((err) => {
   console.warn('⚠️ MongoDB indisponible pour PYTH Price Feed:', err.message);
 });
-
-const feedById = new Map(activeFeeds.map((feed) => [feed.pythId.toLowerCase(), feed]));
 
 const TIMEFRAMES = {
   '1m': 60,
@@ -64,12 +52,8 @@ function normalizePrice(rawFeed) {
   // Normaliser l'ID (avec ou sans 0x)
   const rawId = (rawFeed.id || '').toLowerCase();
   const normalizedId = rawId.startsWith('0x') ? rawId.slice(2) : rawId;
-  
-  const feedMeta = activeFeeds.find((item) => {
-    const itemId = item.pythId.toLowerCase();
-    const itemIdClean = itemId.startsWith('0x') ? itemId.slice(2) : itemId;
-    return itemIdClean === normalizedId;
-  });
+
+  const feedMeta = feedById.get(normalizedId);
 
   if (!feedMeta) {
     console.warn(`⚠️  Flux non reconnu (id=${rawFeed.id}), ignoré.`);
@@ -157,7 +141,7 @@ async function persistMongo(payload) {
   if (!db) return;
 
   try {
-    await db.collection('pyth_prices').insertOne({
+  await db.collection('mongo_pyth_prices').insertOne({
       ...payload,
       publishTime: new Date(payload.publishTime),
       receivedAt: new Date(payload.receivedAt),
@@ -175,7 +159,7 @@ async function updateCandles(payload, db) {
   for (const [tfName, seconds] of Object.entries(TIMEFRAMES)) {
     const bucket = Math.floor(timestampSec / seconds) * seconds;
     try {
-      await db.collection(`pyth_candles_${tfName}`).updateOne(
+      await db.collection(`mongo_pyth_candles_${tfName}`).updateOne(
         { symbol: payload.symbol, time: bucket },
         {
           $setOnInsert: {

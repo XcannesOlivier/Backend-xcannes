@@ -3,6 +3,8 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 const axios = require('axios');
 const { mongoClient } = require('../utils/mongoClient');
 
+const isTestEnv = process.env.NODE_ENV === 'test';
+
 // Configuration
 const PRIMARY_BASE_URL = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1';
 const FALLBACK_BASE_URL = 'https://latest.currency-api.pages.dev/v1';
@@ -17,13 +19,15 @@ let FOREX_PAIRS = [];
 const FIAT_CURRENCY_PATTERN = /(?:dollar|euro|pound|peso|franc|rupee|yen|yuan|won|real|rand|lira|dinar|dirham|riyal|baht|ringgit|krona|krone|zloty|forint|koruna|hryvnia|ruble|som|manat|tenge|dram|lari|lek|denar|kuna|leu|lev|shekel|rial|afghani|ngultrum|kyat|riel|kip|pataca|rufiyaa|ouguiya|ariary|kwanza|nakfa|cedi|leone|dalasi|naira|shilling|birr|pula|lilangeni|maloti|metical|kwacha|dobra|escudo|guarani|quetzal|lempira|cordoba|colon|balboa|gourde|boliviano|sol|dong)/i;
 
 // Connexion MongoDB
-mongoClient.connect().catch((err) => {
-  console.warn('⚠️  MongoDB indisponible pour Fawaz Forex Feed:', err.message);
-});
+if (!isTestEnv) {
+  mongoClient.connect().catch((err) => {
+    console.warn('⚠️  MongoDB indisponible pour Fawaz Forex Feed:', err.message);
+  });
+}
 
 /**
  * Charge dynamiquement toutes les paires USD/XXX fiat disponibles
- * @returns {Promise<Array>} Liste des paires forex
+ * @returns {Promise<Array>} Liste des paires EOD (Fawaz)
  */
 async function loadAvailableCurrencies() {
   try {
@@ -144,7 +148,7 @@ async function updateAllPairs() {
           // Upsert dans MongoDB (évite les doublons par symbol + date)
           try {
             if (mongoClient.db) {
-              await mongoClient.db.collection('forex_prices_eod').updateOne(
+              await mongoClient.db.collection('fawaz_prices_eod').updateOne(
                 { symbol: pair.symbol, date: payload.date }, // Filtre unique : symbol + date
                 { $set: payload }, // Mise à jour complète
                 { upsert: true } // Créer si n'existe pas

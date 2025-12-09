@@ -5,7 +5,11 @@ const { fetchOrderbook } = require('../utils/xrplHelpers');
 const { setJSON, publish, getJSON } = require('../utils/cacheClient');
 
 const tradingPairs = settings.pairs;
-const UPDATE_INTERVAL = 1000; // 1 seconde pour mise à jour ultra-rapide
+const UPDATE_INTERVAL = parseInt(process.env.ORDERBOOK_UPDATE_INTERVAL_MS || '30000', 10); // défaut 30s
+const ORDERBOOK_PERSIST_INTERVAL = parseInt(
+  process.env.ORDERBOOK_PERSIST_INTERVAL_MS || String(UPDATE_INTERVAL),
+  10
+);
 const ORDERBOOK_CACHE_TTL = parseInt(process.env.CACHE_ORDERBOOK_TTL || '10', 10);
 const TICKER_CACHE_TTL = parseInt(process.env.CACHE_TICKER_TTL || '5', 10);
 const STALE_THRESHOLD_MS = parseInt(
@@ -13,6 +17,7 @@ const STALE_THRESHOLD_MS = parseInt(
   10
 );
 const ORDERBOOK_STALE_TTL = Math.max(ORDERBOOK_CACHE_TTL, Math.ceil(STALE_THRESHOLD_MS / 1000));
+const lastPersistedAt = new Map();
 
 async function markOrderbookStale(pairKey, pairLabel, reason) {
   try {
@@ -74,6 +79,9 @@ async function readAllOrderbooks() {
       const bestAsk = asks[0];
       const bestBid = bids[0];
       const lastPrice = bestAsk ? parseFloat(bestAsk.price) : (bestBid ? parseFloat(bestBid.price) : 0);
+      const now = Date.now();
+      const lastPersisted = lastPersistedAt.get(pairKey) || 0;
+      const shouldPersistHistory = now - lastPersisted >= ORDERBOOK_PERSIST_INTERVAL;
 
       const mongoPayload = {
         pair: `${base}/${counter}`,
@@ -84,11 +92,12 @@ async function readAllOrderbooks() {
         timestamp: new Date(timestamp),
       };
 
-      if (asks.length > 0 || bids.length > 0) {
+      if (shouldPersistHistory && (asks.length > 0 || bids.length > 0)) {
         await db.collection('orderbooks').insertOne({
           ...mongoPayload,
           createdAt: new Date()
         });
+        lastPersistedAt.set(pairKey, now);
       }
       
       const cacheOrderbook = {
@@ -152,14 +161,16 @@ async function readAllOrderbooks() {
   console.log(`✅ OrderbookReader : ${totals.success} paires mises à jour, ${totals.failed} en échec`);
 }
 
-// Service continu : boucle toutes les 30 secondes
+// Service continu : boucle configurable
 async function startService() {
-  console.log(`🚀 OrderbookReader démarré (intervalle: ${UPDATE_INTERVAL/1000}s)`);
+  console.log(
+    `🚀 OrderbookReader démarré (fetch: ${UPDATE_INTERVAL / 1000}s, persistance: ${ORDERBOOK_PERSIST_INTERVAL / 1000}s)`
+  );
   
   // Première lecture immédiate
   await readAllOrderbooks();
   
-  // Puis répéter toutes les 30s
+  // Puis répéter avec l'intervalle configuré
   setInterval(async () => {
     try {
       await readAllOrderbooks();

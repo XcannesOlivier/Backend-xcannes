@@ -17,7 +17,7 @@ console.log(`
 ║       📥 Fawaz Forex Historical Data Backfill Script            ║
 ╠══════════════════════════════════════════════════════════════════╣
 ║ Source: fawazahmed0/exchange-api                                ║
-║ Target: forex_prices_eod collection                             ║
+║ Target: fawaz_prices_eod collection                             ║
 ║ Format: Identical to live feed (upsert by symbol + date)        ║
 ╚══════════════════════════════════════════════════════════════════╝
 `);
@@ -129,7 +129,7 @@ async function backfillDate(date, pairs) {
         
         // Upsert (évite doublons)
         if (mongoClient.db) {
-          await mongoClient.db.collection('forex_prices_eod').updateOne(
+          await mongoClient.db.collection('fawaz_prices_eod').updateOne(
             { symbol: pair.symbol, date: date },
             { $set: payload },
             { upsert: true }
@@ -253,8 +253,8 @@ async function main() {
   `);
   
   // Vérification finale
-  const finalCount = await mongoClient.db.collection('forex_prices_eod').countDocuments();
-  console.log(`✅ Collection forex_prices_eod: ${finalCount} documents totaux\n`);
+  const finalCount = await mongoClient.db.collection('fawaz_prices_eod').countDocuments();
+  console.log(`✅ Collection fawaz_prices_eod: ${finalCount} documents totaux\n`);
   
   await mongoClient.disconnect();
   console.log('👋 Backfill terminé !');

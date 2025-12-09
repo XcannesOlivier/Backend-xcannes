@@ -14,8 +14,49 @@ const { getArticles } = require('./newsFeedService');
 const settings = require('../config/settings.json');
 
 const PORT = Number(process.env.API_PORT || 3001);
-const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
 const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
+const LOCAL_DEV_ORIGINS = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+const DEFAULT_ALLOWED_ORIGINS = [FRONTEND_URL, process.env.NEXT_PUBLIC_RETURN_URL_WEB]
+  .filter(Boolean)
+  .map(o => o.trim().replace(/\/$/, ''));
+
+if (process.env.NODE_ENV !== 'production') {
+  DEFAULT_ALLOWED_ORIGINS.push(...LOCAL_DEV_ORIGINS);
+}
+
+function normalizeOrigin(origin) {
+  if (!origin) return '';
+  try {
+    const { protocol, host } = new URL(origin);
+    return `${protocol}//${host}`;
+  } catch (err) {
+    return origin.trim().replace(/\/$/, '');
+  }
+}
+
+function buildAllowedOriginSet(envValue, fallbackList) {
+  const explicit = (envValue || '')
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(o => o && o !== '*');
+
+  const sources = explicit.length > 0 ? explicit : fallbackList;
+  return new Set(sources.map(normalizeOrigin));
+}
+
+const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '';
+const ALLOW_ALL_ORIGINS = RAW_ALLOWED_ORIGINS.split(',')
+  .map(o => o.trim())
+  .includes('*');
+
+const ALLOWED_ORIGINS = buildAllowedOriginSet(RAW_ALLOWED_ORIGINS, DEFAULT_ALLOWED_ORIGINS);
+
+function isOriginAllowed(origin) {
+  if (!origin) return false;
+  if (ALLOW_ALL_ORIGINS) return true;
+  const normalized = normalizeOrigin(origin);
+  return ALLOWED_ORIGINS.has(normalized);
+}
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
 const RLUSD_ISSUER = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
@@ -25,8 +66,6 @@ const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 const stripe = stripeSecret ? new Stripe(stripeSecret) : null;
 
 let xummClient = null;
-
-const MARKET_DATA_BASE_URL = process.env.MARKET_DATA_BASE_URL || 'http://127.0.0.1:3003';
 
 function getXummClient() {
   if (xummClient) return xummClient;
@@ -44,6 +83,17 @@ function resolveIntEnv(name, fallback) {
   const parsed = parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
+
+const MARKET_DATA_BASE_URL = process.env.MARKET_DATA_BASE_URL || 'http://127.0.0.1:3003';
+const MARKET_DATA_TIMEOUT_MS = resolveIntEnv('MARKET_DATA_TIMEOUT_MS', 8000);
+const MARKET_DATA_RETRIES = resolveIntEnv('MARKET_DATA_RETRIES', 1);
+const MARKET_DATA_BACKOFF_MS = resolveIntEnv('MARKET_DATA_BACKOFF_MS', 300);
+const MARKET_DATA_CIRCUIT_FAILURES = resolveIntEnv('MARKET_DATA_CIRCUIT_FAILURES', 5);
+const MARKET_DATA_CIRCUIT_COOLDOWN_MS = resolveIntEnv('MARKET_DATA_CIRCUIT_COOLDOWN_MS', 30_000);
+const MARKET_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY = resolveIntEnv(
+  'MARKET_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY',
+  1
+);
 
 function createRateLimiter({ windowMs, max, envWindowVar, envMaxVar, label }) {
   const resolvedWindow = resolveIntEnv(envWindowVar, windowMs);
@@ -131,14 +181,139 @@ const rateLimiters = {
   }),
 };
 
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function fetchWithTimeoutAndRetry(url, baseOptions, config = {}) {
+  const {
+    timeoutMs = MARKET_DATA_TIMEOUT_MS,
+    retries = MARKET_DATA_RETRIES,
+    backoffBaseMs = MARKET_DATA_BACKOFF_MS,
+    retryStatusCodes = [502, 503, 504],
+  } = config;
+
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const options = { ...baseOptions, signal: controller.signal };
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(url, options);
+      clearTimeout(timeoutId);
+
+      if (retryStatusCodes.includes(response.status) && attempt < retries) {
+        lastError = new Error(`Upstream responded with status ${response.status}`);
+      } else {
+        return response;
+      }
+    } catch (error) {
+      clearTimeout(timeoutId);
+      lastError = error;
+    }
+
+    if (attempt < retries) {
+      const delay = backoffBaseMs * Math.pow(2, attempt);
+      await sleep(delay);
+    }
+  }
+
+  throw lastError;
+}
+
+function createCircuitBreaker({ failureThreshold, cooldownMs, halfOpenMaxInFlight }) {
+  let state = 'CLOSED';
+  let failureCount = 0;
+  let nextAttempt = 0;
+  let halfOpenInFlight = 0;
+
+  function retryAfterSeconds() {
+    if (state !== 'OPEN') return 0;
+    return Math.max(1, Math.ceil((nextAttempt - Date.now()) / 1000));
+  }
+
+  function beforeRequest() {
+    const now = Date.now();
+
+    if (state === 'OPEN') {
+      if (now >= nextAttempt) {
+        state = 'HALF_OPEN';
+        failureCount = 0;
+        halfOpenInFlight = 0;
+      } else {
+        const error = new Error('Market data service temporarily unavailable (circuit open)');
+        error.code = 'CIRCUIT_OPEN';
+        error.status = 503;
+        error.retryAfter = retryAfterSeconds();
+        throw error;
+      }
+    }
+
+    if (state === 'HALF_OPEN' && halfOpenInFlight >= halfOpenMaxInFlight) {
+      const error = new Error('Market data service recovering (circuit half-open)');
+      error.code = 'CIRCUIT_HALF_OPEN';
+      error.status = 503;
+      error.retryAfter = retryAfterSeconds();
+      throw error;
+    }
+
+    halfOpenInFlight += 1;
+    return () => {
+      halfOpenInFlight = Math.max(0, halfOpenInFlight - 1);
+    };
+  }
+
+  function onSuccess() {
+    state = 'CLOSED';
+    failureCount = 0;
+    nextAttempt = 0;
+  }
+
+  function onFailure() {
+    failureCount += 1;
+
+    if (state === 'HALF_OPEN' || failureCount >= failureThreshold) {
+      state = 'OPEN';
+      nextAttempt = Date.now() + cooldownMs;
+    }
+  }
+
+  return {
+    beforeRequest,
+    onSuccess,
+    onFailure,
+    retryAfterSeconds,
+    getState: () => state,
+  };
+}
+
+const marketDataCircuitBreaker = createCircuitBreaker({
+  failureThreshold: MARKET_DATA_CIRCUIT_FAILURES,
+  cooldownMs: MARKET_DATA_CIRCUIT_COOLDOWN_MS,
+  halfOpenMaxInFlight: MARKET_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY,
+});
+
+const PROXIED_HEADER_BLACKLIST = new Set([
+  'transfer-encoding',
+  'access-control-allow-origin',
+  'access-control-allow-methods',
+  'access-control-allow-headers',
+  'access-control-allow-credentials',
+  'access-control-expose-headers',
+  'access-control-max-age',
+  'vary',
+]);
+
 const app = express();
 app.set('trust proxy', true);
 
 const corsOptions = {
   origin: (origin, callback) => {
-    if (!origin || ALLOWED_ORIGINS === '*') return callback(null, true);
-    const allowed = ALLOWED_ORIGINS.split(',').map(o => o.trim());
-    return allowed.includes(origin) ? callback(null, true) : callback(new Error('Not allowed by CORS'));
+    // Autoriser les appels serveur-à-serveur (pas d'en-tête Origin)
+    if (!origin) return callback(null, true);
+    if (isOriginAllowed(origin)) return callback(null, true);
+    return callback(new Error('Not allowed by CORS'));
   },
   methods: ['GET', 'POST', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Stripe-Signature'],
@@ -178,16 +353,71 @@ app.use('/api/v1', async (req, res, next) => {
       options.body = JSON.stringify(req.body ?? {});
     }
 
-    const response = await fetch(targetUrl, options);
-    const text = await response.text();
+    let releaseCircuit;
+    try {
+      releaseCircuit = marketDataCircuitBreaker.beforeRequest();
+    } catch (error) {
+      const retryAfter = error.retryAfter || marketDataCircuitBreaker.retryAfterSeconds();
+      return res
+        .status(error.status || 503)
+        .json({ error: 'Market data unavailable', message: error.message, retryAfter });
+    }
 
-    response.headers.forEach((value, key) => {
-      if (!['transfer-encoding'].includes(key.toLowerCase())) {
-        res.setHeader(key, value);
+    let circuitMarked = false;
+    const markSuccess = () => {
+      if (!circuitMarked) {
+        marketDataCircuitBreaker.onSuccess();
+        circuitMarked = true;
       }
-    });
+    };
+    const markFailure = () => {
+      if (!circuitMarked) {
+        marketDataCircuitBreaker.onFailure();
+        circuitMarked = true;
+      }
+    };
 
-    res.status(response.status).send(text);
+    try {
+      const response = await fetchWithTimeoutAndRetry(targetUrl, options);
+      const text = await response.text();
+
+      response.headers.forEach((value, key) => {
+        const lowerKey = key.toLowerCase();
+        if (!PROXIED_HEADER_BLACKLIST.has(lowerKey)) {
+          res.setHeader(key, value);
+        }
+      });
+
+      if (response.status >= 500) {
+        markFailure();
+      } else {
+        markSuccess();
+      }
+
+      res.status(response.status).send(text);
+    } catch (error) {
+      markFailure();
+
+      const retryAfter = marketDataCircuitBreaker.retryAfterSeconds() || undefined;
+      if (error.name === 'AbortError') {
+        return res.status(504).json({
+          error: 'Market data timeout',
+          message: 'Upstream market-data request timed out',
+          retryAfter,
+        });
+      }
+
+      console.error('❌ Proxy /api/v1 erreur', error);
+      return res.status(502).json({
+        error: 'Market data request failed',
+        message: error.message,
+        retryAfter,
+      });
+    } finally {
+      if (releaseCircuit) {
+        releaseCircuit();
+      }
+    }
   } catch (error) {
     console.error('❌ Proxy /api/v1 erreur', error);
     next(error);

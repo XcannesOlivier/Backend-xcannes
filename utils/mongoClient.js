@@ -75,42 +75,42 @@ class MongoDBClient {
     try {
       console.log('📑 Création des indexes MongoDB...');
 
-      // Collection: trades
-      const tradesCollection = this.db.collection('trades');
+      // Collection: mongo_xrpl_trades
+      const tradesCollection = this.db.collection('mongo_xrpl_trades');
       await tradesCollection.createIndex({ symbol: 1, timestamp: -1 });
       await tradesCollection.createIndex({ timestamp: -1 });
       await tradesCollection.createIndex({ txHash: 1 }, { unique: true });
       // TTL: 90 jours (données transactionnelles précieuses)
       await tradesCollection.createIndex({ timestamp: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
 
-      // Collection: candles_1m (TTL: 14 jours - day trading court terme)
-      const candles1m = this.db.collection('candles_1m');
+      // Collection: mongo_xrpl_candles_1m (TTL: 14 jours - day trading court terme)
+      const candles1m = this.db.collection('mongo_xrpl_candles_1m');
       await candles1m.createIndex({ symbol: 1, time: -1 });
       await candles1m.createIndex({ time: -1 });
       await candles1m.createIndex({ time: 1 }, { expireAfterSeconds: 14 * 24 * 3600 });
 
-      // Collection: candles_5m (TTL: 30 jours - intraday)
-      const candles5m = this.db.collection('candles_5m');
+      // Collection: mongo_xrpl_candles_5m (TTL: 30 jours - intraday)
+      const candles5m = this.db.collection('mongo_xrpl_candles_5m');
       await candles5m.createIndex({ symbol: 1, time: -1 });
       await candles5m.createIndex({ time: 1 }, { expireAfterSeconds: 30 * 24 * 3600 });
 
-      // Collection: candles_15m (TTL: 60 jours - swing trading)
-      const candles15m = this.db.collection('candles_15m');
+      // Collection: mongo_xrpl_candles_15m (TTL: 60 jours - swing trading)
+      const candles15m = this.db.collection('mongo_xrpl_candles_15m');
       await candles15m.createIndex({ symbol: 1, time: -1 });
       await candles15m.createIndex({ time: 1 }, { expireAfterSeconds: 60 * 24 * 3600 });
 
-      // Collection: candles_1h (TTL: 180 jours - analyse tendances)
-      const candles1h = this.db.collection('candles_1h');
+      // Collection: mongo_xrpl_candles_1h (TTL: 180 jours - analyse tendances)
+      const candles1h = this.db.collection('mongo_xrpl_candles_1h');
       await candles1h.createIndex({ symbol: 1, time: -1 });
       await candles1h.createIndex({ time: 1 }, { expireAfterSeconds: 180 * 24 * 3600 });
 
-      // Collection: candles_4h (TTL: 365 jours - cycles annuels)
-      const candles4h = this.db.collection('candles_4h');
+      // Collection: mongo_xrpl_candles_4h (TTL: 365 jours - cycles annuels)
+      const candles4h = this.db.collection('mongo_xrpl_candles_4h');
       await candles4h.createIndex({ symbol: 1, time: -1 });
       await candles4h.createIndex({ time: 1 }, { expireAfterSeconds: 365 * 24 * 3600 });
 
-      // Collection: candles_1d (TTL: 730 jours - historique macro 2 ans)
-      const candles1d = this.db.collection('candles_1d');
+      // Collection: mongo_xrpl_candles_1d (TTL: 730 jours - historique macro 2 ans)
+      const candles1d = this.db.collection('mongo_xrpl_candles_1d');
       await candles1d.createIndex({ symbol: 1, time: -1 });
       await candles1d.createIndex({ time: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
 
@@ -127,7 +127,7 @@ class MongoDBClient {
       }
 
       // Collections PYTH
-      const pythPrices = this.db.collection('pyth_prices');
+      const pythPrices = this.db.collection('mongo_pyth_prices');
       await pythPrices.createIndex({ symbol: 1, publishTime: -1 });
       await pythPrices.createIndex({ publishTime: -1 });
       // TTL: 7 jours (prix bruts déjà agrégés en candles)
@@ -144,14 +144,14 @@ class MongoDBClient {
       ];
       
       for (const tf of pythTimeframes) {
-        const collection = this.db.collection(`pyth_candles_${tf.name}`);
+        const collection = this.db.collection(`mongo_pyth_candles_${tf.name}`);
         await collection.createIndex({ symbol: 1, time: -1 });
         await collection.createIndex({ time: -1 });
         await collection.createIndex({ time: 1 }, { expireAfterSeconds: tf.ttlDays * 24 * 3600 });
       }
 
-      // Collection: forex_prices_eod (TTL: 730 jours - historique EOD 2 ans)
-      const forexPricesEod = this.db.collection('forex_prices_eod');
+      // Collection: fawaz_prices_eod (TTL: 730 jours - historique EOD 2 ans)
+      const forexPricesEod = this.db.collection('fawaz_prices_eod');
       await forexPricesEod.createIndex({ symbol: 1, date: 1 }, { unique: true });
       await forexPricesEod.createIndex({ date: 1 }); // Index pour requêtes par date
       // TTL basé sur 'timestamp' car 'date' est une string YYYY-MM-DD
@@ -185,7 +185,7 @@ class MongoDBClient {
     if (!this.isConnected) return null;
     
     try {
-      const collection = this.db.collection('trades');
+      const collection = this.db.collection('mongo_xrpl_trades');
       await collection.insertOne({
         ...trade,
         insertedAt: new Date()
@@ -204,7 +204,7 @@ class MongoDBClient {
     if (!this.isConnected) return null;
     
     try {
-      const collection = this.db.collection(`candles_${timeframe}`);
+      const collection = this.db.collection(`mongo_xrpl_candles_${timeframe}`);
       
       // Upsert: update si existe, insert sinon
       await collection.updateOne(
@@ -234,7 +234,7 @@ class MongoDBClient {
     if (!this.isConnected) return [];
     
     try {
-      const collection = this.db.collection('trades');
+      const collection = this.db.collection('mongo_xrpl_trades');
       const query = { symbol };
       
       if (startTime || endTime) {
@@ -261,7 +261,7 @@ class MongoDBClient {
     if (!this.isConnected) return [];
     
     try {
-      const collection = this.db.collection(`candles_${timeframe}`);
+      const collection = this.db.collection(`mongo_xrpl_candles_${timeframe}`);
       const query = { symbol };
       
       if (startTime || endTime) {

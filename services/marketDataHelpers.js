@@ -1,12 +1,7 @@
 const settings = require('../config/settings.json');
-const pythFeeds = require('../config/pythFeeds.json');
+const { buildPythFeeds } = require('./pythFeeds');
 
-const externalFeeds = (pythFeeds.feeds || []).map((feed) => ({
-  ...feed,
-  symbol: feed.symbol.toUpperCase()
-}));
-
-const externalFeedMap = new Map(externalFeeds.map((feed) => [feed.symbol, feed]));
+const { feeds: externalFeeds, feedBySymbol: externalFeedMap } = buildPythFeeds({ includeInactive: true });
 
 function formatPairKey(base, counter) {
   return `${base}_${counter}`;
@@ -36,7 +31,8 @@ function findPair(pairStr) {
       issuer: null,
       counterIssuer: null,
       source: 'pyth',
-      category: pythFeed.category,
+      category: 'pyth',
+      segment: null,
       displayOnly: true
     };
   }
@@ -73,6 +69,8 @@ function resolveSymbol(rawPair) {
       feed: external
     };
   }
+  // Log léger pour aider au debug des paires manquantes (non verbeux)
+  console.warn(`[marketDataHelpers] resolveSymbol: paire inconnue "${upper}"`);
   return null;
 }
 

@@ -45,7 +45,7 @@ module.exports = {
         "CACHE_DEFAULT_TTL": process.env.CACHE_DEFAULT_TTL || "10",
         "CACHE_ORDERBOOK_TTL": process.env.CACHE_ORDERBOOK_TTL || "10",
         "CACHE_TICKER_TTL": process.env.CACHE_TICKER_TTL || "5",
-        "ALLOWED_ORIGINS": process.env.ALLOWED_ORIGINS || "*",
+        "ALLOWED_ORIGINS": "https://xcannes.com,https://www.xcannes.com",
         "FRONTEND_URL": process.env.FRONTEND_URL || "https://xcannes.com",
         "XUMM_API_KEY": process.env.XUMM_API_KEY,
         "XUMM_API_SECRET": process.env.XUMM_API_SECRET,
@@ -91,7 +91,8 @@ module.exports = {
       "out_file": "./logs/market-data-out.log",
       "env": {
         "NODE_ENV": "production",
-        "MARKET_API_PORT": "3003"
+        "MARKET_API_PORT": "3003",
+        "ALLOWED_ORIGINS": "https://xcannes.com,https://www.xcannes.com"
       }
     },
     {
@@ -139,7 +140,7 @@ module.exports = {
         "NODE_ENV": "production",
         "PORT": "2500",
         "NEXT_PUBLIC_ENVIRONMENT": "production",
-        "NEXT_PUBLIC_XCANNES_API_URL": "http://149.28.238.173:3003"
+        "NEXT_PUBLIC_XCANNES_API_URL": "http://149.28.238.173:3001"
       }
     }
   ]

@@ -1,36 +1,6 @@
 {
   "feeds": [
     {
-      "symbol": "BTC_USD",
-      "displayName": "Bitcoin / US Dollar",
-      "category": "crypto",
-      "base": "BTC",
-      "quote": "USD",
-      "envVar": "PYTH_FEED_BTC_USD",
-      "pythSymbol": "Crypto.BTC/USD",
-      "pythId": "0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43"
-    },
-    {
-      "symbol": "ETH_USD",
-      "displayName": "Ethereum / US Dollar",
-      "category": "crypto",
-      "base": "ETH",
-      "quote": "USD",
-      "envVar": "PYTH_FEED_ETH_USD",
-      "pythSymbol": "Crypto.ETH/USD",
-      "pythId": "0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace"
-    },
-    {
-      "symbol": "XRP_USD",
-      "displayName": "XRP / US Dollar",
-      "category": "crypto",
-      "base": "XRP",
-      "quote": "USD",
-      "envVar": "PYTH_FEED_XRP_USD",
-      "pythSymbol": "Crypto.XRP/USD",
-      "pythId": "0xec5d399846a9209f3fe5881d70aae9268c94339ff9817e8d18ff19fa05eea1c8"
-    },
-    {
       "symbol": "EUR_USD",
       "displayName": "Euro / US Dollar",
       "category": "forex",
@@ -223,7 +193,7 @@
     {
       "symbol": "USD_BRL",
       "displayName": "US Dollar / Brazilian Real",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "BRL",
       "envVar": "PYTH_FEED_USD_BRL",
@@ -233,7 +203,7 @@
     {
       "symbol": "USD_INR",
       "displayName": "US Dollar / Indian Rupee",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "INR",
       "envVar": "PYTH_FEED_USD_INR",
@@ -243,7 +213,7 @@
     {
       "symbol": "USD_ZAR",
       "displayName": "US Dollar / South African Rand",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "ZAR",
       "envVar": "PYTH_FEED_USD_ZAR",
@@ -253,7 +223,7 @@
     {
       "symbol": "USD_TRY",
       "displayName": "US Dollar / Turkish Lira",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "TRY",
       "envVar": "PYTH_FEED_USD_TRY",
@@ -263,7 +233,7 @@
     {
       "symbol": "USD_CLP",
       "displayName": "US Dollar / Chilean Peso",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "CLP",
       "envVar": "PYTH_FEED_USD_CLP",
@@ -273,7 +243,7 @@
     {
       "symbol": "USD_COP",
       "displayName": "US Dollar / Colombian Peso",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "COP",
       "envVar": "PYTH_FEED_USD_COP",
@@ -283,7 +253,7 @@
     {
       "symbol": "USD_IDR",
       "displayName": "US Dollar / Indonesian Rupiah",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "IDR",
       "envVar": "PYTH_FEED_USD_IDR",
@@ -293,7 +263,7 @@
     {
       "symbol": "USD_PHP",
       "displayName": "US Dollar / Philippine Peso",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "PHP",
       "envVar": "PYTH_FEED_USD_PHP",
@@ -303,7 +273,7 @@
     {
       "symbol": "USD_KRW",
       "displayName": "US Dollar / South Korean Won",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "KRW",
       "envVar": "PYTH_FEED_USD_KRW",
@@ -313,7 +283,7 @@
     {
       "symbol": "USD_TWD",
       "displayName": "US Dollar / Taiwan Dollar",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "TWD",
       "envVar": "PYTH_FEED_USD_TWD",
@@ -323,7 +293,7 @@
     {
       "symbol": "USD_NOK",
       "displayName": "US Dollar / Norwegian Krone",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "NOK",
       "envVar": "PYTH_FEED_USD_NOK",
@@ -333,7 +303,7 @@
     {
       "symbol": "USD_SEK",
       "displayName": "US Dollar / Swedish Krona",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "SEK",
       "envVar": "PYTH_FEED_USD_SEK",
@@ -343,7 +313,7 @@
     {
       "symbol": "USD_CNH",
       "displayName": "US Dollar / Chinese Yuan Offshore",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "CNH",
       "envVar": "PYTH_FEED_USD_CNH",
@@ -353,62 +323,12 @@
     {
       "symbol": "USD_PEN",
       "displayName": "US Dollar / Peruvian Sol",
-      "category": "exotic",
+      "category": "forex",
       "base": "USD",
       "quote": "PEN",
       "envVar": "PYTH_FEED_USD_PEN",
       "pythSymbol": "FX.USD/PEN",
       "pythId": "0x5a90fd584136ff7969fc54c6642430e3c50af8ff234ed0e697555ea7b192446a"
-    },
-    {
-      "symbol": "XAU_USD",
-      "displayName": "Gold / US Dollar",
-      "category": "commodity",
-      "base": "XAU",
-      "quote": "USD",
-      "envVar": "PYTH_FEED_XAU_USD",
-      "pythSymbol": "Metal.XAU/USD",
-      "pythId": "0x765d2ba906dbc32ca17cc11f5310a89e9ee1f6420508c63861f2f8ba4ee34bb2"
-    },
-    {
-      "symbol": "XAG_USD",
-      "displayName": "Silver / US Dollar",
-      "category": "commodity",
-      "base": "XAG",
-      "quote": "USD",
-      "envVar": "PYTH_FEED_XAG_USD",
-      "pythSymbol": "Metal.XAG/USD",
-      "pythId": "0xf2fb02c32b055c805e7238d628e5e9dadef274376114eb1f012337cabe93871e"
-    },
-    {
-      "symbol": "XPT_USD",
-      "displayName": "Platinum / US Dollar",
-      "category": "commodity",
-      "base": "XPT",
-      "quote": "USD",
-      "envVar": "PYTH_FEED_XPT_USD",
-      "pythSymbol": "Metal.XPT/USD",
-      "pythId": "0x398e4bbc7cbf89d6648c21e08019d878967677753b3096799595c78f805a34e5"
-    },
-    {
-      "symbol": "XPD_USD",
-      "displayName": "Palladium / US Dollar",
-      "category": "commodity",
-      "base": "XPD",
-      "quote": "USD",
-      "envVar": "PYTH_FEED_XPD_USD",
-      "pythSymbol": "Metal.XPD/USD",
-      "pythId": "0x80367e9664197f37d89a07a804dffd2101c479c7c4e8490501bc9d9e1e7f9021"
-    },
-    {
-      "symbol": "OIL_USD",
-      "displayName": "WTI Crude Oil / US Dollar",
-      "category": "commodity",
-      "base": "OIL",
-      "quote": "USD",
-      "envVar": "PYTH_FEED_OIL_USD",
-      "pythSymbol": "Energy.OIL/USD",
-      "pythId": "0x925ca92ff005ae943c158e3563f59698ce7e75c5a8c8dd43303a0a154887b3e6"
     },
     {
       "symbol": "AUD_CAD",

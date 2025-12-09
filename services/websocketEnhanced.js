@@ -6,14 +6,45 @@ const { parseAmount, calculatePrice } = require('../utils/xrplHelpers');
 const { mongoClient } = require('../utils/mongoClient');
 const settings = require('../config/settings.json');
 const { getJSON, createSubscriber } = require('../utils/cacheClient');
-const pythFeeds = require('../config/pythFeeds.json');
-
-console.log(`[DEBUG] pythFeeds keys:`, Object.keys(pythFeeds));
-console.log(`[DEBUG] pythFeeds.feeds length:`, pythFeeds?.feeds?.length);
+const { buildPythFeeds } = require('./pythFeeds');
 
 const WS_PORT = process.env.WS_PORT || 3002;
 const ENABLE_XRPL_BACKUP = process.env.WS_ENABLE_XRPL_BACKUP === 'true';
-const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
+const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
+const LOCAL_DEV_ORIGINS = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+const DEFAULT_ALLOWED_ORIGINS = [FRONTEND_URL, process.env.NEXT_PUBLIC_RETURN_URL_WEB]
+  .filter(Boolean)
+  .map(o => o.trim().replace(/\/$/, ''));
+
+if (process.env.NODE_ENV !== 'production') {
+  DEFAULT_ALLOWED_ORIGINS.push(...LOCAL_DEV_ORIGINS);
+}
+
+function normalizeOrigin(origin) {
+  if (!origin) return '';
+  try {
+    const { protocol, host } = new URL(origin);
+    return `${protocol}//${host}`;
+  } catch (err) {
+    return origin.trim().replace(/\/$/, '');
+  }
+}
+
+function buildAllowedOriginSet(envValue, fallbackList) {
+  const explicit = (envValue || '')
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(o => o && o !== '*');
+
+  const sources = explicit.length > 0 ? explicit : fallbackList;
+  return new Set(sources.map(normalizeOrigin));
+}
+
+const ALLOWED_ORIGINS = buildAllowedOriginSet(process.env.ALLOWED_ORIGINS, DEFAULT_ALLOWED_ORIGINS);
+const isOriginAllowed = (origin) => {
+  const normalized = normalizeOrigin(origin);
+  return normalized ? ALLOWED_ORIGINS.has(normalized) : false;
+};
 const ORDERBOOK_STALE_THRESHOLD_MS = parseInt(
   process.env.ORDERBOOK_STALE_THRESHOLD_MS ||
     String((parseInt(process.env.ORDERBOOK_UPDATE_INTERVAL_MS || '30000', 10) || 30000) * 2),
@@ -26,8 +57,11 @@ const wss = new WebSocket.Server({
   port: WS_PORT,
   verifyClient: (info) => {
     const origin = info.origin || info.req.headers.origin;
-    if (ALLOWED_ORIGINS === '*') return true;
-    return ALLOWED_ORIGINS.split(',').includes(origin);
+    if (!origin || !isOriginAllowed(origin)) {
+      console.warn(`❌ Connexion WS refusée - Origin invalide: ${origin || 'absent'}`);
+      return false;
+    }
+    return true;
   }
 });
 
@@ -57,18 +91,12 @@ const marketCache = {
   tickers: new Map(),
   orderbooks: new Map(),
   trades: new Map(),
-  forex: new Map(),
-  commodities: new Map(),
+  external: new Map(),
   lastUpdated: new Map()
 };
 
-const externalFeeds = (pythFeeds.feeds || []).map((feed) => ({
-  ...feed,
-  symbol: feed.symbol.toUpperCase()
-}));
-const externalFeedMap = new Map(externalFeeds.map((feed) => [feed.symbol, feed]));
-
-console.log(`📋 Chargé ${externalFeeds.length} feeds Pyth depuis pythFeeds.json`);
+const { feeds: externalFeeds, feedBySymbol: externalFeedMap } = buildPythFeeds({ includeInactive: true });
+console.log(`📋 Chargé ${externalFeeds.length} feeds Pyth (catégories unifiées)`);
 
 function toMillis(value) {
   if (!value) return Date.now();
@@ -89,7 +117,7 @@ function formatExternalPayload(feed, payload) {
   return {
     symbol: feed.symbol,
     displayName: payload.displayName || feed.displayName,
-    category: feed.category,
+    category: 'pyth',
     base: feed.base,
     quote: feed.quote,
     midPrice: mid,
@@ -104,15 +132,12 @@ function formatExternalPayload(feed, payload) {
 function saveExternalPrice(feed, payload, { broadcast = true } = {}) {
   const normalized = formatExternalPayload(feed, payload);
   if (!normalized) return null;
-  const bucket = feed.category === 'forex' ? marketCache.forex : marketCache.commodities;
-  bucket.set(feed.symbol, normalized);
-  marketCache.lastUpdated.set(`${feed.category}:${feed.symbol}`, Date.now());
+  marketCache.external.set(feed.symbol, normalized);
+  marketCache.lastUpdated.set(`pyth:${feed.symbol}`, Date.now());
   if (broadcast) {
-    // ✅ Broadcast à TOUS les clients connectés (pas seulement les abonnés)
-    // Car les prix externes changent fréquemment et tous les clients peuvent en avoir besoin
     const message = {
-      type: feed.category,
-      channel: `${feed.category}:${feed.symbol}`,
+      type: 'pyth',
+      channel: `pyth:${feed.symbol}`,
       data: normalized
     };
     broadcastToAll(message);
@@ -178,7 +203,7 @@ async function loadTradesFromMongo(pairKey, limit = 50) {
     const db = await mongoClient.connect();
     if (!db) return [];
 
-    const trades = await db.collection('trades')
+    const trades = await db.collection('mongo_xrpl_trades')
       .find({ symbol: pairKey })
       .sort({ timestamp: -1 })
       .limit(limit)
@@ -569,6 +594,30 @@ function broadcastToChannel(channel, data) {
   }
 }
 
+async function computeExternalStats24h(symbol, lastPrice) {
+  if (!mongoClient.isConnected) return null;
+  try {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const h24ago = nowSec - 86400;
+    const docs = await mongoClient.db.collection('mongo_pyth_candles_1h')
+      .find({ symbol, time: { $gte: h24ago } })
+      .toArray();
+    if (!docs.length) return null;
+
+    const high = Math.max(...docs.map((c) => c.high));
+    const low = Math.min(...docs.map((c) => c.low));
+    const volume = docs.reduce((sum, c) => sum + (c.volume || 0), 0);
+    const openPrice = docs[0].open;
+    const change = lastPrice - openPrice;
+    const changePercent = openPrice > 0 ? (change / openPrice) * 100 : 0;
+
+    return { high, low, volume, change, changePercent };
+  } catch (err) {
+    console.warn(`⚠️ Stats 24h Pyth (${symbol}) indisponibles:`, err.message);
+    return null;
+  }
+}
+
 // Mettre à jour le ticker d'une paire
 async function updateTicker(pairStr) {
   try {
@@ -585,19 +634,26 @@ async function updateTicker(pairStr) {
       }
 
       const payload =
-        marketCache.forex.get(symbol) ||
-        marketCache.commodities.get(symbol) ||
+        marketCache.external.get(symbol) ||
         (feed ? await hydrateExternalPrice(feed) : null);
       if (!payload) return;
 
       const mid = Number(payload.midPrice || 0);
+      const stats24h = await computeExternalStats24h(symbol, mid);
       const formattedTicker = {
         symbol,
         lastPrice: mid.toFixed(8),
         bidPrice: mid.toFixed(8),
         askPrice: mid.toFixed(8),
         timestamp: payload.publishTime || Date.now(),
-        source: payload.source || 'pyth'
+        source: payload.source || 'pyth',
+        change24h: stats24h ? stats24h.change.toFixed(8) : '0',
+        changePercent24h: stats24h ? stats24h.changePercent.toFixed(2) : '0.00',
+        high24h: stats24h ? stats24h.high.toFixed(8) : mid.toFixed(8),
+        low24h: stats24h ? stats24h.low.toFixed(8) : mid.toFixed(8),
+        volume24h: stats24h ? stats24h.volume.toFixed(4) : '0.0000',
+        tradeCount24h: 0,
+        sparkline24h: []
       };
 
       marketCache.tickers.set(symbol, formattedTicker);
@@ -885,7 +941,7 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({
     type: 'connected',
     message: 'WebSocket Enhanced XCANNES DEX',
-    availableChannels: ['ticker', 'orderbook', 'trades', 'forex', 'commodities'],
+    availableChannels: ['ticker', 'orderbook', 'trades', 'pyth'],
     totalPairs: settings.pairs.length,
     activePairs: settings.pairs.length,
     externalMarkets: externalFeeds.length,
@@ -921,7 +977,7 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} indisponible pour ${requestedPair}` }));
             return;
           }
-        } else if ((channel === 'forex' || channel === 'commodity' || channel === 'commodities' || channel === 'crypto') && !isExternalSymbol) {
+        } else if (channel === 'pyth' && !isExternalSymbol) {
           ws.send(JSON.stringify({ type: 'error', message: `Flux externe ${requestedPair} inconnu` }));
           return;
         }
@@ -992,27 +1048,21 @@ wss.on('connection', (ws, req) => {
               }
             }));
           }
-        } else if (channel === 'forex' || channel === 'commodity' || channel === 'commodities' || channel === 'crypto') {
+        } else if (channel === 'pyth') {
           const feed = externalFeedMap.get(requestedPair);
-          
-          // Normaliser le channel pour la comparaison avec feed.category
-          let normalizedChannel = channel;
-          if (channel === 'commodities') normalizedChannel = 'commodity';
-          
-          if (!feed || feed.category !== normalizedChannel) {
+          if (!feed) {
             ws.send(JSON.stringify({ type: 'error', message: `Flux ${channel} inconnu` }));
             return;
           }
 
-          const bucket = feed.category === 'forex' ? marketCache.forex : marketCache.commodities;
-          let payload = bucket.get(requestedPair);
+          let payload = marketCache.external.get(requestedPair);
           if (!payload) {
             payload = await hydrateExternalPrice(feed);
           }
 
           if (payload) {
             ws.send(JSON.stringify({
-              type: channel,
+              type: 'pyth',
               channel: channelKey,
               data: payload
             }));

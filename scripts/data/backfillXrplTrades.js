@@ -19,14 +19,13 @@
  *   node scripts/backfillXrplTrades.js --all --hours 12
  */
 
-require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
-const { Client } = require('xrpl');
-const { mongoClient } = require('../utils/mongoClient');
-const settings = require('../config/settings.json');
-const { parseAmount, calculatePrice } = require('../utils/xrplHelpers');
+require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
+const axios = require('axios');
+const { mongoClient } = require('../../utils/mongoClient');
+const settings = require('../../config/settings.json');
 
 // Configuration
-const XRPL_SERVER = process.env.XRPL_WS_URL || 'wss://s1.ripple.com';
+const XRPSCAN_API = 'https://api.xrpscan.com/api/v1';
 const DEFAULT_HOURS = 24;
 const DEFAULT_LIMIT = 200;
 const MAX_RETRIES = 3;
@@ -54,131 +53,147 @@ const stats = {
 };
 
 /**
- * Récupère les transactions d'une paire depuis XRPL
+ * Récupère les transactions depuis XRPScan API avec pagination
  */
-async function fetchTransactions(client, pair, sinceTimestamp, limit = DEFAULT_LIMIT) {
-  const { base, counter, baseIssuer, counterIssuer } = pair;
+async function fetchTransactionsFromXRPScan(pair, targetCount = 5000) {
+  const { counterIssuer } = pair;
   
-  const takerGets = base === 'XRP'
-    ? { currency: 'XRP' }
-    : { currency: base, issuer: baseIssuer };
-  
-  const takerPays = counter === 'XRP'
-    ? { currency: 'XRP' }
-    : { currency: counter, issuer: counterIssuer };
-
-  console.log(`📡 Requête XRPL pour ${base}/${counter}...`);
-
-  let allTxs = [];
-  let marker = undefined;
-  let attempts = 0;
-
-  while (attempts < MAX_RETRIES) {
-    try {
-      const request = {
-        command: 'account_tx',
-        account: counterIssuer || baseIssuer, // Gateway account
-        ledger_index_min: -1,
-        ledger_index_max: -1,
-        limit,
-      };
-
-      if (marker) {
-        request.marker = marker;
-      }
-
-      const response = await client.request(request);
-      
-      if (!response.result || !response.result.transactions) {
-        console.warn(`⚠️  Pas de transactions dans la réponse`);
-        break;
-      }
-
-      const txs = response.result.transactions;
-      
-      // Filtrer par date et type de transaction
-      const filtered = txs.filter(tx => {
-        if (!tx.tx || tx.tx.TransactionType !== 'Payment') return false;
-        
-        const txDate = tx.tx.date ? (tx.tx.date + 946684800) * 1000 : null;
-        if (!txDate || txDate < sinceTimestamp) return false;
-        
-        return true;
-      });
-
-      allTxs = allTxs.concat(filtered);
-      
-      console.log(`   └─ ${filtered.length} txs récupérées (total: ${allTxs.length})`);
-
-      // Si on a atteint la limite temporelle ou plus de marker
-      if (!response.result.marker || filtered.length === 0) {
-        break;
-      }
-
-      marker = response.result.marker;
-      attempts = 0; // Reset attempts on success
-
-    } catch (error) {
-      attempts++;
-      console.error(`❌ Erreur requête XRPL (tentative ${attempts}/${MAX_RETRIES}):`, error.message);
-      
-      if (attempts >= MAX_RETRIES) {
-        throw error;
-      }
-      
-      // Attendre avant retry
-      await new Promise(resolve => setTimeout(resolve, 2000 * attempts));
-    }
+  if (!counterIssuer) {
+    console.log('   ⚠️  Pas d\'issuer, impossible de récupérer les transactions');
+    return [];
   }
 
-  return allTxs;
+  console.log(`📡 Requête XRPScan API pour ${pair.base}/${pair.counter}...`);
+  console.log(`   └─ Issuer: ${counterIssuer}`);
+  console.log(`   └─ Objectif: ${targetCount} transactions`);
+
+  let allFiltered = [];
+  let marker = null;
+  let page = 0;
+  const maxPages = 200; // Max 200 pages = 5000 txs
+
+  try {
+    while (page < maxPages && allFiltered.length < targetCount) {
+      const params = {
+        type: 'OfferCreate',
+        limit: 25
+      };
+      
+      if (marker) {
+        params.marker = marker;
+      }
+
+      const response = await axios.get(`${XRPSCAN_API}/account/${counterIssuer}/transactions`, {
+        params,
+        timeout: 30000
+      });
+
+      if (!response.data || !response.data.transactions || response.data.transactions.length === 0) {
+        break;
+      }
+
+      const txs = response.data.transactions;
+      
+      // Filtrer pour ne garder que celles impliquant notre paire
+      const filtered = txs.filter(tx => {
+        const takerGets = tx.TakerGets;
+        const takerPays = tx.TakerPays;
+        
+        if (!takerGets || !takerPays) return false;
+        
+        // Vérifier XRP <-> RLUSD uniquement
+        const isXRPGets = takerGets.currency === 'XRP' || typeof takerGets === 'number';
+        const isXRPPays = takerPays.currency === 'XRP' || typeof takerPays === 'number';
+        const isRLUSDGets = takerGets.issuer === counterIssuer;
+        const isRLUSDPays = takerPays.issuer === counterIssuer;
+        
+        return (isXRPGets && isRLUSDPays) || (isRLUSDGets && isXRPPays);
+      });
+      
+      allFiltered = allFiltered.concat(filtered);
+      
+      page++;
+      if (page % 10 === 0) {
+        console.log(`   └─ Page ${page}: ${allFiltered.length} XRP/RLUSD trouvés...`);
+      }
+
+      // Vérifier s'il y a un marker pour la page suivante
+      marker = response.data.marker;
+      if (!marker) {
+        break;
+      }
+
+      // Petit délai pour ne pas surcharger l'API
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    
+    console.log(`   └─ Total: ${allFiltered.length} transactions XRP/RLUSD (${page} pages scannées)`);
+    return allFiltered;
+
+  } catch (error) {
+    console.error(`❌ Erreur XRPScan API:`, error.message);
+    return allFiltered; // Retourner ce qu'on a déjà récupéré
+  }
 }
 
 /**
- * Normalise une transaction XRPL en trade
+ * Normalise une transaction XRPScan en trade
  */
-function normalizeTransaction(tx, pair) {
+function normalizeXRPScanTransaction(tx, pair) {
   try {
-    const { base, counter } = pair;
-    const txData = tx.tx;
-    const meta = tx.meta;
-
-    if (!txData || !meta) return null;
-
-    // Extraire montants
-    const amount = parseAmount(txData.Amount);
-    const deliveredAmount = meta.delivered_amount 
-      ? parseAmount(meta.delivered_amount) 
-      : amount;
-
-    if (!amount || !deliveredAmount) return null;
-
-    // Calculer prix
-    const price = calculatePrice(deliveredAmount, amount);
-    if (!price || price <= 0) return null;
-
-    // Déterminer side (simplifié)
-    const side = amount.currency === base ? 'buy' : 'sell';
-
-    // Timestamp
-    const timestamp = txData.date 
-      ? new Date((txData.date + 946684800) * 1000)
-      : new Date();
-
+    const { base, counter, counterIssuer } = pair;
+    
+    const takerGets = tx.TakerGets;
+    const takerPays = tx.TakerPays;
+    
+    if (!takerGets || !takerPays) return null;
+    
+    // Vérifier si c'est bien XRP/RLUSD
+    const isXRPGets = takerGets.currency === 'XRP' || typeof takerGets === 'number';
+    const isXRPPays = takerPays.currency === 'XRP' || typeof takerPays === 'number';
+    const isRLUSDGets = takerGets.issuer === counterIssuer;
+    const isRLUSDPays = takerPays.issuer === counterIssuer;
+    
+    if (!((isXRPGets && isRLUSDPays) || (isRLUSDGets && isXRPPays))) {
+      return null; // Pas notre paire
+    }
+    
+    // Parser les montants
+    let xrpAmount, rlusdAmount, side;
+    
+    if (isXRPGets && isRLUSDPays) {
+      // TakerGets = XRP (en drops), TakerPays = RLUSD
+      xrpAmount = typeof takerGets === 'number' 
+        ? takerGets / 1000000 
+        : parseFloat(takerGets.value) / 1000000;
+      rlusdAmount = parseFloat(takerPays.value);
+      side = 'buy'; // Maker veut acheter XRP
+    } else {
+      // TakerGets = RLUSD, TakerPays = XRP (en drops)
+      xrpAmount = typeof takerPays === 'number' 
+        ? takerPays / 1000000 
+        : parseFloat(takerPays.value) / 1000000;
+      rlusdAmount = parseFloat(takerGets.value);
+      side = 'sell'; // Maker veut vendre XRP
+    }
+    
+    if (xrpAmount <= 0 || rlusdAmount <= 0) return null;
+    
+    const price = rlusdAmount / xrpAmount;
+    
     return {
       pair: `${base}/${counter}`,
       symbol: `${base}_${counter}`,
       price: parseFloat(price.toFixed(8)),
-      amount: parseFloat(deliveredAmount.value),
-      total: parseFloat((price * parseFloat(deliveredAmount.value)).toFixed(8)),
+      amount: parseFloat(xrpAmount.toFixed(6)),
+      total: parseFloat(rlusdAmount.toFixed(6)),
       side,
-      txHash: txData.hash,
-      account: txData.Account,
-      timestamp,
+      txHash: tx.hash,
+      account: tx.Account,
+      timestamp: new Date(tx.date),
       source: 'backfill',
-      ledgerIndex: tx.ledger_index || null
+      ledgerIndex: tx.ledger_index || tx.inLedger
     };
-
   } catch (error) {
     console.warn(`⚠️  Erreur normalisation tx:`, error.message);
     return null;
@@ -191,7 +206,7 @@ function normalizeTransaction(tx, pair) {
 async function insertTrades(db, trades) {
   if (!trades || trades.length === 0) return;
 
-  const collection = db.collection('trades');
+  const collection = db.collection('mongo_xrpl_trades');
   let inserted = 0;
   let duplicates = 0;
 
@@ -236,7 +251,6 @@ async function insertTrades(db, trades) {
 async function generateCandles(db, trades, pair) {
   if (!trades || trades.length === 0) return;
 
-  const { insertCandle } = require('../utils/mongoClient');
   const intervals = ['1m', '5m', '15m', '1h'];
 
   console.log(`📊 Génération des bougies pour ${trades.length} trades...`);
@@ -251,9 +265,26 @@ async function generateCandles(db, trades, pair) {
 
   // Insérer les bougies
   for (const [interval, candles] of Object.entries(candlesByInterval)) {
+    const collectionName = `mongo_xrpl_candles_${interval}`;
+    const collection = db.collection(collectionName);
+    
     for (const candle of candles) {
       try {
-        await insertCandle(interval, candle);
+        const symbol = `${pair.base}_${pair.counter}`;
+        await collection.updateOne(
+          { symbol, time: candle.time },
+          {
+            $set: {
+              open: candle.open,
+              high: candle.high,
+              low: candle.low,
+              close: candle.close,
+              volume: candle.volume,
+              updatedAt: new Date()
+            }
+          },
+          { upsert: true }
+        );
       } catch (error) {
         // Ignorer erreurs de doublons
         if (error.code !== 11000) {
@@ -328,26 +359,23 @@ async function aggregateTradesToCandles(trades, interval, pair) {
 /**
  * Backfill une paire
  */
-async function backfillPair(client, db, pair, hoursBack) {
+async function backfillPair(db, pair, hoursBack) {
   const { base, counter } = pair;
   console.log(`\n🔄 Backfill ${base}/${counter} (${hoursBack}h)...`);
 
-  const sinceTimestamp = Date.now() - (hoursBack * 60 * 60 * 1000);
-
   try {
-    // 1. Récupérer transactions
-    const transactions = await fetchTransactions(client, pair, sinceTimestamp, txLimit);
-    console.log(`✅ ${transactions.length} transactions récupérées`);
-
-    if (transactions.length === 0) {
-      console.log(`   └─ Aucune transaction à traiter`);
+    // 1. Récupérer transactions depuis XRPScan
+    const transactions = await fetchTransactionsFromXRPScan(pair, 1000);
+    
+    if (!transactions || transactions.length === 0) {
+      console.log(`   └─ Aucune transaction trouvée`);
       return;
     }
 
     // 2. Normaliser
     console.log(`📋 Normalisation des transactions...`);
     const trades = transactions
-      .map(tx => normalizeTransaction(tx, pair))
+      .map(tx => normalizeXRPScanTransaction(tx, pair))
       .filter(Boolean)
       .sort((a, b) => a.timestamp - b.timestamp);
 
@@ -407,19 +435,11 @@ async function main() {
   console.log(`📊 Configuration:`);
   console.log(`   ├─ Paires: ${pairsToBackfill.map(p => `${p.base}/${p.counter}`).join(', ')}`);
   console.log(`   ├─ Historique: ${hoursBack}h`);
-  console.log(`   ├─ Limite/requête: ${txLimit}`);
-  console.log(`   └─ Serveur XRPL: ${XRPL_SERVER}\n`);
+  console.log(`   └─ API: ${XRPSCAN_API}\n`);
 
-  let client;
   let db;
 
   try {
-    // Connexion XRPL
-    console.log(`🔌 Connexion à XRPL...`);
-    client = new Client(XRPL_SERVER);
-    await client.connect();
-    console.log(`✅ Connecté à ${XRPL_SERVER}\n`);
-
     // Connexion MongoDB
     console.log(`🔌 Connexion à MongoDB...`);
     db = await mongoClient.connect();
@@ -427,7 +447,7 @@ async function main() {
 
     // Backfill chaque paire
     for (const pair of pairsToBackfill) {
-      await backfillPair(client, db, pair, hoursBack);
+      await backfillPair(db, pair, hoursBack);
       
       // Pause entre paires pour ne pas surcharger
       if (pairsToBackfill.length > 1) {
@@ -454,13 +474,9 @@ async function main() {
     process.exit(1);
   } finally {
     // Cleanup
-    if (client && client.isConnected()) {
-      console.log(`🔌 Déconnexion XRPL...`);
-      await client.disconnect();
-    }
     if (db) {
       console.log(`🔌 Déconnexion MongoDB...`);
-      await mongoClient.close();
+      await mongoClient.disconnect();
     }
   }
 

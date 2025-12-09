@@ -185,7 +185,7 @@ class CandlestickGenerator {
         
         // Chercher dans la collection trades
         const mongoTrades = await mongoClient.db
-          .collection('trades')
+          .collection('mongo_xrpl_trades')
           .find(query)
           .sort({ timestamp: 1 })
           .toArray();
@@ -202,7 +202,7 @@ class CandlestickGenerator {
         }
         
         // Si pas de trades, chercher directement les candles
-        const timeframeCollection = `candles_1h`; // Utiliser toujours 1h comme base
+        const timeframeCollection = `mongo_xrpl_candles_1h`; // Utiliser toujours 1h comme base
         const existingCandles = await mongoClient.db
           .collection(timeframeCollection)
           .find(query)

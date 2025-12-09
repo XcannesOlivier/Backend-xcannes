@@ -35,7 +35,7 @@ async function updateCandles(trade, db) {
     for (const [tfName, tfSeconds] of Object.entries(TIMEFRAMES)) {
       const candleTime = Math.floor(tradeTime / tfSeconds) * tfSeconds;
       
-      await db.collection(`candles_${tfName}`).updateOne(
+      await db.collection(`mongo_xrpl_candles_${tfName}`).updateOne(
         { 
           symbol: trade.symbol,
           time: candleTime
@@ -166,7 +166,7 @@ async function processTransaction(tx, db) {
           console.log(`🔥 TRADE ${pair.base}/${pair.counter} - Prix: ${trade.price.toFixed(8)} - Montant: ${trade.tradedGets.toFixed(4)} (PARTIEL)`);
 
           try {
-            await db.collection('trades').insertOne(trade);
+            await db.collection('mongo_xrpl_trades').insertOne(trade);
             console.log(`✅ Trade → MongoDB (${trade.txHash.substring(0, 8)}...)`);
             
             // ✨ NOUVEAU : Mise à jour des bougies en temps réel
@@ -233,7 +233,7 @@ async function processTransaction(tx, db) {
           console.log(`🔥 TRADE ${pair.base}/${pair.counter} - Prix: ${trade.price.toFixed(8)} - Montant: ${trade.tradedGets.toFixed(4)} (COMPLET)`);
 
           try {
-            await db.collection('trades').insertOne(trade);
+            await db.collection('mongo_xrpl_trades').insertOne(trade);
             console.log(`✅ Trade → MongoDB (${trade.txHash.substring(0, 8)}...)`);
             
             // ✨ NOUVEAU : Mise à jour des bougies en temps réel
