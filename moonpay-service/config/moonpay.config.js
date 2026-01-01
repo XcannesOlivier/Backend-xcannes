@@ -1,0 +1,75 @@
+// ========================================
+// 🌙 MoonPay Service - Configuration
+// ========================================
+
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '../../.env') });
+
+module.exports = {
+  // Service configuration
+  service: {
+    name: 'moonpay-service',
+    port: process.env.MOONPAY_SERVICE_PORT || 3010,
+    host: process.env.MOONPAY_SERVICE_HOST || 'localhost',
+  },
+
+  // MoonPay API configuration
+  moonpay: {
+    apiKey: process.env.MOONPAY_API_KEY,
+    secretKey: process.env.MOONPAY_SECRET_KEY,
+    environment: process.env.MOONPAY_ENVIRONMENT || 'sandbox', // 'sandbox' | 'production'
+    
+    // URLs
+    baseUrl: process.env.MOONPAY_ENVIRONMENT === 'production'
+      ? 'https://api.moonpay.com'
+      : 'https://api.sandbox.moonpay.com',
+    
+    widgetUrl: process.env.MOONPAY_ENVIRONMENT === 'production'
+      ? 'https://buy.moonpay.com'
+      : 'https://buy-sandbox.moonpay.com',
+    
+    // Widget customization
+    theme: 'dark',
+    colorCode: '#8B5CF6', // Purple XCannes
+    language: 'fr',
+    
+    // URLs de redirection
+    redirectUrl: process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:2500',
+  },
+
+  // MongoDB configuration
+  mongodb: {
+    uri: process.env.MONGODB_URI || 'mongodb://localhost:27017/xcannes',
+    options: {
+      useNewUrlParser: true,
+      useUnifiedTopology: true,
+    },
+  },
+
+  // CORS configuration
+  cors: {
+    origin: [
+      'http://localhost:2500',
+      'http://149.28.238.173:2500',
+      process.env.NEXT_PUBLIC_APP_URL,
+    ].filter(Boolean),
+    credentials: true,
+  },
+
+  // Rate limiting
+  rateLimit: {
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 100, // Limite 100 requêtes par IP par fenêtre
+  },
+
+  // Logging
+  logging: {
+    level: process.env.LOG_LEVEL || 'info',
+    file: 'logs/moonpay.log',
+  },
+
+  // Security
+  security: {
+    webhookSecret: process.env.MOONPAY_WEBHOOK_SECRET,
+  },
+};

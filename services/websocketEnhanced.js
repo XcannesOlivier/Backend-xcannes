@@ -11,10 +11,18 @@ const { buildPythFeeds } = require('./pythFeeds');
 const WS_PORT = process.env.WS_PORT || 3002;
 const ENABLE_XRPL_BACKUP = process.env.WS_ENABLE_XRPL_BACKUP === 'true';
 const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
-const LOCAL_DEV_ORIGINS = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+const LOCAL_DEV_ORIGINS = [
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:2500',
+  'http://127.0.0.1:2500',
+];
 const DEFAULT_ALLOWED_ORIGINS = [FRONTEND_URL, process.env.NEXT_PUBLIC_RETURN_URL_WEB]
   .filter(Boolean)
   .map(o => o.trim().replace(/\/$/, ''));
+
+// ✅ EOD Summary interval (déclaré ici avant utilisation)
+let eodSummaryInterval = null;
 
 if (process.env.NODE_ENV !== 'production') {
   DEFAULT_ALLOWED_ORIGINS.push(...LOCAL_DEV_ORIGINS);
@@ -40,8 +48,15 @@ function buildAllowedOriginSet(envValue, fallbackList) {
   return new Set(sources.map(normalizeOrigin));
 }
 
-const ALLOWED_ORIGINS = buildAllowedOriginSet(process.env.ALLOWED_ORIGINS, DEFAULT_ALLOWED_ORIGINS);
+const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '';
+const ALLOW_ALL_ORIGINS = RAW_ALLOWED_ORIGINS
+  .split(',')
+  .map(o => o.trim())
+  .includes('*');
+
+const ALLOWED_ORIGINS = buildAllowedOriginSet(RAW_ALLOWED_ORIGINS, DEFAULT_ALLOWED_ORIGINS);
 const isOriginAllowed = (origin) => {
+  if (ALLOW_ALL_ORIGINS) return true;
   const normalized = normalizeOrigin(origin);
   return normalized ? ALLOWED_ORIGINS.has(normalized) : false;
 };
@@ -57,6 +72,19 @@ const wss = new WebSocket.Server({
   port: WS_PORT,
   verifyClient: (info) => {
     const origin = info.origin || info.req.headers.origin;
+    const remoteAddress = info.req?.socket?.remoteAddress || '';
+    const isLocalClient =
+      remoteAddress === '127.0.0.1' ||
+      remoteAddress === '::1' ||
+      remoteAddress.startsWith('::ffff:127.0.0.1');
+
+    // Autoriser les clients locaux (tests/monitoring) même sans header Origin.
+    if (!origin) {
+      if (isLocalClient) return true;
+      console.warn('❌ Connexion WS refusée - Origin absent (client non local)');
+      return false;
+    }
+
     if (!origin || !isOriginAllowed(origin)) {
       console.warn(`❌ Connexion WS refusée - Origin invalide: ${origin || 'absent'}`);
       return false;
@@ -140,7 +168,10 @@ function saveExternalPrice(feed, payload, { broadcast = true } = {}) {
       channel: `pyth:${feed.symbol}`,
       data: normalized
     };
-    broadcastToAll(message);
+    // 🚀 Throttle à 1s pour les prix Pyth (pas critique pour consultation)
+    // broadcastToChannelThrottled(`pyth:${feed.symbol}`, message, 1000);
+    // ⚡ TEST: Sans throttle pour voir la différence
+    broadcastToChannel(`pyth:${feed.symbol}`, message);
   }
   return normalized;
 }
@@ -406,6 +437,13 @@ function subscribeToCacheUpdates() {
     marketCache.tickers.set(pairKey, formattedTicker);
     marketCache.lastUpdated.set(`ticker:${pairKey}`, now);
 
+    // 🚀 Throttle à 1s pour les tickers (pas critique pour le trading actif)
+    // broadcastToChannelThrottled(`ticker:${pairKey}`, {
+    //   type: 'ticker',
+    //   channel: `ticker:${pairKey}`,
+    //   data: formattedTicker
+    // }, 1000);
+    // ⚡ TEST: Sans throttle
     broadcastToChannel(`ticker:${pairKey}`, {
       type: 'ticker',
       channel: `ticker:${pairKey}`,
@@ -479,6 +517,16 @@ function subscribeToPythPrices() {
       return;
     }
     const symbol = String(payload.symbol).toUpperCase();
+    
+    // 🔍 DEBUG: Log EUR_USD payload pour vérifier receivedAt
+    if (symbol === 'EUR_USD') {
+      console.log('[DEBUG EUR_USD] payload:', JSON.stringify({
+        receivedAt: payload.receivedAt,
+        publishTime: payload.publishTime,
+        midPrice: payload.midPrice
+      }));
+    }
+    
     const feed = externalFeedMap.get(symbol);
     if (!feed) {
       console.log(`⚠️  Feed ${symbol} non trouvé dans externalFeedMap`);
@@ -499,6 +547,9 @@ hydrateTradesFromMongo()
 
 subscribeToCacheUpdates();
 subscribeToPythPrices();
+
+// ✅ Démarrer le broadcast EOD Summary agrégé
+startEodSummaryBroadcast();
 
 function getSubscriptionStats() {
   let subscriptions = 0;
@@ -589,8 +640,158 @@ function broadcastToChannel(channel, data) {
       count++;
     }
   });
-  if (count > 0) {
-    console.log(`📡 Broadcast ${data.type} sur ${channel} → ${count} client(s)`);
+  console.log(`📡 Broadcast ${data.type} sur ${channel} → ${count} client(s) (total clients: ${clients.size})`);
+}
+
+// 🚀 Throttle pour broadcasts : max 1 update/sec par channel
+const broadcastThrottles = new Map(); // Map<channel, { lastSent: timestamp, pending: data }>
+
+function broadcastToChannelThrottled(channel, data, throttleMs = 1000) {
+  const now = Date.now();
+  const throttleInfo = broadcastThrottles.get(channel);
+  
+  // Log désactivé pour éviter spam
+  // console.log(`[Throttle] ${channel}: throttleInfo=${!!throttleInfo}, now=${now}`);
+  
+  if (!throttleInfo) {
+    // Première fois : envoyer immédiatement
+    // console.log(`[Throttle] ${channel}: PREMIÈRE FOIS, envoi immédiat`);
+    broadcastToChannel(channel, data);
+    broadcastThrottles.set(channel, { 
+      lastSent: now, 
+      pending: null,
+      timer: null 
+    });
+    return;
+  }
+  
+  const timeSinceLastSend = now - throttleInfo.lastSent;
+  
+  // console.log(`[Throttle] ${channel}: timeSinceLastSend=${timeSinceLastSend}ms, throttleMs=${throttleMs}ms`);
+  
+  if (timeSinceLastSend >= throttleMs) {
+    // Assez de temps écoulé : envoyer immédiatement
+    // console.log(`[Throttle] ${channel}: ENVOI (temps écoulé suffisant)`);
+    broadcastToChannel(channel, data);
+    throttleInfo.lastSent = now;
+    throttleInfo.pending = null;
+    if (throttleInfo.timer) {
+      clearTimeout(throttleInfo.timer);
+      throttleInfo.timer = null;
+    }
+  } else {
+    // Trop tôt : stocker pour envoi ultérieur
+    // console.log(`[Throttle] ${channel}: THROTTLED, delay=${throttleMs - timeSinceLastSend}ms`);
+    throttleInfo.pending = data;
+    
+    // Si pas de timer déjà en cours, en créer un
+    if (!throttleInfo.timer) {
+      const delay = throttleMs - timeSinceLastSend;
+      throttleInfo.timer = setTimeout(() => {
+        // console.log(`[Throttle] ${channel}: TIMER EXPIRÉ, envoi pending`);
+        if (throttleInfo.pending) {
+          broadcastToChannel(channel, throttleInfo.pending);
+          throttleInfo.lastSent = Date.now();
+          throttleInfo.pending = null;
+        }
+        throttleInfo.timer = null;
+      }, delay);
+    }
+  }
+}
+
+// ✅ EOD Summary: Agrège toutes les paires EOD en un seul broadcast
+// Réduit de 49 subscriptions/user à 1 seule !
+
+function startEodSummaryBroadcast() {
+  if (eodSummaryInterval) return;
+  
+  console.log('🔄 [EOD Summary] Démarrage du broadcast agrégé (1s)');
+  
+  eodSummaryInterval = setInterval(() => {
+    try {
+      const allPairs = [];
+      
+      console.log('[EOD Summary] 🔁 Interval triggered, cache:', marketCache.tickers.size, 'tickers,', marketCache.external.size, 'external');
+      
+      // ✅ PRIORITÉ 1: Collecter les prix externes (Pyth) EN PREMIER
+      for (const [symbol, external] of marketCache.external.entries()) {
+        allPairs.push({
+          symbol: external.symbol,
+          lastPrice: external.midPrice?.toFixed(8) || '0',
+          bidPrice: external.midPrice?.toFixed(8) || '0',
+          askPrice: external.midPrice?.toFixed(8) || '0',
+          change24h: '0',
+          changePercent24h: '0.00',
+          high24h: external.midPrice?.toFixed(8) || '0',
+          low24h: external.midPrice?.toFixed(8) || '0',
+          volume24h: '0.0000',
+          sparkline24h: [],
+          timestamp: external.receivedAt || external.publishTime || Date.now(),
+          source: external.source || 'pyth'
+        });
+      }
+      
+      // ✅ PRIORITÉ 2: Ajouter les tickers XRPL uniquement si pas déjà présents
+      for (const [symbol, ticker] of marketCache.tickers.entries()) {
+        // Ne pas écraser les données Pyth avec des tickers qui auraient des stats 24h obsolètes
+        if (!allPairs.find(p => p.symbol === symbol)) {
+          allPairs.push({
+            symbol: ticker.symbol,
+            lastPrice: ticker.lastPrice,
+            bidPrice: ticker.bidPrice,
+            askPrice: ticker.askPrice,
+            change24h: ticker.change24h || '0',
+            changePercent24h: ticker.changePercent24h || '0.00',
+            high24h: ticker.high24h || ticker.lastPrice,
+            low24h: ticker.low24h || ticker.lastPrice,
+            volume24h: ticker.volume24h || '0.0000',
+            sparkline24h: ticker.sparkline24h || [],
+            timestamp: ticker.timestamp || Date.now(),
+            source: ticker.source || 'cache'
+          });
+        }
+      }
+      
+      // Broadcast même si vide pour débugger
+      if (allPairs.length === 0) {
+        console.log('[EOD Summary] ⚠️ Aucune paire en cache (tickers:', marketCache.tickers.size, ', external:', marketCache.external.size, ')');
+      } else {
+        console.log('[EOD Summary] 📤 Envoi broadcast avec', allPairs.length, 'paires');
+      }
+      
+      // Broadcast agrégé throttlé (1s)
+      // broadcastToChannelThrottled('eod-summary', {
+      //   type: 'eod-summary',
+      //   channel: 'eod-summary',
+      //   data: {
+      //     pairs: allPairs,
+      //     timestamp: Date.now(),
+      //     count: allPairs.length
+      //   }
+      // }, 1000);
+      // ⚡ TEST: Sans throttle pour eod-summary
+      broadcastToChannel('eod-summary', {
+        type: 'eod-summary',
+        channel: 'eod-summary',
+        data: {
+          pairs: allPairs,
+          timestamp: Date.now(),
+          count: allPairs.length
+        }
+      });
+      
+    } catch (error) {
+      console.error('[EOD Summary] Erreur broadcast:', error.message);
+    }
+  }, 1000); // Broadcast toutes les secondes
+}
+
+function stopEodSummaryBroadcast() {
+  if (eodSummaryInterval) {
+    clearInterval(eodSummaryInterval);
+    eodSummaryInterval = null;
+    console.log('🛑 [EOD Summary] Broadcast arrêté');
   }
 }
 
@@ -616,6 +817,13 @@ async function computeExternalStats24h(symbol, lastPrice) {
     console.warn(`⚠️ Stats 24h Pyth (${symbol}) indisponibles:`, err.message);
     return null;
   }
+}
+
+function toCurrency(code, issuer) {
+  if (code === 'XRP') return { currency: 'XRP' };
+  const hex = Buffer.from(code, 'ascii').toString('hex').toUpperCase();
+  const paddedHex = hex.padEnd(40, '0');
+  return { currency: paddedHex, issuer };
 }
 
 // Mettre à jour le ticker d'une paire
@@ -645,7 +853,7 @@ async function updateTicker(pairStr) {
         lastPrice: mid.toFixed(8),
         bidPrice: mid.toFixed(8),
         askPrice: mid.toFixed(8),
-        timestamp: payload.publishTime || Date.now(),
+        timestamp: payload.receivedAt || payload.publishTime || Date.now(), // ✅ receivedAt en priorité
         source: payload.source || 'pyth',
         change24h: stats24h ? stats24h.change.toFixed(8) : '0',
         changePercent24h: stats24h ? stats24h.changePercent.toFixed(2) : '0.00',
@@ -699,13 +907,6 @@ async function updateTicker(pairStr) {
       });
       return;
     }
-
-    const toCurrency = (code, issuer) => {
-      if (code === 'XRP') return { currency: 'XRP' };
-      const hex = Buffer.from(code, 'ascii').toString('hex').toUpperCase();
-      const paddedHex = hex.padEnd(40, '0');
-      return { currency: paddedHex, issuer };
-    };
 
     const takerGets = toCurrency(pair.base, pair.issuer);
     const takerPays = toCurrency(pair.counter, pair.counterIssuer);
@@ -816,13 +1017,6 @@ async function updateOrderbook(pairStr, limit = 20) {
       });
       return;
     }
-
-    const toCurrency = (code, issuer) => {
-      if (code === 'XRP') return { currency: 'XRP' };
-      const hex = Buffer.from(code, 'ascii').toString('hex').toUpperCase();
-      const paddedHex = hex.padEnd(40, '0');
-      return { currency: paddedHex, issuer };
-    };
 
     const takerGets = toCurrency(pair.base, pair.issuer);
     const takerPays = toCurrency(pair.counter, pair.counterIssuer);
@@ -957,6 +1151,29 @@ wss.on('connection', (ws, req) => {
         const channel = data.channel;
         const requestedPair = typeof data.pair === 'string' ? data.pair.toUpperCase() : '';
 
+        // ✅ Exception pour "eod-summary" : pas de validation de paire
+        if (channel === 'eod-summary') {
+          // Utiliser le nom du canal directement (pas ":all") pour que broadcastToChannel fonctionne
+          const channelKey = 'eod-summary';
+          
+          if (clientInfo.subscriptions.has(channelKey)) {
+            console.log(`[WS] Client ${clientIp} déjà abonné à eod-summary`);
+            return;
+          }
+          
+          clientInfo.subscriptions.add(channelKey);
+          console.log(`[WS] ✅ Client ${clientIp} abonné à eod-summary (49 paires agrégées)`);
+          
+          ws.send(JSON.stringify({
+            type: 'subscribed',
+            channel: 'eod-summary',
+            pair: 'all',
+            message: 'Abonné au flux EOD Exchange agrégé (49 paires)'
+          }));
+          return;
+        }
+
+        // Validation de paire pour les autres canaux
         if (!requestedPair) {
           ws.send(JSON.stringify({ type: 'error', message: 'Paramètre pair requis' }));
           return;
@@ -984,13 +1201,28 @@ wss.on('connection', (ws, req) => {
 
         const channelKey = `${channel}:${requestedPair}`;
 
-        // Rate-limit simple : max 10 souscriptions nouvelles par 5s
+        // Rate-limit simple pour éviter le spam côté client,
+        // mais laisser suffisamment de marge pour le DEX (chart + orderbook + PriceTicker).
+        const MAX_NEW_SUBS_PER_WINDOW = 150; // nombre de souscriptions neuves autorisées
+        const WINDOW_MS = 5000; // fenêtre de temps (5s)
+
         const now = Date.now();
         clientInfo.lastSubTimes = clientInfo.lastSubTimes || [];
-        clientInfo.lastSubTimes = clientInfo.lastSubTimes.filter(ts => now - ts < 5000);
+        clientInfo.lastSubTimes = clientInfo.lastSubTimes.filter(
+          (ts) => now - ts < WINDOW_MS
+        );
         if (!clientInfo.subscriptions.has(channelKey)) {
-          if (clientInfo.lastSubTimes.length >= 10) {
-            ws.send(JSON.stringify({ type: 'error', message: 'Trop de souscriptions en cours, réessaie plus tard.' }));
+          if (clientInfo.lastSubTimes.length >= MAX_NEW_SUBS_PER_WINDOW) {
+            console.warn(
+              `[WS] Rate-limit souscriptions: client ${clientIp} a atteint ${clientInfo.lastSubTimes.length} souscriptions neuves / ${WINDOW_MS}ms`
+            );
+            ws.send(
+              JSON.stringify({
+                type: 'error',
+                message:
+                  'Trop de souscriptions en cours, réessaie plus tard.',
+              })
+            );
             return;
           }
           clientInfo.lastSubTimes.push(now);
@@ -1114,13 +1346,6 @@ async function subscribeToXRPLStream() {
 
     const books = [];
     settings.pairs.forEach(pair => {
-      const toCurrency = (code, issuer) => {
-        if (code === 'XRP') return { currency: 'XRP' };
-        const hex = Buffer.from(code, 'ascii').toString('hex').toUpperCase();
-        const paddedHex = hex.padEnd(40, '0');
-        return { currency: paddedHex, issuer };
-      };
-
       books.push({
         taker_gets: toCurrency(pair.base, pair.issuer),
         taker_pays: toCurrency(pair.counter, pair.counterIssuer),

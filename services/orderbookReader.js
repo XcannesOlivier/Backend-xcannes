@@ -105,7 +105,7 @@ async function readAllOrderbooks() {
         asks,
         bids,
         timestamp,
-        source: 'orderbook-reader',
+        source: 'xrpl',
         origin: origin || 'default',
         stale: false,
         staleSince: null,
@@ -129,7 +129,7 @@ async function readAllOrderbooks() {
           bidPrice: bestBid ? parseFloat(bestBid.price) : null,
           lastPrice,
           timestamp,
-          source: 'orderbook-reader',
+          source: 'xrpl',
         };
         await setJSON(`ticker:${pairKey}`, tickerPayload, TICKER_CACHE_TTL);
         await publish(`ticker:update:${pairKey}`, tickerPayload);

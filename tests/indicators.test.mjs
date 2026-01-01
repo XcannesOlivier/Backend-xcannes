@@ -8,7 +8,7 @@ const {
   calculateMACD,
   calculateVWAP,
   calculateBollingerBands,
-} = await import("../Xcannes-/components/XrplCandleChart/indicators.js");
+} = await import("../Xcannes-/components/dex/XrplCandleChart/indicators.js");
 
 const sample = [
   { time: 1, close: 1, high: 1, low: 1, open: 1, volume: 10 },

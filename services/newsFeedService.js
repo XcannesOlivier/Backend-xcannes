@@ -3,7 +3,10 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 const Parser = require('rss-parser');
 const { mongoClient } = require('../utils/mongoClient');
 
+const RSS_REQUEST_TIMEOUT_MS = parseInt(process.env.RSS_REQUEST_TIMEOUT_MS || '8000', 10);
+
 const parser = new Parser({
+  timeout: RSS_REQUEST_TIMEOUT_MS,
   customFields: {
     item: [
       ['media:content', 'media:content', {keepArray: true}],

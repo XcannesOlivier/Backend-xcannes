@@ -39,20 +39,7 @@ module.exports = {
       "error_file": "./logs/api-error.log",
       "out_file": "./logs/api-out.log",
       "env": {
-        "NODE_ENV": "production",
-        "API_PORT": process.env.API_PORT || "3001",
-        "REDIS_URL": process.env.REDIS_URL || "redis://127.0.0.1:6379",
-        "CACHE_DEFAULT_TTL": process.env.CACHE_DEFAULT_TTL || "10",
-        "CACHE_ORDERBOOK_TTL": process.env.CACHE_ORDERBOOK_TTL || "10",
-        "CACHE_TICKER_TTL": process.env.CACHE_TICKER_TTL || "5",
-        "ALLOWED_ORIGINS": "https://xcannes.com,https://www.xcannes.com",
-        "FRONTEND_URL": process.env.FRONTEND_URL || "https://xcannes.com",
-        "XUMM_API_KEY": process.env.XUMM_API_KEY,
-        "XUMM_API_SECRET": process.env.XUMM_API_SECRET,
-        "XUMM_RETURN_URL_WEB": process.env.XUMM_RETURN_URL_WEB || "https://xcannes.com/dex",
-        "STRIPE_SECRET_KEY": process.env.STRIPE_SECRET_KEY,
-        "STRIPE_WEBHOOK_SECRET": process.env.STRIPE_WEBHOOK_SECRET,
-        "XCS_PRICE_USD": process.env.XCS_PRICE_USD || "0.10"
+        "NODE_ENV": "production"
       }
     },
     {
@@ -66,17 +53,7 @@ module.exports = {
       "error_file": "./logs/websocket-error.log",
       "out_file": "./logs/websocket-out.log",
       "env": {
-        "NODE_ENV": "production",
-        "WS_PORT": process.env.WS_PORT || "3002",
-        "REDIS_URL": process.env.REDIS_URL || "redis://127.0.0.1:6379",
-        "CACHE_DEFAULT_TTL": process.env.CACHE_DEFAULT_TTL || "10",
-        "CACHE_ORDERBOOK_TTL": process.env.CACHE_ORDERBOOK_TTL || "10",
-        "CACHE_TICKER_TTL": process.env.CACHE_TICKER_TTL || "5",
-        "XRPL_REQUEST_INTERVAL_MS": process.env.XRPL_REQUEST_INTERVAL_MS || "250",
-        "XRPL_REQUEST_MAX_RETRIES": process.env.XRPL_REQUEST_MAX_RETRIES || "3",
-        "XRPL_REQUEST_BACKOFF_MS": process.env.XRPL_REQUEST_BACKOFF_MS || "500",
-        "XRPL_REQUEST_MAX_BACKOFF_MS": process.env.XRPL_REQUEST_MAX_BACKOFF_MS || "5000",
-        "WS_ENABLE_XRPL_BACKUP": process.env.WS_ENABLE_XRPL_BACKUP || "false"
+        "NODE_ENV": "production"
       }
     },
     {
@@ -90,9 +67,7 @@ module.exports = {
       "error_file": "./logs/market-data-error.log",
       "out_file": "./logs/market-data-out.log",
       "env": {
-        "NODE_ENV": "production",
-        "MARKET_API_PORT": "3003",
-        "ALLOWED_ORIGINS": "https://xcannes.com,https://www.xcannes.com"
+        "NODE_ENV": "production"
       }
     },
     {
@@ -120,9 +95,29 @@ module.exports = {
       "error_file": "./logs/fawaz-forex-error.log",
       "out_file": "./logs/fawaz-forex-out.log",
       "env": {
+        "NODE_ENV": "production"
+      }
+    },
+    {
+      "name": "moonpay-service",
+      "script": "/root/xcannes-dex/moonpay-service/server.js",
+      "cwd": "/root/xcannes-dex/moonpay-service",
+      "instances": 1,
+      "autorestart": true,
+      "watch": false,
+      "max_memory_restart": "300M",
+      "error_file": "/root/xcannes-dex/logs/moonpay-error.log",
+      "out_file": "/root/xcannes-dex/logs/moonpay-out.log",
+      "env": {
         "NODE_ENV": "production",
-        "FAWAZ_UPDATE_INTERVAL_HOURS": "24",
-        "FAWAZ_REQUEST_TIMEOUT_MS": "10000"
+        "MOONPAY_SERVICE_PORT": "3010",
+        "MOONPAY_SERVICE_HOST": "localhost",
+        "MOONPAY_API_KEY": process.env.MOONPAY_API_KEY,
+        "MOONPAY_SECRET_KEY": process.env.MOONPAY_SECRET_KEY,
+        "MOONPAY_ENVIRONMENT": process.env.MOONPAY_ENVIRONMENT || "sandbox",
+        "MONGODB_URI": process.env.MONGODB_URI || "mongodb://localhost:27017/xcannes",
+        "NEXT_PUBLIC_APP_URL": process.env.NEXT_PUBLIC_APP_URL || "http://149.28.238.173:2500",
+        "LOG_LEVEL": "info"
       }
     },
     {

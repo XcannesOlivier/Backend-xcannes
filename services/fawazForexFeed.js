@@ -148,7 +148,7 @@ async function updateAllPairs() {
           // Upsert dans MongoDB (évite les doublons par symbol + date)
           try {
             if (mongoClient.db) {
-              await mongoClient.db.collection('fawaz_prices_eod').updateOne(
+              await mongoClient.db.collection('mongo_fawaz_prices_eod').updateOne(
                 { symbol: pair.symbol, date: payload.date }, // Filtre unique : symbol + date
                 { $set: payload }, // Mise à jour complète
                 { upsert: true } // Créer si n'existe pas

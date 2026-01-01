@@ -102,7 +102,7 @@ function createRateLimiter({ windowMs, max, envWindowVar, envMaxVar, label }) {
   let lastCleanup = Date.now();
 
   return (req, res, next) => {
-    const ip = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress || 'unknown';
+    const ip = req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress || 'unknown';
     const now = Date.now();
     const windowDuration = resolveIntEnv(envWindowVar, resolvedWindow);
     const maxHits = resolveIntEnv(envMaxVar, resolvedMax);
@@ -306,7 +306,24 @@ const PROXIED_HEADER_BLACKLIST = new Set([
 ]);
 
 const app = express();
-app.set('trust proxy', true);
+
+function parseTrustProxy(value) {
+  if (!value) return 'loopback';
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  if (/^\d+$/.test(normalized)) return Number.parseInt(normalized, 10);
+  if (normalized.includes(',')) {
+    return normalized
+      .split(',')
+      .map(entry => entry.trim())
+      .filter(Boolean);
+  }
+  return value;
+}
+
+const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY);
+app.set('trust proxy', TRUST_PROXY);
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -315,7 +332,7 @@ const corsOptions = {
     if (isOriginAllowed(origin)) return callback(null, true);
     return callback(new Error('Not allowed by CORS'));
   },
-  methods: ['GET', 'POST', 'OPTIONS'],
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Stripe-Signature'],
 };
 app.use(cors(corsOptions));
@@ -729,12 +746,12 @@ app.get('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
   }
 
   try {
-    const db = await mongoClient.connect();
-    if (!db) {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
 
-    const collection = db.collection('wallet_lines');
+    const collection = walletDb.collection('wallet_lines');
     const lines = await collection
       .find({ address })
       .sort({ currencyCode: 1 })
@@ -776,12 +793,12 @@ app.post('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
   }
 
   try {
-    const db = await mongoClient.connect();
-    if (!db) {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
 
-    const collection = db.collection('wallet_lines');
+    const collection = walletDb.collection('wallet_lines');
     const now = new Date();
 
     const result = await collection.updateOne(
@@ -823,12 +840,12 @@ app.delete('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
   const normalizedCurrency = String(currencyCode).toUpperCase();
 
   try {
-    const db = await mongoClient.connect();
-    if (!db) {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
 
-    const collection = db.collection('wallet_lines');
+    const collection = walletDb.collection('wallet_lines');
     const result = await collection.deleteOne({
       address,
       currencyCode: normalizedCurrency,

@@ -183,7 +183,7 @@ async function getSparklineMetrics(symbol, type) {
     return { sparkline: [], openPrice: null, volume: 0 };
   }
 
-  const collection = type === 'external' ? 'mongo_pyth_candles_1h' : 'mongo_xrpl_candles_1h';
+  const collection = type === 'external' ? 'mongo_pyth_candles_1m' : 'mongo_xrpl_candles_1h';
   const docs = await mongoClient.db
     .collection(collection)
     .find({ symbol })
@@ -202,6 +202,46 @@ async function getSparklineMetrics(symbol, type) {
   const payload = { sparkline, openPrice, volume };
   cache.sparkline.set(cacheKey, { data: payload, timestamp: Date.now() });
   return payload;
+}
+
+async function computeXrplStats24h(symbol, lastPrice) {
+  // Si Mongo est dispo, on privilégie les bougies 1m sur 24h
+  if (mongoClient.isConnected) {
+    try {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const h24ago = nowSec - 86400;
+      const candles24h = await mongoClient.getCandles(
+        symbol,
+        '1m',
+        2000,
+        h24ago,
+        nowSec
+      );
+
+      if (Array.isArray(candles24h) && candles24h.length > 0) {
+        const high = Math.max(...candles24h.map(c => c.high));
+        const low = Math.min(...candles24h.map(c => c.low));
+        const volume = candles24h.reduce((sum, c) => sum + (c.volume || 0), 0);
+        const firstPrice = candles24h[0].open;
+        const change = lastPrice - firstPrice;
+        const changePercent = firstPrice > 0 ? (change / firstPrice) * 100 : 0;
+
+        return {
+          high,
+          low,
+          volume,
+          change,
+          changePercent,
+          tradeCount: candles24h.length
+        };
+      }
+    } catch (err) {
+      console.warn(`⚠️ Stats 24h XRPL (1m) indisponibles pour ${symbol}:`, err.message);
+    }
+  }
+
+  // Fallback: utiliser le tracker en mémoire
+  return tradeTracker.getStats24h(symbol, lastPrice);
 }
 
 async function fetchExternalCandles(symbol, interval, limit, startTime, endTime) {
@@ -244,9 +284,11 @@ async function fetchExternalCandles(symbol, interval, limit, startTime, endTime)
 
 /**
  * 🔁 Série EOD Fawaz pour une paire fiat générique BASE/QUOTE
- * Source: collection fawaz_prices_eod
+ * Source: collection mongo_fawaz_prices_eod
  */
 async function getFawazEodSeries(base, quote, days = 365) {
+  const safeDays = Math.max(1, Math.min(parseInt(days, 10) || 1, 3650));
+
   if (!mongoClient.isConnected) {
     const db = await mongoClient.connect();
     if (!db) {
@@ -273,15 +315,22 @@ async function getFawazEodSeries(base, quote, days = 365) {
     }];
   }
 
-  const coll = mongoClient.db.collection('fawaz_prices_eod');
+  const coll = mongoClient.db.collection('mongo_fawaz_prices_eod');
   const now = new Date();
-  const fromDate = new Date(now.getTime() - Math.max(1, days) * 24 * 3600 * 1000);
+  const fromDate = new Date(now.getTime() - safeDays * 24 * 3600 * 1000);
+  const fromDateStr = fromDate.toISOString().slice(0, 10); // YYYY-MM-DD
 
   async function fetchSymbol(symbol) {
-    return coll.find({
-      symbol,
-      timestamp: { $gte: fromDate }
-    }).sort({ timestamp: 1 }).toArray();
+    // Filtrer sur le champ logique `date` (YYYY-MM-DD), plus robuste que `timestamp`
+    // pour éviter les effets de bord liés au fuseau horaire ou à des anciens docs
+    // dont `timestamp` ne serait pas un Date strict.
+    return coll
+      .find({
+        symbol,
+        date: { $gte: fromDateStr }
+      })
+      .sort({ date: 1 })
+      .toArray();
   }
 
   if (BASE === 'USD') {
@@ -377,7 +426,7 @@ async function listFawazCurrencies() {
     throw { status: 503, message: 'MongoDB requis pour les données EOD Fawaz' };
   }
 
-  const coll = mongoClient.db.collection('fawaz_prices_eod');
+  const coll = mongoClient.db.collection('mongo_fawaz_prices_eod');
   const quotes = await coll.distinct('quote');
 
   const results = [];
@@ -586,39 +635,7 @@ const routes = {
       const lastPrice = Number(cachedShared.lastPrice || askPrice || bidPrice || 0);
       const spread = askPrice && bidPrice ? askPrice - bidPrice : 0;
 
-      let stats24h = tradeTracker.getStats24h(cacheKey, lastPrice);
-      
-      // ✅ Fallback sur MongoDB si stats24h invalides (même logique que plus bas)
-      const needsFallback = mongoClient.isConnected && (
-        stats24h.volume === 0 || 
-        stats24h.tradeCount === 0 ||
-        stats24h.high === 0 || 
-        stats24h.high === lastPrice
-      );
-      
-      if (needsFallback) {
-        try {
-          const now = Math.floor(Date.now() / 1000);
-          const h24ago = now - 86400;
-          const candles24h = await mongoClient.db.collection('mongo_xrpl_candles_1h')
-            .find({ symbol: cacheKey, time: { $gte: h24ago } })
-            .toArray();
-          
-          if (candles24h.length > 0) {
-            const high = Math.max(...candles24h.map(c => c.high));
-            const low = Math.min(...candles24h.map(c => c.low));
-            const volume = candles24h.reduce((sum, c) => sum + (c.volume || 0), 0);
-            const firstPrice = candles24h[0].open;
-            const change = lastPrice - firstPrice;
-            const changePercent = firstPrice > 0 ? (change / firstPrice) * 100 : 0;
-            
-            stats24h = { high, low, volume, change, changePercent, tradeCount: candles24h.length };
-            console.log(`✅ Stats 24h depuis MongoDB (cache) pour ${cacheKey}: H:${high.toFixed(4)} L:${low.toFixed(4)} V:${volume.toFixed(0)}`);
-          }
-        } catch (err) {
-          console.warn(`⚠️ Fallback stats 24h MongoDB (cache) échoué pour ${cacheKey}:`, err.message);
-        }
-      }
+      const stats24h = await computeXrplStats24h(cacheKey, lastPrice);
       
       const tickerFromCache = {
         symbol: cacheKey,
@@ -673,39 +690,7 @@ const routes = {
     const bidPrice = bestBid ? 1 / calculatePrice(bestBid) : 0;
     const lastPrice = askPrice > 0 ? askPrice : bidPrice;
     const spread = askPrice - bidPrice;
-    let stats24h = tradeTracker.getStats24h(cacheKey, lastPrice);
-    
-    // ✅ Fallback sur MongoDB si stats24h invalides (volume = 0, tradeCount = 0, ou high/low = 0)
-    const needsFallback = mongoClient.isConnected && (
-      stats24h.volume === 0 || 
-      stats24h.tradeCount === 0 ||
-      stats24h.high === 0 || 
-      stats24h.high === lastPrice
-    );
-    
-    if (needsFallback) {
-      try {
-        const now = Math.floor(Date.now() / 1000);
-        const h24ago = now - 86400;
-          const candles24h = await mongoClient.db.collection('mongo_xrpl_candles_1h')
-          .find({ symbol: cacheKey, time: { $gte: h24ago } })
-          .toArray();
-        
-        if (candles24h.length > 0) {
-          const high = Math.max(...candles24h.map(c => c.high));
-          const low = Math.min(...candles24h.map(c => c.low));
-          const volume = candles24h.reduce((sum, c) => sum + (c.volume || 0), 0);
-          const firstPrice = candles24h[0].open;
-          const change = lastPrice - firstPrice;
-          const changePercent = firstPrice > 0 ? (change / firstPrice) * 100 : 0;
-          
-          stats24h = { high, low, volume, change, changePercent, tradeCount: candles24h.length };
-          console.log(`✅ Stats 24h depuis MongoDB pour ${cacheKey}: H:${high.toFixed(4)} L:${low.toFixed(4)} V:${volume.toFixed(0)}`);
-        }
-      } catch (err) {
-        console.warn(`⚠️ Fallback stats 24h MongoDB échoué pour ${cacheKey}:`, err.message);
-      }
-    }
+    const stats24h = await computeXrplStats24h(cacheKey, lastPrice);
     
     const sparklineMetrics = await getSparklineMetrics(cacheKey, 'xrpl');
 
@@ -873,7 +858,8 @@ const routes = {
   '/api/v1/klines': async (params) => {
     const pairStr = params.pair || params.symbol;
     const interval = params.interval || '1h';
-    const limit = parseInt(params.limit || 100);
+    const rawLimit = params.limit != null ? parseInt(params.limit, 10) : 100;
+    const limit = Number.isFinite(rawLimit) ? rawLimit : 100;
     
     if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
     if (!TIMEFRAMES[interval]) throw { status: 400, message: 'Interval invalide' };
@@ -907,12 +893,17 @@ const routes = {
 
       if (mongoClient.isConnected && mongoClient.db) {
         const symbol = `${pair.base}_${pair.counter}`;
-        const mongoCandlesRaw = await mongoClient.db
+        let cursor = mongoClient.db
           .collection(`mongo_xrpl_candles_${interval}`)
           .find({ symbol })
-          .sort({ time: -1 })
-          .limit(limit)
-          .toArray();
+          .sort({ time: -1 });
+
+        // Si limit > 0, on l'applique; si limit <= 0, on renvoie toutes les bougies disponibles
+        if (limit > 0) {
+          cursor = cursor.limit(limit);
+        }
+
+        const mongoCandlesRaw = await cursor.toArray();
 
         if (mongoCandlesRaw.length > 0) {
           const mongoCandles = mongoCandlesRaw

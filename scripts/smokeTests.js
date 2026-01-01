@@ -19,7 +19,7 @@ const projectRoot = path.resolve(__dirname, '..');
 dotenv.config({ path: path.join(projectRoot, '.env') });
 
 // eslint-disable-next-line global-require, import/no-dynamic-require
-const { connectXRPL } = require(path.join(projectRoot, 'services', 'xrplClient.js'));
+const { connectXRPL, disconnectXRPL } = require(path.join(projectRoot, 'services', 'xrplClient.js'));
 
 if (typeof fetch !== 'function') {
   // Node 18+ requis pour fetch global
@@ -156,8 +156,9 @@ async function checkWebSocket() {
 }
 
 async function checkXRPL() {
+  let client;
   try {
-    const client = await connectXRPL();
+    client = await connectXRPL();
     const info = await client.request({ command: 'server_info' });
     const version = info && info.result && info.result.info && info.result.info.build_version;
     return {
@@ -167,6 +168,12 @@ async function checkXRPL() {
     };
   } catch (err) {
     return { ok: false, message: `XRPL indisponible: ${err.message}`, fatal: true };
+  } finally {
+    try {
+      await disconnectXRPL();
+    } catch (_) {
+      // ignore
+    }
   }
 }
 
@@ -265,4 +272,3 @@ run().catch((err) => {
   console.error('❌ Erreur inattendue dans test:smoke:', err && err.message ? err.message : err);
   process.exitCode = 1;
 });
-

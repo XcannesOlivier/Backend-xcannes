@@ -120,9 +120,20 @@ async function main() {
   // --- MongoDB ---
   checkEnvVar('MONGODB_URI', { required: true, url: true });
   checkEnvVar('MONGODB_DB_NAME', { required: true });
+  checkEnvVar('MONGODB_WALLET_DB_NAME', { required: false });
   checkEnvVar('MONGO_INDEXER_ENABLED', { oneOf: ['true', 'false'] });
   checkEnvVar('MONGO_INDEXER_TEST_MODE', { oneOf: ['true', 'false'] });
   checkEnvVar('MONGO_INDEXER_USE_ALL_DEX_PAIRS', { oneOf: ['true', 'false'] });
+
+  if (!process.env.MONGODB_WALLET_DB_NAME) {
+    addWarning(
+      'MONGODB_WALLET_DB_NAME non défini: le backend utilisera la valeur par défaut "xcannes_wallet".'
+    );
+  } else if (process.env.MONGODB_WALLET_DB_NAME === process.env.MONGODB_DB_NAME) {
+    addWarning(
+      'MONGODB_WALLET_DB_NAME est identique à MONGODB_DB_NAME: la séparation wallet/marchés ne sera pas effective.'
+    );
+  }
 
   // --- Ports API / WS / Market Data ---
   checkEnvVar('API_PORT', { required: true, number: true, min: 1, max: 65535 });
@@ -220,4 +231,3 @@ main().catch((err) => {
   console.error('❌ Erreur inattendue dans check:env:', err && err.message ? err.message : err);
   process.exitCode = 1;
 });
-

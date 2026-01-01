@@ -284,9 +284,10 @@ async function subscribeToBookTrades() {
   try {
     await client.request({
       command: 'subscribe',
-      books: books
+      books: books,
+      streams: ['transactions']
     });
-    console.log(`📡 Subscription BOOKS activée pour ${tradingPairs.length} paires`);
+    console.log(`📡 Subscription BOOKS + TRANSACTIONS activée pour ${tradingPairs.length} paires`);
     console.log(`🎯 Paires: ${tradingPairs.map(p => `${p.base}/${p.counter}`).join(', ')}`);
   } catch (error) {
     console.error("❌ Erreur subscription books:", error.message);
