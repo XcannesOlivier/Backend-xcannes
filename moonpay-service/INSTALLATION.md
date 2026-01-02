@@ -1,5 +1,9 @@
 # 🎉 Installation MoonPay Complétée
 
+> **Status:** ARCHIVED  
+> **Last Reviewed:** 2026-01-01  
+> **Superseded By:** `docs/40_integrations/moonpay/MOONPAY_INSTALLATION_COMPLETE.md`
+
 ## ✅ Statut de l'installation
 
 **Date:** 18 Décembre 2024  

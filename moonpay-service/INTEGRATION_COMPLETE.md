@@ -1,5 +1,9 @@
 # 🎉 Intégration MoonPay Terminée !
 
+> **Status:** ARCHIVED  
+> **Last Reviewed:** 2026-01-01  
+> **Superseded By:** `docs/40_integrations/moonpay/MOONPAY_INTEGRATION.md`
+
 ## ✅ Statut Final
 
 **Date:** 18 Décembre 2024  

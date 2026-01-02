@@ -1,5 +1,8 @@
 # 🌙 MoonPay Service - Infrastructure dédiée XCannes
 
+> **Status:** ACTIVE  
+> **Last Reviewed:** 2026-01-01
+
 > Service backend isolé pour l'intégration complète MoonPay (KYC, Buy, Sell, Webhooks)
 
 ## 📐 Architecture

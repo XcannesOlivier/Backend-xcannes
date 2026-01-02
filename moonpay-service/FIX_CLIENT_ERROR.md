@@ -1,5 +1,8 @@
 # 🔧 Fix Appliqué - Erreur Client-Side Résolue
 
+> **Status:** ARCHIVED  
+> **Last Reviewed:** 2026-01-01
+
 ## ✅ Problème résolu
 
 **Erreur:** `ReferenceError: userAccount is not defined`

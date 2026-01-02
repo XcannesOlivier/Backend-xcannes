@@ -1,5 +1,9 @@
 # 🎨 Amélioration UX: Boutons Buy & Sell Séparés
 
+> **Status:** OUTDATED  
+> **Last Reviewed:** 2026-01-01  
+> **Superseded By:** `docs/00_product/READMEULTIME.md`
+
 ## ✅ Modifications apportées
 
 ### 🎯 Problème initial

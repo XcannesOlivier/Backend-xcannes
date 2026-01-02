@@ -1,5 +1,8 @@
 # 🧪 Test Rapide de l'Intégration MoonPay
 
+> **Status:** ACTIVE  
+> **Last Reviewed:** 2026-01-01
+
 ## ✅ Ce qui a été fait
 
 1. **✅ MoonPayBuyModal créé** - Modal complet pour acheter des cryptos

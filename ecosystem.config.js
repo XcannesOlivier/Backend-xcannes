@@ -39,6 +39,21 @@ module.exports = {
       "error_file": "./logs/api-error.log",
       "out_file": "./logs/api-out.log",
       "env": {
+        "NODE_ENV": "production",
+        "API_PORT": "3001"
+      }
+    },
+    {
+      "name": "news-feed",
+      "script": "/root/xcannes-dex/services/newsFeedService.js",
+      "cwd": "/root/xcannes-dex",
+      "instances": 1,
+      "autorestart": true,
+      "watch": false,
+      "max_memory_restart": "300M",
+      "error_file": "./logs/news-feed-error.log",
+      "out_file": "./logs/news-feed-out.log",
+      "env": {
         "NODE_ENV": "production"
       }
     },
@@ -53,7 +68,8 @@ module.exports = {
       "error_file": "./logs/websocket-error.log",
       "out_file": "./logs/websocket-out.log",
       "env": {
-        "NODE_ENV": "production"
+        "NODE_ENV": "production",
+        "WS_PORT": "3002"
       }
     },
     {
@@ -67,7 +83,8 @@ module.exports = {
       "error_file": "./logs/market-data-error.log",
       "out_file": "./logs/market-data-out.log",
       "env": {
-        "NODE_ENV": "production"
+        "NODE_ENV": "production",
+        "MARKET_API_PORT": "3003"
       }
     },
     {
@@ -94,6 +111,20 @@ module.exports = {
       "max_memory_restart": "200M",
       "error_file": "./logs/fawaz-forex-error.log",
       "out_file": "./logs/fawaz-forex-out.log",
+      "env": {
+        "NODE_ENV": "production"
+      }
+    },
+    {
+      "name": "xrpl-payment-sync",
+      "script": "/root/xcannes-dex/services/xrplPaymentSyncWorker.js",
+      "cwd": "/root/xcannes-dex",
+      "instances": 1,
+      "autorestart": true,
+      "watch": false,
+      "max_memory_restart": "200M",
+      "error_file": "./logs/xrpl-payment-sync-error.log",
+      "out_file": "./logs/xrpl-payment-sync-out.log",
       "env": {
         "NODE_ENV": "production"
       }
