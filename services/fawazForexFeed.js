@@ -11,6 +11,7 @@ const FALLBACK_BASE_URL = 'https://latest.currency-api.pages.dev/v1';
 const UPDATE_INTERVAL_HOURS = parseInt(process.env.FAWAZ_UPDATE_INTERVAL_HOURS || '24', 10); // 24h par défaut
 const POLL_INTERVAL_MS = UPDATE_INTERVAL_HOURS * 60 * 60 * 1000; // Convertir en ms
 const REQUEST_TIMEOUT_MS = parseInt(process.env.FAWAZ_REQUEST_TIMEOUT_MS || '5000', 10);
+const VERBOSE_LOGS = process.env.FAWAZ_VERBOSE === 'true';
 
 // Liste complète des devises fiat ISO 4217 (sera chargée dynamiquement)
 let FOREX_PAIRS = [];
@@ -93,7 +94,9 @@ async function fetchCurrencyRates(baseCurrency, useFallback = false) {
   } catch (error) {
     // En cas d'échec sur l'URL principale, essayer le fallback
     if (!useFallback && error.code !== 'ECONNABORTED') {
-      console.warn(`⚠️  URL principale échouée pour ${baseCurrency}, essai du fallback...`);
+      if (!isTestEnv) {
+        console.warn(`⚠️  URL principale échouée pour ${baseCurrency}, essai du fallback...`);
+      }
       return fetchCurrencyRates(baseCurrency, true);
     }
     throw error;
@@ -158,7 +161,11 @@ async function updateAllPairs() {
             console.warn(`  ⚠️  MongoDB upsert failed for ${pair.symbol}:`, mongoErr.message);
           }
 
-          console.log(`  ✅ ${pair.symbol.padEnd(12)} = ${rate.toFixed(6).padStart(12)} ${pair.quote.toUpperCase()}`);
+          if (VERBOSE_LOGS) {
+            console.log(
+              `  ✅ ${pair.symbol.padEnd(12)} = ${rate.toFixed(6).padStart(12)} ${pair.quote.toUpperCase()}`
+            );
+          }
           successCount++;
 
         } catch (err) {

@@ -5,6 +5,10 @@ const { mongoClient } = require('../utils/mongoClient');
 const settings = require('../config/settings.json');
 const { publish } = require('../utils/cacheClient');
 const tradingPairs = settings.pairs;
+const TRADE_VERBOSE = process.env.TRADE_VERBOSE === 'true';
+const tradeLog = (...args) => {
+  if (TRADE_VERBOSE) console.log(...args);
+};
 
 /**
  * 🔥 TRADE HISTORY READER v4.0 - BOOKS SUBSCRIPTION + CANDLES
@@ -163,11 +167,13 @@ async function processTransaction(tx, db) {
             side
           };
 
-          console.log(`🔥 TRADE ${pair.base}/${pair.counter} - Prix: ${trade.price.toFixed(8)} - Montant: ${trade.tradedGets.toFixed(4)} (PARTIEL)`);
+          tradeLog(
+            `🔥 TRADE ${pair.base}/${pair.counter} - Prix: ${trade.price.toFixed(8)} - Montant: ${trade.tradedGets.toFixed(4)} (PARTIEL)`
+          );
 
           try {
             await db.collection('mongo_xrpl_trades').insertOne(trade);
-            console.log(`✅ Trade → MongoDB (${trade.txHash.substring(0, 8)}...)`);
+            tradeLog(`✅ Trade → MongoDB (${trade.txHash.substring(0, 8)}...)`);
             
             // ✨ NOUVEAU : Mise à jour des bougies en temps réel
             await updateCandles(trade, db);
@@ -230,11 +236,13 @@ async function processTransaction(tx, db) {
             side
           };
 
-          console.log(`🔥 TRADE ${pair.base}/${pair.counter} - Prix: ${trade.price.toFixed(8)} - Montant: ${trade.tradedGets.toFixed(4)} (COMPLET)`);
+          tradeLog(
+            `🔥 TRADE ${pair.base}/${pair.counter} - Prix: ${trade.price.toFixed(8)} - Montant: ${trade.tradedGets.toFixed(4)} (COMPLET)`
+          );
 
           try {
             await db.collection('mongo_xrpl_trades').insertOne(trade);
-            console.log(`✅ Trade → MongoDB (${trade.txHash.substring(0, 8)}...)`);
+            tradeLog(`✅ Trade → MongoDB (${trade.txHash.substring(0, 8)}...)`);
             
             // ✨ NOUVEAU : Mise à jour des bougies en temps réel
             await updateCandles(trade, db);
@@ -332,7 +340,7 @@ async function subscribeToBookTrades() {
 
     while (transactionQueue.length > 0) {
       const batch = transactionQueue.splice(0, PROCESS_BATCH_SIZE);
-      console.log(`⚡ Traitement batch: ${batch.length} transactions (queue=${transactionQueue.length})`);
+      tradeLog(`⚡ Traitement batch: ${batch.length} transactions (queue=${transactionQueue.length})`);
 
       for (const tx of batch) {
         try {

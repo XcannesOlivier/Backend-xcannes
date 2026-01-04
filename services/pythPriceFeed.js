@@ -15,6 +15,7 @@ const UNCHANGED_REFRESH_MS = Math.max(
   1000,
   parseInt(process.env.PYTH_UNCHANGED_REFRESH_MS || '30000', 10) // 30s: refresh TTL sans spam WS/DB
 );
+const DEBUG_PYTH = process.env.PYTH_DEBUG === 'true';
 
 const { feeds: allFeeds } = buildPythFeeds({ includeInactive: true });
 logInactiveFeeds(allFeeds);
@@ -108,9 +109,10 @@ async function fetchBatch(batch) {
   
   const url = `${HERMES_BASE_URL}/api/latest_price_feeds`;
   
-  // Debug: log l'URL complète
-  const debugUrl = url + '?' + ids.map(id => `ids[]=${id}`).join('&');
-  console.log(`🔍 Fetching: ${debugUrl.substring(0, 150)}...`);
+  if (DEBUG_PYTH) {
+    const debugUrl = url + '?' + ids.map((id) => `ids[]=${id}`).join('&');
+    console.log(`[pyth] Fetching: ${debugUrl.substring(0, 150)}...`);
+  }
   
   const response = await axios.get(url, { 
     params: { 'ids[]': ids },

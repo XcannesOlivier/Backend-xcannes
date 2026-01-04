@@ -177,11 +177,6 @@ async function main() {
   checkEnvVar('XUMM_API_SECRET', { required: true });
   checkEnvVar('XUMM_RETURN_URL_WEB', { required: true, url: true });
 
-  // --- Stripe ---
-  checkEnvVar('STRIPE_SECRET_KEY', { required: true });
-  checkEnvVar('STRIPE_WEBHOOK_SECRET', { required: true });
-  checkEnvVar('XCS_PRICE_USD', { required: true, number: true, min: 0 });
-
   // --- Node env ---
   checkEnvVar('NODE_ENV', {
     required: true,

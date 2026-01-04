@@ -1,9 +1,14 @@
+const path = require("path");
+
+const ROOT = __dirname;
+const rootPath = (...parts) => path.join(ROOT, ...parts);
+
 module.exports = {
   apps: [
     {
       "name": "xcannes-orderbook",
-      "script": "/root/xcannes-dex/services/orderbookReader.js",
-      "cwd": "/root/xcannes-dex",
+      "script": rootPath("services", "orderbookReader.js"),
+      "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
@@ -16,8 +21,8 @@ module.exports = {
     },
     {
       "name": "xcannes-trades",
-      "script": "/root/xcannes-dex/services/tradeHistoryReader.js",
-      "cwd": "/root/xcannes-dex",
+      "script": rootPath("services", "tradeHistoryReader.js"),
+      "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
@@ -30,8 +35,8 @@ module.exports = {
     },
     {
       "name": "xcannes-api",
-      "script": "/root/xcannes-dex/services/apiServer.js",
-      "cwd": "/root/xcannes-dex",
+      "script": rootPath("services", "apiServer.js"),
+      "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
@@ -45,8 +50,8 @@ module.exports = {
     },
     {
       "name": "news-feed",
-      "script": "/root/xcannes-dex/services/newsFeedService.js",
-      "cwd": "/root/xcannes-dex",
+      "script": rootPath("services", "newsFeedService.js"),
+      "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
@@ -59,8 +64,8 @@ module.exports = {
     },
     {
       "name": "xcannes-websocket",
-      "script": "/root/xcannes-dex/services/websocketEnhanced.js",
-      "cwd": "/root/xcannes-dex",
+      "script": rootPath("services", "websocketEnhanced.js"),
+      "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
@@ -74,8 +79,8 @@ module.exports = {
     },
     {
       "name": "xcannes-market-data",
-      "script": "/root/xcannes-dex/services/marketDataAPI.js",
-      "cwd": "/root/xcannes-dex",
+      "script": rootPath("services", "marketDataAPI.js"),
+      "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
@@ -89,8 +94,8 @@ module.exports = {
     },
     {
       "name": "xcannes-pyth",
-      "script": "/root/xcannes-dex/services/pythPriceFeed.js",
-      "cwd": "/root/xcannes-dex",
+      "script": rootPath("services", "pythPriceFeed.js"),
+      "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
@@ -103,8 +108,8 @@ module.exports = {
     },
     {
       "name": "xcannes-fawaz-forex",
-      "script": "/root/xcannes-dex/services/fawazForexFeed.js",
-      "cwd": "/root/xcannes-dex",
+      "script": rootPath("services", "fawazForexFeed.js"),
+      "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
@@ -117,8 +122,8 @@ module.exports = {
     },
     {
       "name": "xrpl-payment-sync",
-      "script": "/root/xcannes-dex/services/xrplPaymentSyncWorker.js",
-      "cwd": "/root/xcannes-dex",
+      "script": rootPath("services", "xrplPaymentSyncWorker.js"),
+      "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
@@ -131,14 +136,14 @@ module.exports = {
     },
     {
       "name": "moonpay-service",
-      "script": "/root/xcannes-dex/moonpay-service/server.js",
-      "cwd": "/root/xcannes-dex/moonpay-service",
+      "script": rootPath("moonpay-service", "server.js"),
+      "cwd": rootPath("moonpay-service"),
       "instances": 1,
       "autorestart": true,
       "watch": false,
       "max_memory_restart": "300M",
-      "error_file": "/root/xcannes-dex/logs/moonpay-error.log",
-      "out_file": "/root/xcannes-dex/logs/moonpay-out.log",
+      "error_file": rootPath("logs", "moonpay-error.log"),
+      "out_file": rootPath("logs", "moonpay-out.log"),
       "env": {
         "NODE_ENV": "production",
         "MOONPAY_SERVICE_PORT": "3010",
@@ -155,13 +160,13 @@ module.exports = {
       "name": "xcannes-frontend",
       "script": "npm",
       "args": "start",
-      "cwd": "/root/xcannes-dex/Xcannes-",
+      "cwd": rootPath("Xcannes-"),
       "instances": 1,
       "autorestart": true,
       "watch": false,
       "max_memory_restart": "300M",
-      "error_file": "/root/.pm2/logs/xcannes-frontend-error.log",
-      "out_file": "/root/.pm2/logs/xcannes-frontend-out.log",
+      "error_file": rootPath("logs", "xcannes-frontend-error.log"),
+      "out_file": rootPath("logs", "xcannes-frontend-out.log"),
       "env": {
         "NODE_ENV": "production",
         "PORT": "2500",

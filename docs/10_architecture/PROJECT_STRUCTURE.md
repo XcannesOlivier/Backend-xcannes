@@ -101,7 +101,7 @@ xcannes-dex
 │   │   │   │   │   ├── 📄 useCurrentCandle.js
 │   │   │   │   │   ├── 📄 useLiveTickerData.js
 │   │   │   │   │   └── 📄 useMarketData.js
-│   │   │   │   ├── 📄 checkChart.js
+│   │   │   │   ├── 📄 checkChart.cjs
 │   │   │   │   ├── 📄 index.jsx
 │   │   │   │   ├── 📄 indicators.js
 │   │   │   │   ├── 📄 README.md
@@ -136,7 +136,6 @@ xcannes-dex
 │   ├── 📁 hooks
 │   ├── 📁 lib
 │   │   ├── 📄 runtimeConfig.js
-│   │   ├── 📄 stripe.js
 │   │   ├── 📄 winstonLogger.js
 │   │   ├── 📄 xcannesApi.js
 │   │   └── 📄 xcannesWebSocket.js
@@ -277,7 +276,6 @@ xcannes-dex
 │   ├── 📄 package.json
 │   ├── 📄 postcss.config.js
 │   └── 📄 tailwind.config.js
-├── 📄 businessmodel.md
 ├── 📄 ecosystem.config.js
 ├── 📄 package-lock.json
 ├── 📄 package.json

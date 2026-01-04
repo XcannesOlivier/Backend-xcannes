@@ -83,6 +83,7 @@ Desktop.ini
 # Temp
 tmp/
 temp/
+.tmp/
 *.tmp
 .cache/
 

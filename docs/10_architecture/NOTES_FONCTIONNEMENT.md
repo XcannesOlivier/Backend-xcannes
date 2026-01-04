@@ -1,8 +1,8 @@
 # Notes de fonctionnement Xcannes DEX
 
 > **Status:** OUTDATED  
-> **Last Reviewed:** 2026-01-01  
-> **Superseded By:** `docs/00_product/READMEULTIME.md`
+> **Last Reviewed:** 2026-01-04  
+> **Superseded By:** `docs/10_architecture/SYSTEM_OVERVIEW.md`
 
 *(On remplit ce fichier étape par étape pour comprendre le projet.)*
 
@@ -45,7 +45,7 @@
 
 ## Vérification environnement (`scripts/checkEnv.js`)
 
-- Script de validation pré-déploiement des variables d’environnement critiques (XRPL, Redis, Mongo, API/WS, Pyth, Fawaz, XUMM, Stripe, etc.).
+- Script de validation pré-déploiement des variables d’environnement critiques (XRPL, Redis, Mongo, API/WS, Pyth, Fawaz, XUMM, etc.).
 - Vérifie aussi la structure de `config/settings.json` et `config/pythFeeds.json`, puis affiche erreurs bloquantes et avertissements.
 
 ## Génération structure projet (`scripts/generateProjectStructure.js`)
@@ -64,7 +64,7 @@
 
 ## API principale (`services/apiServer.js`)
 
-- Serveur Express sur `API_PORT` (par défaut 3001) avec CORS, qui expose `/health`, `/pairs`, `/news`, endpoints XUMM (`/xumm/*`), Stripe (`/stripe/*`) et la ressource `wallet/lines` en Mongo.
+- Serveur Express sur `API_PORT` (par défaut 3001) avec CORS, qui expose `/health`, `/pairs`, `/news`, endpoints XUMM (`/xumm/*`) et la ressource `wallet/lines` en Mongo.
 - Proxy toutes les routes `/api/v1/*` vers le service `marketDataAPI` (port 3003) avec timeout, retries et circuit breaker pour les données de marché.
 
 ## Forex EOD Fawaz (`services/fawazForexFeed.js`)

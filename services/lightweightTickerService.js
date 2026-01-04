@@ -22,6 +22,7 @@ const { mongoClient } = require('../utils/mongoClient');
 
 const SPREAD_REFRESH_INTERVAL_MS = parseInt(process.env.TICKER_SPREAD_REFRESH_MS || '10000', 10); // 10s par défaut
 const TICKER_CACHE_TTL = parseInt(process.env.CACHE_TICKER_TTL || '15', 10); // 15s par défaut
+const TICKER_VERBOSE = process.env.TICKER_VERBOSE === 'true';
 const tradingPairs = settings.pairs;
 
 /**
@@ -129,7 +130,11 @@ async function updateTickerForPair(pair) {
     await setJSON(`ticker:${pairKey}`, ticker, TICKER_CACHE_TTL);
     await publish(`ticker:update:${pairKey}`, ticker);
 
-    console.log(`✅ Ticker ${pairKey}: last=${ticker.lastPrice}, bid=${ticker.bidPrice}, ask=${ticker.askPrice}`);
+    if (TICKER_VERBOSE) {
+      console.log(
+        `✅ Ticker ${pairKey}: last=${ticker.lastPrice}, bid=${ticker.bidPrice}, ask=${ticker.askPrice}`
+      );
+    }
     return ticker;
   } catch (err) {
     console.error(`❌ Erreur updateTickerForPair ${pairKey}:`, err.message);

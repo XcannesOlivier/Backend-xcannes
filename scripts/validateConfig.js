@@ -275,11 +275,13 @@ async function main() {
   const ecosystemConfig = loadEcosystemConfig();
 
   let backendDoc = '';
-  const docPath = path.join(projectRoot, 'docs', 'backend-overview.md');
+  const docPath = path.join(projectRoot, 'docs', '20_backend', 'backend-overview.md');
   if (fs.existsSync(docPath)) {
     backendDoc = fs.readFileSync(docPath, 'utf8');
   } else {
-    addWarning('docs/backend-overview.md introuvable – impossible de vérifier la cohérence avec la documentation.');
+    addWarning(
+      'docs/20_backend/backend-overview.md introuvable – impossible de vérifier la cohérence avec la documentation.',
+    );
   }
 
   validatePairs(settings, settingsExample);
@@ -309,4 +311,3 @@ main().catch((err) => {
   console.error('❌ Erreur inattendue dans validate:config:', err && err.message ? err.message : err);
   process.exitCode = 1;
 });
-

@@ -91,7 +91,7 @@ app.get('/', (req, res) => {
       kyc: '/api/kyc/*',
       buy: '/api/buy/*',
       sell: '/api/sell/*',
-      transactions: '/api/buy/transactions/*',
+      transactions: '/api/transactions/*',
       webhook: '/api/webhook',
     },
   });

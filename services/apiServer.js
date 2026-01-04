@@ -2,7 +2,6 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 
 const express = require('express');
 const cors = require('cors');
-const Stripe = require('stripe');
 const { XummSdk } = require('xumm-sdk');
 const { Client: XrplClient } = require('xrpl');
 const crypto = require('crypto');
@@ -62,10 +61,6 @@ function isOriginAllowed(origin) {
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
 const RLUSD_ISSUER = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
-
-const stripeSecret = process.env.STRIPE_SECRET_KEY;
-const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-const stripe = stripeSecret ? new Stripe(stripeSecret) : null;
 
 let xummClient = null;
 
@@ -166,13 +161,6 @@ const rateLimiters = {
     envWindowVar: 'RATE_LIMIT_BALANCE_WINDOW_MS',
     envMaxVar: 'RATE_LIMIT_BALANCE_MAX',
     label: 'xumm_balance',
-  }),
-  checkout: createRateLimiter({
-    windowMs: 60 * 60 * 1000,
-    max: 5,
-    envWindowVar: 'RATE_LIMIT_CHECKOUT_WINDOW_MS',
-    envMaxVar: 'RATE_LIMIT_CHECKOUT_MAX',
-    label: 'stripe_checkout',
   }),
   walletLines: createRateLimiter({
     windowMs: 60 * 1000,
@@ -342,17 +330,11 @@ const corsOptions = {
     return callback(new Error('Not allowed by CORS'));
   },
   methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'Stripe-Signature'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
 };
 app.use(cors(corsOptions));
 
-app.use('/stripe/webhook', express.raw({ type: 'application/json' }));
-app.use((req, res, next) => {
-  if (req.originalUrl === '/stripe/webhook') {
-    return next();
-  }
-  return express.json({ limit: '1mb' })(req, res, next);
-});
+app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false }));
 
 app.use((req, res, next) => {
@@ -646,101 +628,6 @@ app.get('/xumm/balance', rateLimiters.balance, async (req, res) => {
     if (client.isConnected()) {
       await client.disconnect();
     }
-  }
-});
-
-app.post('/stripe/checkout-session', rateLimiters.checkout, async (req, res) => {
-  if (!stripe) {
-    return res.status(500).json({ error: 'Stripe payment not configured' });
-  }
-
-  try {
-    const { walletAddress, xcsAmount = 100, packageType = 'basic', email } = req.body || {};
-
-    const pricePerXCS = parseFloat(process.env.XCS_PRICE_USD || '0.10');
-    const totalAmount = Math.round(Number(xcsAmount) * pricePerXCS * 100);
-    const origin = req.get('origin') || FRONTEND_URL;
-    const imageUrl = `${origin.replace(/\/$/, '')}/assets/img/xcs-logo.png`;
-
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card'],
-      mode: 'payment',
-      line_items: [
-        {
-          price_data: {
-            currency: 'usd',
-            product_data: {
-              name: `XCS Token Pack - ${xcsAmount} XCS`,
-              description: `Purchase of ${xcsAmount} XCS tokens on XCANNES DEX`,
-              images: [imageUrl],
-            },
-            unit_amount: totalAmount,
-          },
-          quantity: 1,
-        },
-      ],
-      metadata: {
-        walletAddress: walletAddress || 'unknown',
-        xcsAmount: String(xcsAmount),
-        packageType,
-        timestamp: new Date().toISOString(),
-      },
-      customer_email: email || undefined,
-      success_url: `${origin.replace(/\/$/, '')}/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin.replace(/\/$/, '')}/cancel`,
-      expires_at: Math.floor(Date.now() / 1000) + 1800,
-    });
-
-    res.json({ id: session.id, url: session.url });
-  } catch (error) {
-    console.error('❌ stripe/checkout-session failed', error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.post('/stripe/webhook', async (req, res) => {
-  if (!stripe || !stripeWebhookSecret) {
-    return res.status(500).json({ error: 'Stripe webhook not configured' });
-  }
-
-  const signature = req.headers['stripe-signature'];
-  let event;
-
-  try {
-    event = stripe.webhooks.constructEvent(req.body, signature, stripeWebhookSecret);
-  } catch (err) {
-    console.error('❌ stripe/webhook verify failed', err);
-    return res.status(400).json({ error: `Webhook Error: ${err.message}` });
-  }
-
-  try {
-    switch (event.type) {
-      case 'customer.subscription.created':
-        handleSubscriptionCreated(event.data.object);
-        break;
-      case 'customer.subscription.updated':
-        handleSubscriptionUpdated(event.data.object);
-        break;
-      case 'customer.subscription.deleted':
-        handleSubscriptionDeleted(event.data.object);
-        break;
-      case 'invoice.paid':
-        handleInvoicePaid(event.data.object);
-        break;
-      case 'invoice.payment_failed':
-        handleInvoicePaymentFailed(event.data.object);
-        break;
-      case 'checkout.session.completed':
-        handleCheckoutCompleted(event.data.object);
-        break;
-      default:
-        console.log('ℹ️ Stripe webhook event ignored:', event.type);
-    }
-
-    res.json({ received: true });
-  } catch (error) {
-    console.error('❌ stripe/webhook handler failed', error);
-    res.status(500).json({ error: 'Webhook processing failed' });
   }
 });
 
@@ -1730,25 +1617,6 @@ app.delete('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
   }
 });
 
-function handleSubscriptionCreated(subscription) {
-  console.log('📬 Subscription created', subscription.id, subscription.status);
-}
-function handleSubscriptionUpdated(subscription) {
-  console.log('📬 Subscription updated', subscription.id, subscription.status);
-}
-function handleSubscriptionDeleted(subscription) {
-  console.log('📬 Subscription deleted', subscription.id);
-}
-function handleInvoicePaid(invoice) {
-  console.log('💰 Invoice paid', invoice.id, invoice.amount_paid);
-}
-function handleInvoicePaymentFailed(invoice) {
-  console.warn('⚠️ Invoice payment failed', invoice.id, invoice.amount_due);
-}
-function handleCheckoutCompleted(session) {
-  console.log('✅ Checkout completed', session.id, session.amount_total, session.currency);
-}
-
 app.use((err, _req, res, _next) => {
   console.error('❌ API server error', err);
   res.status(500).json({ error: 'Internal server error' });
@@ -1764,8 +1632,6 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`   GET /xumm/check?uuid=...`);
   console.log(`   POST /xumm/sign`);
   console.log(`   GET /xumm/balance?address=rXXXX`);
-  console.log(`   POST /stripe/checkout-session`);
-  console.log(`   POST /stripe/webhook`);
 });
 
 process.on('SIGINT', () => {

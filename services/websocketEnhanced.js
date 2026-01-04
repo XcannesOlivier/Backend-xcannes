@@ -11,6 +11,13 @@ const { buildPythFeeds } = require('./pythFeeds');
 const WS_PORT = process.env.WS_PORT || 3002;
 const ENABLE_XRPL_BACKUP = process.env.WS_ENABLE_XRPL_BACKUP === 'true';
 const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
+const WS_DEBUG = process.env.WS_DEBUG === 'true' || process.env.DEBUG_LOGS === 'true';
+const wsDebugLog = (...args) => {
+  if (WS_DEBUG) console.log(...args);
+};
+const wsDebugWarn = (...args) => {
+  if (WS_DEBUG) console.warn(...args);
+};
 const LOCAL_DEV_ORIGINS = [
   'http://localhost:3000',
   'http://127.0.0.1:3000',
@@ -512,7 +519,7 @@ function subscribeToPythPrices() {
   console.log(`🔔 Abonnement Redis channel: ${PYTH_PRICE_CHANNEL} pour ${externalFeeds.length} feeds`);
 
   redisSubscriberControllers.push(createResilientSubscriber(PYTH_PRICE_CHANNEL, (payload) => {
-    console.log('[Redis→WS] 📡 Message Pyth reçu:', payload?.symbol);
+    wsDebugLog('[Redis→WS] 📡 Message Pyth reçu:', payload?.symbol);
     if (!payload || !payload.symbol) {
       return;
     }
@@ -520,7 +527,7 @@ function subscribeToPythPrices() {
     
     // 🔍 DEBUG: Log EUR_USD payload pour vérifier receivedAt
     if (symbol === 'EUR_USD') {
-      console.log('[DEBUG EUR_USD] payload:', JSON.stringify({
+      wsDebugLog('[DEBUG EUR_USD] payload:', JSON.stringify({
         receivedAt: payload.receivedAt,
         publishTime: payload.publishTime,
         midPrice: payload.midPrice
@@ -529,7 +536,7 @@ function subscribeToPythPrices() {
     
     const feed = externalFeedMap.get(symbol);
     if (!feed) {
-      console.log(`⚠️  Feed ${symbol} non trouvé dans externalFeedMap`);
+      wsDebugWarn(`⚠️  Feed ${symbol} non trouvé dans externalFeedMap`);
       return;
     }
     saveExternalPrice(feed, payload);
@@ -640,7 +647,9 @@ function broadcastToChannel(channel, data) {
       count++;
     }
   });
-  console.log(`📡 Broadcast ${data.type} sur ${channel} → ${count} client(s) (total clients: ${clients.size})`);
+  wsDebugLog(
+    `📡 Broadcast ${data.type} sur ${channel} → ${count} client(s) (total clients: ${clients.size})`
+  );
 }
 
 // 🚀 Throttle pour broadcasts : max 1 update/sec par channel
@@ -712,7 +721,13 @@ function startEodSummaryBroadcast() {
     try {
       const allPairs = [];
       
-      console.log('[EOD Summary] 🔁 Interval triggered, cache:', marketCache.tickers.size, 'tickers,', marketCache.external.size, 'external');
+      wsDebugLog(
+        '[EOD Summary] 🔁 Interval triggered, cache:',
+        marketCache.tickers.size,
+        'tickers,',
+        marketCache.external.size,
+        'external'
+      );
       
       // ✅ PRIORITÉ 1: Collecter les prix externes (Pyth) EN PREMIER
       for (const [symbol, external] of marketCache.external.entries()) {
@@ -755,9 +770,15 @@ function startEodSummaryBroadcast() {
       
       // Broadcast même si vide pour débugger
       if (allPairs.length === 0) {
-        console.log('[EOD Summary] ⚠️ Aucune paire en cache (tickers:', marketCache.tickers.size, ', external:', marketCache.external.size, ')');
+        wsDebugLog(
+          '[EOD Summary] ⚠️ Aucune paire en cache (tickers:',
+          marketCache.tickers.size,
+          ', external:',
+          marketCache.external.size,
+          ')'
+        );
       } else {
-        console.log('[EOD Summary] 📤 Envoi broadcast avec', allPairs.length, 'paires');
+        wsDebugLog('[EOD Summary] 📤 Envoi broadcast avec', allPairs.length, 'paires');
       }
       
       // Broadcast agrégé throttlé (1s)
@@ -881,7 +902,7 @@ async function updateTicker(pairStr) {
     const cachedLocal = marketCache.tickers.get(symbol);
     const lastUpdateLocal = marketCache.lastUpdated.get(`ticker:${symbol}`);
     if (cachedLocal && lastUpdateLocal && Date.now() - lastUpdateLocal < 5000) {
-      console.log(`💾 Cache local ticker ${symbol}`);
+      wsDebugLog(`💾 Cache local ticker ${symbol}`);
       return;
     }
 
@@ -978,7 +999,7 @@ async function updateOrderbook(pairStr, limit = 20) {
     const cachedLocal = marketCache.orderbooks.get(pairStr);
     const lastUpdateLocal = marketCache.lastUpdated.get(pairStr);
     if (cachedLocal && lastUpdateLocal && Date.now() - lastUpdateLocal < 5000) {
-      console.log(`💾 Cache local orderbook ${pairStr}`);
+      wsDebugLog(`💾 Cache local orderbook ${pairStr}`);
       return;
     }
 
