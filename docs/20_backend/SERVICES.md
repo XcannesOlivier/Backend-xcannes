@@ -9,7 +9,7 @@ Ce document décrit les services “runtime” du repo `xcannes-dex` (process PM
 
 - API REST (port `API_PORT`, défaut 3001) : `services/apiServer.js`
 - WebSocket (port `WS_PORT`, défaut 3002) : `services/websocketEnhanced.js`
-- Market Data API (port `MARKET_DATA_PORT`, défaut 3003) : `services/marketDataAPI.js`
+- Market Data API (port `MARKET_API_PORT`, défaut 3003) : `services/marketDataAPI.js`
 - Collecte orderbooks/ticker (pas de port) : `services/orderbookReader.js`
 - Collecte trades + bougies (pas de port) : `services/tradeHistoryReader.js`
 - Feeds Pyth (pas de port) : `services/pythPriceFeed.js`
@@ -30,7 +30,7 @@ Ce document décrit les services “runtime” du repo `xcannes-dex` (process PM
 
 - Rôle : API HTTP orientée marché (`/api/v1/*`) : ticker, orderbook, trades, klines/candles, historiques Mongo, endpoints FX EOD.
 - Dépendances : Redis (lecture cache), MongoDB (historiques), fallback XRPL si cache/historique absent.
-- Port : `MARKET_DATA_PORT` (ou `MARKET_API_PORT` en legacy).
+- Port : `MARKET_API_PORT` (alias supporté : `MARKET_DATA_PORT`).
 
 ### `services/websocketEnhanced.js` (WebSocket)
 
@@ -72,4 +72,3 @@ Ce document décrit les services “runtime” du repo `xcannes-dex` (process PM
 
 - Rôle : synchronise l’historique de paiements XRPL et maintient un état de sync par adresse.
 - Dépendances : MongoDB wallet (`wallet_xrpl_payments`, `wallet_xrpl_sync_state`), XRPL.
-

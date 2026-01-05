@@ -23,7 +23,8 @@ const {
 // Connexion MongoDB (optionnelle - n'affecte pas le reste si échec)
 mongoClient.connect().catch(err => console.warn('⚠️  MongoDB non disponible:', err.message));
 
-const PORT = process.env.MARKET_API_PORT || 3003;
+const resolvedPort = parseInt(process.env.MARKET_API_PORT || process.env.MARKET_DATA_PORT || '3003', 10);
+const PORT = Number.isFinite(resolvedPort) ? resolvedPort : 3003;
 const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
 
 // Instance du générateur de candles (FALLBACK uniquement - paires sans volume)

@@ -9,6 +9,7 @@
 - Source de vérité (état actuel) : `docs/00_product/PRODUCT_OVERVIEW.md`
 - Fonctions (checklist) : `docs/00_product/FEATURES.md`
 - Roadmap / vision : `docs/00_product/ROADMAP.md`
+- TODO (roadmap → actions) : `docs/00_product/TODO.md`
 
 ## Architecture
 - Système (services/ports) : `docs/10_architecture/SYSTEM_OVERVIEW.md`

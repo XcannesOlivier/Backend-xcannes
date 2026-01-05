@@ -7,6 +7,8 @@ Ce document décrit la **direction produit** et les idées à venir.
 La doc “AS‑IS” (ce qui marche aujourd’hui, aligné sur le code) est ici :
 - `docs/00_product/PRODUCT_OVERVIEW.md`
 - `docs/00_product/FEATURES.md`
+La TODO-list actionnable (priorisée) est ici :
+- `docs/00_product/TODO.md`
 
 ## Principes (à garder en tête)
 - Non-custodial : XCANNES n’a pas de clés privées.

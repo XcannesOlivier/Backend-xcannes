@@ -1156,7 +1156,7 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({
     type: 'connected',
     message: 'WebSocket Enhanced XCANNES DEX',
-    availableChannels: ['ticker', 'orderbook', 'trades', 'pyth'],
+    availableChannels: ['ticker', 'orderbook', 'trades', 'pyth', 'eod-summary'],
     totalPairs: settings.pairs.length,
     activePairs: settings.pairs.length,
     externalMarkets: externalFeeds.length,
