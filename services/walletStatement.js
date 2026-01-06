@@ -51,11 +51,17 @@ function movementToTransaction(movement) {
   const date = Number.isFinite(createdAt.getTime()) ? createdAt.toISOString().slice(0, 10) : '';
 
   let category = 'exchange';
+  if (kind === 'PAYMENT_IN') category = 'receive';
+  if (kind === 'PAYMENT_OUT') category = 'send';
   if (kind === 'ALLOCATE' || kind.startsWith('ALLOCATE_')) category = 'receive';
   if (kind === 'DEALLOCATE' || kind.startsWith('DEALLOCATE_')) category = 'send';
 
   const description =
-    kind === 'ALLOCATE' || kind.startsWith('ALLOCATE_')
+    kind === 'PAYMENT_IN'
+      ? `Payment received (RLUSD → ${to || ''})`.trim()
+      : kind === 'PAYMENT_OUT'
+      ? `Payment sent (${from || ''} → RLUSD)`.trim()
+      : kind === 'ALLOCATE' || kind.startsWith('ALLOCATE_')
       ? `Allocate RLUSD → ${to || ''}`.trim()
       : kind === 'DEALLOCATE' || kind.startsWith('DEALLOCATE_')
       ? `Deallocate ${from || ''} → RLUSD`.trim()

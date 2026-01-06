@@ -554,7 +554,7 @@ app.post('/xumm/sign', rateLimiters.xummSign, async (req, res) => {
     return res.status(500).json({ error: 'XUMM not configured' });
   }
 
-  const { txjson, userToken } = req.body || {};
+  const { txjson, userToken, returnUrl } = req.body || {};
   if (!txjson) {
     return res.status(400).json({ error: 'Missing txjson parameter' });
   }
@@ -565,7 +565,7 @@ app.post('/xumm/sign', rateLimiters.xummSign, async (req, res) => {
       options: {
         submit: true,
         return_url: {
-          web: process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL,
+          web: returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL,
         },
       },
       custom_meta: {
@@ -645,6 +645,7 @@ const {
 const WALLET_CURRENCY_LINES_COLLECTION = 'wallet_currency_lines';
 const WALLET_MOVEMENTS_COLLECTION = 'wallet_movements';
 const WALLET_XRPL_PAYMENTS_COLLECTION = 'wallet_xrpl_payments';
+const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
 
 const { buildCurrencyStatement } = require('./walletStatement');
 
@@ -660,6 +661,20 @@ async function recordWalletMovement(walletDb, movement) {
     await collection.insertOne(movement);
   } catch (error) {
     console.warn('⚠️ wallet_movements insert failed', error?.message || error);
+  }
+}
+
+async function touchWalletAddress(walletDb, address) {
+  if (!walletDb || !address) return;
+  try {
+    const now = new Date();
+    await walletDb.collection(WALLET_ADDRESSES_COLLECTION).updateOne(
+      { address },
+      { $set: { address, lastSeenAt: now }, $setOnInsert: { createdAt: now } },
+      { upsert: true }
+    );
+  } catch (error) {
+    console.warn('⚠️ wallet_addresses up hookup failed', error?.message || error);
   }
 }
 
@@ -769,6 +784,8 @@ app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, 
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
+    await touchWalletAddress(walletDb, address);
+    await touchWalletAddress(walletDb, address);
 
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
     const lines = await collection
@@ -840,6 +857,8 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
+    await touchWalletAddress(walletDb, address);
+    await touchWalletAddress(walletDb, address);
 
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
 
@@ -1004,6 +1023,8 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
+    await touchWalletAddress(walletDb, address);
+    await touchWalletAddress(walletDb, address);
 
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
 
@@ -1280,6 +1301,7 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, async (req, res) 
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
+    await touchWalletAddress(walletDb, address);
 
     const movementsCollection = walletDb.collection(WALLET_MOVEMENTS_COLLECTION);
 
@@ -1391,6 +1413,7 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, r
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
+    await touchWalletAddress(walletDb, address);
 
     const collection = walletDb.collection(WALLET_XRPL_PAYMENTS_COLLECTION);
 
@@ -1454,6 +1477,7 @@ app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (re
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
+    await touchWalletAddress(walletDb, address);
 
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
     const result = await collection.deleteOne({ address, currencyCode: normalizedCurrency });

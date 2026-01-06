@@ -186,6 +186,10 @@ class MongoDBClient {
 
       // Collections wallet (DB dédiée)
       if (walletDb) {
+        const walletAddresses = walletDb.collection('wallet_addresses');
+        await walletAddresses.createIndex({ address: 1 }, { unique: true });
+        await walletAddresses.createIndex({ lastSeenAt: -1 });
+
         const walletLines = walletDb.collection('wallet_lines');
         await walletLines.createIndex(
           { address: 1, currencyCode: 1 },

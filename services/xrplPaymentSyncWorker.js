@@ -18,8 +18,11 @@ const MAX_PAGES_PER_ADDRESS = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_MAX_
 const PAGE_LIMIT = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_PAGE_LIMIT || '200', 10);
 const INITIAL_LIMIT = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_INITIAL_LIMIT || '200', 10);
 
+const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
 const WALLET_XRPL_PAYMENTS_COLLECTION = 'wallet_xrpl_payments';
 const WALLET_XRPL_SYNC_STATE_COLLECTION = 'wallet_xrpl_sync_state';
+const WALLET_CURRENCY_LINES_COLLECTION = 'wallet_currency_lines';
+const WALLET_MOVEMENTS_COLLECTION = 'wallet_movements';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -37,7 +40,12 @@ function uniqStrings(values) {
 }
 
 async function listTrackedAddresses(walletDb) {
-  const collectionNames = ['wallet_currency_lines', 'wallet_lines', 'wallet_movements'];
+  const collectionNames = [
+    'wallet_currency_lines',
+    'wallet_lines',
+    'wallet_movements',
+    WALLET_ADDRESSES_COLLECTION,
+  ];
   const distincts = await Promise.all(
     collectionNames.map(async (name) => {
       try {
@@ -72,7 +80,7 @@ async function saveSyncState(walletDb, address, patch) {
 async function upsertPayment(walletDb, paymentRecord) {
   const now = new Date();
   const collection = walletDb.collection(WALLET_XRPL_PAYMENTS_COLLECTION);
-  await collection.updateOne(
+  const result = await collection.updateOne(
     { address: paymentRecord.address, txHash: paymentRecord.txHash },
     {
       $setOnInsert: {
@@ -82,6 +90,127 @@ async function upsertPayment(walletDb, paymentRecord) {
       $set: {
         updatedAt: now,
       },
+    },
+    { upsert: true }
+  );
+  return { inserted: Boolean(result?.upsertedId) };
+}
+
+function decodeMemoDataHex(hex) {
+  const raw = String(hex || '').trim();
+  if (!raw) return '';
+  if (!/^[0-9A-Fa-f]+$/.test(raw) || raw.length % 2 !== 0) return '';
+  try {
+    return Buffer.from(raw, 'hex').toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function extractXcannesPaymentMeta(memos) {
+  const list = Array.isArray(memos) ? memos : [];
+  for (const entry of list) {
+    const memo = entry?.Memo || entry?.memo || null;
+    if (!memo) continue;
+    const text = decodeMemoDataHex(memo.MemoData) || '';
+    if (!text) continue;
+
+    const trimmed = text.trim();
+    if (!trimmed) continue;
+
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (!parsed) continue;
+        const markerRaw = parsed?.xcannes ?? parsed?.xc ?? parsed?.schema ?? parsed?.kind ?? '';
+        const marker = String(markerRaw).toLowerCase();
+        const isXcannesPayReq =
+          marker.includes('xcannes') || marker.includes('payreq') || Boolean(parsed?.targetCurrency) || Boolean(parsed?.targetCurrencyCode);
+        if (!isXcannesPayReq) continue;
+
+        const targetCurrencyCode = String(
+          parsed?.targetCurrencyCode ||
+            parsed?.targetCurrency ||
+            parsed?.currency ||
+            parsed?.t ||
+            ''
+        )
+          .trim()
+          .toUpperCase();
+        if (!targetCurrencyCode) continue;
+
+        const fxRate = parsed?.fxRate != null ? Number(parsed.fxRate) : null;
+        const fxSource = parsed?.fxSource != null ? String(parsed.fxSource) : null;
+        const note = parsed?.note != null ? String(parsed.note) : null;
+        return { targetCurrencyCode, fxRate, fxSource, note };
+      } catch {
+        continue;
+      }
+    }
+  }
+  return null;
+}
+
+async function applyIncomingRlusdAllocation({ walletDb, payment }) {
+  if (!walletDb || !payment) return;
+  if (payment.direction !== 'receive') return;
+  if (String(payment.currencyCode || '').toUpperCase() !== 'RLUSD') return;
+
+  const value = Number(payment?.value ?? 0);
+  if (!Number.isFinite(value) || value <= 0) return;
+
+  const meta = extractXcannesPaymentMeta(payment?.memos);
+  const targetCurrencyCode = String(meta?.targetCurrencyCode || '').trim().toUpperCase();
+  if (!targetCurrencyCode) return;
+  if (targetCurrencyCode === 'RLUSD' || targetCurrencyCode === 'XRP' || targetCurrencyCode === 'XCS') return;
+
+  const movementId = `XRPLPAY:${payment.txHash}:${targetCurrencyCode}`;
+  const now = new Date();
+  const createdAt = payment?.createdAt ? new Date(payment.createdAt) : now;
+
+  // Idempotence: movementId is unique (see mongo indexes).
+  try {
+    await walletDb.collection(WALLET_MOVEMENTS_COLLECTION).insertOne({
+      movementId,
+      address: payment.address,
+      kind: 'PAYMENT_IN',
+      fromCurrencyCode: 'RLUSD',
+      toCurrencyCode: targetCurrencyCode,
+      currencyCodes: Array.from(new Set(['RLUSD', targetCurrencyCode])),
+      amountRlusd: value,
+      fxRate: Number.isFinite(meta?.fxRate) ? meta.fxRate : null,
+      fxSource: meta?.fxSource || null,
+      note: meta?.note || null,
+      txHash: payment.txHash,
+      createdAt: Number.isFinite(createdAt.getTime()) ? createdAt : now,
+    });
+  } catch (error) {
+    if (error?.code === 11000) return; // already applied
+    console.warn('⚠️ XRPL allocation movement insert failed', error?.message || error);
+    return;
+  }
+
+  const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
+  const existing = await collection.findOne(
+    { address: payment.address, currencyCode: targetCurrencyCode },
+    { projection: { allocatedRlusd: 1 } }
+  );
+  const current = Number.parseFloat(existing?.allocatedRlusd ?? 0);
+  const safeCurrent = Number.isFinite(current) ? current : 0;
+  const nextAllocated = safeCurrent + value;
+
+  await collection.updateOne(
+    { address: payment.address, currencyCode: targetCurrencyCode },
+    {
+      $set: {
+        address: payment.address,
+        currencyCode: targetCurrencyCode,
+        allocatedRlusd: nextAllocated,
+        fxRate: Number.isFinite(meta?.fxRate) ? meta.fxRate : null,
+        fxSource: meta?.fxSource || null,
+        updatedAt: now,
+      },
+      $setOnInsert: { createdAt: now },
     },
     { upsert: true }
   );
@@ -117,7 +246,7 @@ async function syncAddressPayments({ client, walletDb, address }) {
       if (!parsed.txHash) continue;
       if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER, xcsIssuer: XCS_ISSUER })) continue;
 
-      await upsertPayment(walletDb, {
+      const upserted = await upsertPayment(walletDb, {
         address,
         txHash: parsed.txHash,
         ledgerIndex: parsed.ledgerIndex,
@@ -135,7 +264,23 @@ async function syncAddressPayments({ client, walletDb, address }) {
           deliveredAmount: parsed.deliveredAmountRaw,
         },
       });
-      inserted += 1;
+
+      if (upserted?.inserted) {
+        inserted += 1;
+        await applyIncomingRlusdAllocation({
+          walletDb,
+          payment: {
+            address,
+            txHash: parsed.txHash,
+            createdAt: parsed.createdAt || new Date(),
+            direction: parsed.direction,
+            currencyCode: parsed.currencyCode,
+            issuer: parsed.issuer,
+            value: parsed.value,
+            memos: parsed.memos,
+          },
+        });
+      }
       processed += 1;
       if (Number.isFinite(parsed.ledgerIndex)) {
         newestLedgerIndex = Math.max(newestLedgerIndex || 0, parsed.ledgerIndex);
@@ -174,7 +319,7 @@ async function syncAddressPayments({ client, walletDb, address }) {
       if (!parsed.txHash) continue;
       if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER, xcsIssuer: XCS_ISSUER })) continue;
 
-      await upsertPayment(walletDb, {
+      const upserted = await upsertPayment(walletDb, {
         address,
         txHash: parsed.txHash,
         ledgerIndex: parsed.ledgerIndex,
@@ -192,8 +337,22 @@ async function syncAddressPayments({ client, walletDb, address }) {
           deliveredAmount: parsed.deliveredAmountRaw,
         },
       });
-
-      inserted += 1;
+      if (upserted?.inserted) {
+        inserted += 1;
+        await applyIncomingRlusdAllocation({
+          walletDb,
+          payment: {
+            address,
+            txHash: parsed.txHash,
+            createdAt: parsed.createdAt || new Date(),
+            direction: parsed.direction,
+            currencyCode: parsed.currencyCode,
+            issuer: parsed.issuer,
+            value: parsed.value,
+            memos: parsed.memos,
+          },
+        });
+      }
       processed += 1;
       if (Number.isFinite(parsed.ledgerIndex)) {
         newestLedgerIndex = Math.max(newestLedgerIndex || 0, parsed.ledgerIndex);
@@ -275,4 +434,3 @@ main().catch((error) => {
   console.error('❌ XRPL Payment Sync fatal error', error);
   process.exit(1);
 });
-
