@@ -29,6 +29,15 @@ Commandes utiles:
 - `cd Xcannes- && npm run lint`
 - `cd Xcannes- && npm run build`
 
+### i18n placeholders (frontend `Xcannes-`)
+
+**Changement:**
+- Synchronisation des textes d’exemples `*placeholder*` depuis `Xcannes-/public/locales/en/common.json` vers toutes les locales (ex: `e.g. 25`, `john@example.com`, etc.).
+- Alignement des fallbacks `t("..._placeholder", "...")` côté UI sur les mêmes valeurs en anglais (évite un rendu FR/KO si une clé manque).
+
+Commande utile:
+- `cd Xcannes- && node scripts/sync-placeholder-text.cjs --dry-run`
+
 ### Backend (repo racine)
 
 **Changement:**
