@@ -654,11 +654,11 @@ function createMovementId() {
   return crypto.randomBytes(16).toString('hex');
 }
 
-async function recordWalletMovement(walletDb, movement) {
+async function recordWalletMovement(walletDb, movement, { session } = {}) {
   if (!walletDb) return;
   try {
     const collection = walletDb.collection(WALLET_MOVEMENTS_COLLECTION);
-    await collection.insertOne(movement);
+    await collection.insertOne(movement, session ? { session } : undefined);
   } catch (error) {
     console.warn('⚠️ wallet_movements insert failed', error?.message || error);
   }
@@ -1026,8 +1026,6 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
     await touchWalletAddress(walletDb, address);
     await touchWalletAddress(walletDb, address);
 
-    const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
-
     let rlusdOnChain;
     try {
       rlusdOnChain = await fetchRlusdOnChainBalance(address);
@@ -1036,184 +1034,247 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
       return res.status(503).json({ error: 'XRPL unavailable, cannot enforce allocation invariant' });
     }
 
-    const epsilon = 1e-9;
-    const allLines = await collection.find({ address }).project({ allocatedRlusd: 1 }).toArray();
-    const currentTotal = allLines.reduce((sum, line) => {
-      const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
-      return sum + (Number.isFinite(value) ? value : 0);
-    }, 0);
-
-    if (Number.isFinite(rlusdOnChain) && currentTotal > rlusdOnChain + epsilon) {
-      return res.status(409).json({
-        error: 'Allocation invariant violated (totalAllocatedRlusd > rlusdOnChain)',
-        ...computeCurrencyLineSummary({ rlusdOnChain, currencyLines: allLines }),
-      });
+    if (!mongoClient.client) {
+      return res.status(503).json({ error: 'Database session unavailable' });
     }
 
-    const now = new Date();
+    const session = mongoClient.client.startSession();
+    let responsePayload = null;
 
-    const isFromPool = fromCurrency === 'RLUSD';
-    const isToPool = toCurrency === 'RLUSD';
-    if (isFromPool && isToPool) {
-      return res.status(400).json({ error: 'Cannot convert RLUSD pool to itself' });
-    }
+    // Transaction begins
+    try {
+      await session.withTransaction(
+        async () => {
+          const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
 
-    if (isFromPool) {
-      const unallocated = Math.max(0, Number(rlusdOnChain) - Number(currentTotal));
-      if (amount > unallocated + epsilon) {
-        return res.status(409).json({
-          error: 'Insufficient unallocated RLUSD to allocate',
-          rlusdOnChain,
-          totalAllocatedRlusd: currentTotal,
-          unallocatedRlusd: unallocated,
-          requestedAmountRlusd: amount,
-          excessRequestedRlusd: amount - unallocated,
-        });
-      }
+          const epsilon = 1e-9;
+          const allLines = await collection
+            .find({ address }, { projection: { allocatedRlusd: 1, currencyCode: 1 }, session })
+            .toArray();
+          const currentTotal = allLines.reduce((sum, line) => {
+            const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
+            return sum + (Number.isFinite(value) ? value : 0);
+          }, 0);
 
-      await collection.updateOne(
-        { address, currencyCode: toCurrency },
-        {
-          $inc: { allocatedRlusd: amount },
-          $set: {
+          if (Number.isFinite(rlusdOnChain) && currentTotal > rlusdOnChain + epsilon) {
+            const error = new Error('Allocation invariant violated (totalAllocatedRlusd > rlusdOnChain)');
+            error.status = 409;
+            error.payload = {
+              error: 'Allocation invariant violated (totalAllocatedRlusd > rlusdOnChain)',
+              ...computeCurrencyLineSummary({ rlusdOnChain, currencyLines: allLines }),
+            };
+            throw error;
+          }
+
+          const now = new Date();
+
+          const isFromPool = fromCurrency === 'RLUSD';
+          const isToPool = toCurrency === 'RLUSD';
+          if (isFromPool && isToPool) {
+            const error = new Error('Cannot convert RLUSD pool to itself');
+            error.status = 400;
+            error.payload = { error: 'Cannot convert RLUSD pool to itself' };
+            throw error;
+          }
+
+          if (isFromPool) {
+            const unallocated = Math.max(0, Number(rlusdOnChain) - Number(currentTotal));
+            if (amount > unallocated + epsilon) {
+              const error = new Error('Insufficient unallocated RLUSD to allocate');
+              error.status = 409;
+              error.payload = {
+                error: 'Insufficient unallocated RLUSD to allocate',
+                rlusdOnChain,
+                totalAllocatedRlusd: currentTotal,
+                unallocatedRlusd: unallocated,
+                requestedAmountRlusd: amount,
+                excessRequestedRlusd: amount - unallocated,
+              };
+              throw error;
+            }
+
+            await collection.updateOne(
+              { address, currencyCode: toCurrency },
+              {
+                $inc: { allocatedRlusd: amount },
+                $set: {
+                  address,
+                  currencyCode: toCurrency,
+                  currencyHex40: currencyCodeToHex40(toCurrency),
+                  ...(resolveFxRateTo == null ? {} : { fxRate: resolveFxRateTo }),
+                  ...(resolvedToFxSource == null ? {} : { fxSource: resolvedToFxSource }),
+                  updatedAt: now,
+                },
+                $setOnInsert: { createdAt: now },
+              },
+              { upsert: true, session }
+            );
+          } else if (isToPool) {
+            const fromLine = await collection.findOne(
+              { address, currencyCode: fromCurrency },
+              { projection: { allocatedRlusd: 1 }, session }
+            );
+            const fromAllocated = Number.parseFloat(fromLine?.allocatedRlusd ?? 0);
+            const safeFromAllocated = Number.isFinite(fromAllocated) ? fromAllocated : 0;
+            if (safeFromAllocated + epsilon < amount) {
+              const error = new Error('Insufficient allocated RLUSD in fromCurrencyCode');
+              error.status = 409;
+              error.payload = {
+                error: 'Insufficient allocated RLUSD in fromCurrencyCode',
+                fromCurrencyCode: fromCurrency,
+                availableAllocatedRlusd: safeFromAllocated,
+                requestedAmountRlusd: amount,
+              };
+              throw error;
+            }
+
+            const fromUpdate = await collection.updateOne(
+              { address, currencyCode: fromCurrency, allocatedRlusd: { $gte: amount } },
+              {
+                $inc: { allocatedRlusd: -amount },
+                $set: {
+                  address,
+                  currencyCode: fromCurrency,
+                  currencyHex40: currencyCodeToHex40(fromCurrency),
+                  ...(resolveFxRateFrom == null ? {} : { fxRate: resolveFxRateFrom }),
+                  ...(resolvedFromFxSource == null ? {} : { fxSource: resolvedFromFxSource }),
+                  updatedAt: now,
+                },
+              },
+              { session }
+            );
+
+            if (!fromUpdate?.matchedCount) {
+              const error = new Error('Insufficient allocated RLUSD in fromCurrencyCode');
+              error.status = 409;
+              error.payload = {
+                error: 'Insufficient allocated RLUSD in fromCurrencyCode',
+                fromCurrencyCode: fromCurrency,
+                requestedAmountRlusd: amount,
+              };
+              throw error;
+            }
+          } else {
+            const fromLine = await collection.findOne(
+              { address, currencyCode: fromCurrency },
+              { projection: { allocatedRlusd: 1 }, session }
+            );
+            const fromAllocated = Number.parseFloat(fromLine?.allocatedRlusd ?? 0);
+            const safeFromAllocated = Number.isFinite(fromAllocated) ? fromAllocated : 0;
+            if (safeFromAllocated + epsilon < amount) {
+              const error = new Error('Insufficient allocated RLUSD in fromCurrencyCode');
+              error.status = 409;
+              error.payload = {
+                error: 'Insufficient allocated RLUSD in fromCurrencyCode',
+                fromCurrencyCode: fromCurrency,
+                availableAllocatedRlusd: safeFromAllocated,
+                requestedAmountRlusd: amount,
+              };
+              throw error;
+            }
+
+            const fromUpdate = await collection.updateOne(
+              { address, currencyCode: fromCurrency, allocatedRlusd: { $gte: amount } },
+              {
+                $inc: { allocatedRlusd: -amount },
+                $set: {
+                  address,
+                  currencyCode: fromCurrency,
+                  currencyHex40: currencyCodeToHex40(fromCurrency),
+                  ...(resolveFxRateFrom == null ? {} : { fxRate: resolveFxRateFrom }),
+                  ...(resolvedFromFxSource == null ? {} : { fxSource: resolvedFromFxSource }),
+                  updatedAt: now,
+                },
+              },
+              { session }
+            );
+
+            if (!fromUpdate?.matchedCount) {
+              const error = new Error('Insufficient allocated RLUSD in fromCurrencyCode');
+              error.status = 409;
+              error.payload = {
+                error: 'Insufficient allocated RLUSD in fromCurrencyCode',
+                fromCurrencyCode: fromCurrency,
+                requestedAmountRlusd: amount,
+              };
+              throw error;
+            }
+
+            await collection.updateOne(
+              { address, currencyCode: toCurrency },
+              {
+                $inc: { allocatedRlusd: amount },
+                $set: {
+                  address,
+                  currencyCode: toCurrency,
+                  currencyHex40: currencyCodeToHex40(toCurrency),
+                  ...(resolveFxRateTo == null ? {} : { fxRate: resolveFxRateTo }),
+                  ...(resolvedToFxSource == null ? {} : { fxSource: resolvedToFxSource }),
+                  updatedAt: now,
+                },
+                $setOnInsert: { createdAt: now },
+              },
+              { upsert: true, session }
+            );
+          }
+
+          const updatedLines = await collection
+            .find({ address }, { session })
+            .sort({ currencyCode: 1 })
+            .toArray();
+
+          const kind = isFromPool ? 'ALLOCATE_CONVERT' : isToPool ? 'DEALLOCATE_CONVERT' : 'CONVERT';
+          await recordWalletMovement(
+            walletDb,
+            {
+              movementId: createMovementId(),
+              address,
+              kind,
+              fromCurrencyCode: fromCurrency,
+              toCurrencyCode: toCurrency,
+              currencyCodes: Array.from(new Set([fromCurrency, toCurrency])),
+              amountRlusd: amount,
+              fromFxRate: resolveFxRateFrom,
+              fromFxSource: resolvedFromFxSource,
+              toFxRate: resolveFxRateTo,
+              toFxSource: resolvedToFxSource,
+              createdAt: now,
+            },
+            { session }
+          );
+
+          const summary = computeCurrencyLineSummary({ rlusdOnChain, currencyLines: updatedLines });
+          responsePayload = {
+            success: true,
             address,
-            currencyCode: toCurrency,
-            currencyHex40: currencyCodeToHex40(toCurrency),
-            ...(resolveFxRateTo == null ? {} : { fxRate: resolveFxRateTo }),
-            ...(resolvedToFxSource == null ? {} : { fxSource: resolvedToFxSource }),
-            updatedAt: now,
-          },
-          $setOnInsert: { createdAt: now },
+            fromCurrencyCode: fromCurrency,
+            toCurrencyCode: toCurrency,
+            amountRlusd: amount,
+            ...summary,
+            lines: updatedLines,
+          };
         },
-        { upsert: true }
-      );
-    } else if (isToPool) {
-      const fromLine = await collection.findOne(
-        { address, currencyCode: fromCurrency },
-        { projection: { allocatedRlusd: 1 } }
-      );
-      const fromAllocated = Number.parseFloat(fromLine?.allocatedRlusd ?? 0);
-      const safeFromAllocated = Number.isFinite(fromAllocated) ? fromAllocated : 0;
-      if (safeFromAllocated + epsilon < amount) {
-        return res.status(409).json({
-          error: 'Insufficient allocated RLUSD in fromCurrencyCode',
-          fromCurrencyCode: fromCurrency,
-          availableAllocatedRlusd: safeFromAllocated,
-          requestedAmountRlusd: amount,
-        });
-      }
-
-      const fromUpdate = await collection.updateOne(
-        { address, currencyCode: fromCurrency, allocatedRlusd: { $gte: amount } },
         {
-          $inc: { allocatedRlusd: -amount },
-          $set: {
-            address,
-            currencyCode: fromCurrency,
-            currencyHex40: currencyCodeToHex40(fromCurrency),
-            ...(resolveFxRateFrom == null ? {} : { fxRate: resolveFxRateFrom }),
-            ...(resolvedFromFxSource == null ? {} : { fxSource: resolvedFromFxSource }),
-            updatedAt: now,
-          },
+          readConcern: { level: 'local' },
+          writeConcern: { w: 'majority' },
+          readPreference: 'primary',
         }
       );
-
-      if (!fromUpdate?.matchedCount) {
-        return res.status(409).json({
-          error: 'Insufficient allocated RLUSD in fromCurrencyCode',
-          fromCurrencyCode: fromCurrency,
-          requestedAmountRlusd: amount,
-        });
+      // Transaction committed
+      if (responsePayload) {
+        return res.json(responsePayload);
       }
-    } else {
-      const fromLine = await collection.findOne(
-        { address, currencyCode: fromCurrency },
-        { projection: { allocatedRlusd: 1 } }
-      );
-      const fromAllocated = Number.parseFloat(fromLine?.allocatedRlusd ?? 0);
-      const safeFromAllocated = Number.isFinite(fromAllocated) ? fromAllocated : 0;
-      if (safeFromAllocated + epsilon < amount) {
-        return res.status(409).json({
-          error: 'Insufficient allocated RLUSD in fromCurrencyCode',
-          fromCurrencyCode: fromCurrency,
-          availableAllocatedRlusd: safeFromAllocated,
-          requestedAmountRlusd: amount,
-        });
+      return res.status(500).json({ error: 'Failed to convert wallet allocations' });
+    } catch (error) {
+      // Transaction aborted
+      if (error?.status && error?.payload) {
+        return res.status(error.status).json(error.payload);
       }
-
-      const fromUpdate = await collection.updateOne(
-        { address, currencyCode: fromCurrency, allocatedRlusd: { $gte: amount } },
-        {
-          $inc: { allocatedRlusd: -amount },
-          $set: {
-            address,
-            currencyCode: fromCurrency,
-            currencyHex40: currencyCodeToHex40(fromCurrency),
-            ...(resolveFxRateFrom == null ? {} : { fxRate: resolveFxRateFrom }),
-            ...(resolvedFromFxSource == null ? {} : { fxSource: resolvedFromFxSource }),
-            updatedAt: now,
-          },
-          $setOnInsert: { createdAt: now },
-        }
-      );
-
-      if (!fromUpdate?.matchedCount) {
-        return res.status(409).json({
-          error: 'Insufficient allocated RLUSD in fromCurrencyCode',
-          fromCurrencyCode: fromCurrency,
-          requestedAmountRlusd: amount,
-        });
-      }
-
-      await collection.updateOne(
-        { address, currencyCode: toCurrency },
-        {
-          $inc: { allocatedRlusd: amount },
-          $set: {
-            address,
-            currencyCode: toCurrency,
-            currencyHex40: currencyCodeToHex40(toCurrency),
-            ...(resolveFxRateTo == null ? {} : { fxRate: resolveFxRateTo }),
-            ...(resolvedToFxSource == null ? {} : { fxSource: resolvedToFxSource }),
-            updatedAt: now,
-          },
-          $setOnInsert: { createdAt: now },
-        },
-        { upsert: true }
-      );
+      console.error('❌ wallet/convert POST failed', error);
+      return res.status(500).json({ error: 'Failed to convert wallet allocations' });
+    } finally {
+      await session.endSession();
     }
-
-    const updatedLines = await collection
-      .find({ address })
-      .sort({ currencyCode: 1 })
-      .toArray();
-
-    const kind = isFromPool ? 'ALLOCATE_CONVERT' : isToPool ? 'DEALLOCATE_CONVERT' : 'CONVERT';
-    await recordWalletMovement(walletDb, {
-      movementId: createMovementId(),
-      address,
-      kind,
-      fromCurrencyCode: fromCurrency,
-      toCurrencyCode: toCurrency,
-      currencyCodes: Array.from(new Set([fromCurrency, toCurrency])),
-      amountRlusd: amount,
-      fromFxRate: resolveFxRateFrom,
-      fromFxSource: resolvedFromFxSource,
-      toFxRate: resolveFxRateTo,
-      toFxSource: resolvedToFxSource,
-      createdAt: now,
-    });
-
-    const summary = computeCurrencyLineSummary({ rlusdOnChain, currencyLines: updatedLines });
-    res.json({
-      success: true,
-      address,
-      fromCurrencyCode: fromCurrency,
-      toCurrencyCode: toCurrency,
-      amountRlusd: amount,
-      ...summary,
-      lines: updatedLines,
-    });
   } catch (error) {
     console.error('❌ wallet/convert POST failed', error);
     res.status(500).json({ error: 'Failed to convert wallet allocations' });
