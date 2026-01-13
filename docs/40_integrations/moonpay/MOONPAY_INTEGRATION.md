@@ -1,7 +1,7 @@
 # MoonPay (AS‑IS) — Intégration XCannes
 
 > **Status:** AS‑IS (source de vérité)  
-> **Last Reviewed:** 2026-01-04
+> **Last Reviewed:** 2026-01-13
 
 ## Objectif
 
@@ -30,7 +30,7 @@ Frontend Next.js (repo Xcannes-)
   - `POST /api/moonpay/generate-sell-url` → `moonpay-service /api/sell/generate-url`
   - `GET /api/moonpay/transactions?walletAddress=...` → `moonpay-service /api/transactions/:walletAddress`
   - `POST /api/moonpay/webhook` → `moonpay-service /api/webhook` (forward raw body + headers signature)
-  - `GET /api/moonpay/kyc-status/:walletAddress` + `POST /api/moonpay/generate-kyc-url` (exposés, non utilisés par l’UI actuellement)
+  - `POST /api/moonpay/kyc-status` (body: `walletAddress`) + `POST /api/moonpay/generate-kyc-url` (exposés, non utilisés par l’UI actuellement)
 - UI wallet :
   - `Xcannes-/src/components/wallet/modals/MoonPayBuyModal.jsx`
   - `Xcannes-/src/components/wallet/modals/MoonPaySellModal.jsx`
@@ -67,8 +67,9 @@ MOONPAY_SECRET_KEY=sk_test_...
 MOONPAY_ENVIRONMENT=sandbox # sandbox | production
 MOONPAY_WEBHOOK_SECRET=...
 
-# Utilisé par moonpay-service (mongoose) : mettre une URI avec DB par défaut
-MONGODB_URI=mongodb://localhost:27017/xcannes_wallet
+# Utilisé par moonpay-service (mongoose) : DB par défaut dans l'URI
+MONGODB_URI=mongodb://localhost:27017/xcannes
+# Recommandation: pointer vers la DB wallet si vous voulez regrouper les données "utilisateur".
 
 # Utilisé pour les redirects widget / CORS
 NEXT_PUBLIC_APP_URL=http://localhost:2500
@@ -93,6 +94,3 @@ En dev, prévoir un tunnel public (ex: ngrok) si tu veux tester les webhooks.
 
 - MoonPay docs : https://docs.moonpay.com/
 - Dashboard : https://www.moonpay.com/dashboard
-4. **L'UI reste 100% XCannes** (expérience seamless)
-
-**Temps estimé** : 2-3 jours pour avoir un MVP fonctionnel en sandbox 🚀

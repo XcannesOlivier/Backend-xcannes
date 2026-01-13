@@ -28,4 +28,4 @@ Backend/services XRPL (orderbooks, trades, candles, Market Data API, WebSocket),
 
 ## Notes “candidats”
 - `services/lightweightTickerService.js` : service optionnel/expérimental (non lancé par défaut dans `ecosystem.config.js`).
-- `services/newsFeedService.js` : collecte RSS (recommandé en tâche de fond si `/news` doit rester alimenté).
+- `services/newsFeedService.js` : collecte RSS (lancé par défaut dans `ecosystem.config.js`; désactiver si `/news` n’est pas utilisé).

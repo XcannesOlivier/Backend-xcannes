@@ -1,7 +1,8 @@
 # Structure du Projet Xcannes DEX
 
 > **Status:** ARCHIVED  
-> **Last Reviewed:** 2026-01-01  
+> **Last Reviewed:** 2026-01-13  
+> **Superseded By:** `docs/10_architecture/SYSTEM_OVERVIEW.md`  
 > **Note:** snapshot généré, peut être obsolète.
 
 *Généré le 13/12/2025 18:20:25*

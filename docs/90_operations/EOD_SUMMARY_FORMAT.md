@@ -1,11 +1,11 @@
 # 📊 Format du canal WebSocket `eod-summary`
 
 > **Status:** ACTIVE  
-> **Last Reviewed:** 2026-01-01
+> **Last Reviewed:** 2026-01-13
 
 ## Vue d'ensemble
 
-Le canal `eod-summary` diffuse toutes les secondes un snapshot complet de toutes les paires de marché (XRPL, Forex Fawaz, Crypto Pyth) en un seul message agrégé.
+Le canal `eod-summary` diffuse toutes les secondes un snapshot complet de toutes les paires de marché (XRPL + Pyth : forex/crypto/metaux) en un seul message agrégé.
 
 **Avantages :**
 - ✅ 1 seule subscription au lieu de 49
@@ -62,7 +62,7 @@ interface Pair {
   volume24h: string;        // Volume 24h (4 décimales)
   sparkline24h: number[];   // Mini-graphique 24h (jusqu'à 24 points)
   timestamp: number;        // Timestamp de mise à jour (ms)
-  source: string;           // Source: "fawaz" | "pyth" | "xrpl" | "cache"
+  source: string;           // Source: "pyth" | "xrpl" | "lightweight-ticker" | "cache"
 }
 ```
 
@@ -76,20 +76,6 @@ interface Pair {
   "channel": "eod-summary",
   "data": {
     "pairs": [
-      {
-        "symbol": "EUR_USD",
-        "lastPrice": "1.05234567",
-        "bidPrice": "1.05230000",
-        "askPrice": "1.05240000",
-        "change24h": "0.00123456",
-        "changePercent24h": "0.12",
-        "high24h": "1.05500000",
-        "low24h": "1.04800000",
-        "volume24h": "125000000.0000",
-        "sparkline24h": [1.052, 1.053, 1.054, 1.053, 1.052, 1.051, 1.052],
-        "timestamp": 1734048123000,
-        "source": "fawaz"
-      },
       {
         "symbol": "BTC_USD",
         "lastPrice": "42350.12345678",
@@ -120,7 +106,7 @@ interface Pair {
       }
     ],
     "timestamp": 1734048123456,
-    "count": 3
+    "count": 2
   }
 }
 ```
@@ -129,20 +115,7 @@ interface Pair {
 
 ## Particularités par source
 
-### 🏦 Fawaz (Forex EOD)
-
-**Paires typiques :** `EUR_USD`, `GBP_USD`, `USD_JPY`, etc.
-
-| Champ | Valeur |
-|-------|--------|
-| `source` | `"fawaz"` ou `"cache"` |
-| `bidPrice` / `askPrice` | ✅ Valeurs réelles distinctes |
-| `change24h` / `changePercent24h` | ✅ Calculés depuis données EOD |
-| `high24h` / `low24h` | ✅ Valeurs réelles |
-| `volume24h` | ✅ Volume réel |
-| `sparkline24h` | ✅ Array avec ~24 points |
-
-### 🌐 Pyth (Crypto/Matières)
+### 🌐 Pyth (Forex/Crypto/Matières)
 
 **Paires typiques :** `BTC_USD`, `ETH_USD`, `XAU_USD`, etc.
 
@@ -150,7 +123,7 @@ interface Pair {
 |-------|--------|
 | `source` | `"pyth"` |
 | `bidPrice` / `askPrice` | ⚠️ Égaux à `lastPrice` (pas de spread) |
-| `change24h` / `changePercent24h` | ⚠️ Toujours `"0"` / `"0.00"` |
+| `change24h` / `changePercent24h` | ⚠️ Toujours `"0"` / `"0.00"` (eod-summary) |
 | `high24h` / `low24h` | ⚠️ Égaux à `lastPrice` |
 | `volume24h` | ⚠️ Toujours `"0.0000"` |
 | `sparkline24h` | ⚠️ Array vide `[]` |
@@ -161,12 +134,12 @@ interface Pair {
 
 | Champ | Valeur |
 |-------|--------|
-| `source` | `"xrpl"` ou `"cache"` |
-| `bidPrice` / `askPrice` | ✅ Valeurs réelles du carnet d'ordres |
-| `change24h` / `changePercent24h` | ✅ Calculés depuis historique |
-| `high24h` / `low24h` | ✅ Valeurs réelles |
-| `volume24h` | ✅ Volume réel |
-| `sparkline24h` | ✅ Array avec ~24 points |
+| `source` | `"xrpl"`, `"lightweight-ticker"` ou `"cache"` |
+| `bidPrice` / `askPrice` | ✅ Valeurs réelles (orderbook ou top spread) |
+| `change24h` / `changePercent24h` | ⚠️ Souvent `"0"` si le ticker ne porte pas les stats 24h |
+| `high24h` / `low24h` | ⚠️ Par défaut `lastPrice` si stats absentes |
+| `volume24h` | ⚠️ `"0.0000"` si stats absentes |
+| `sparkline24h` | ⚠️ Vide si non fourni par la source |
 
 ---
 
@@ -184,7 +157,7 @@ interface Pair {
    - Tous les champs obligatoires présents
    - `symbol` au format `BASE_QUOTE` (avec underscore)
    - Prix sous forme de string avec 8 décimales max
-   - `source` dans `["fawaz", "pyth", "xrpl", "cache"]`
+   - `source` dans `["pyth", "xrpl", "lightweight-ticker", "cache"]`
    - `timestamp` récent (< 5 minutes)
 
 3. **Cohérence :**
@@ -193,19 +166,10 @@ interface Pair {
    - `low24h` ≤ `lastPrice` ≤ `high24h`
    - `sparkline24h` contient uniquement des nombres
 
-### Script de validation
+### Validation rapide
 
-Utilisez le script fourni pour valider automatiquement :
-
-```bash
-node scripts/monitoring/checkEodSummaryFormat.js
-```
-
-Ce script :
-- ✅ Vérifie la structure du message
-- ✅ Valide chaque paire
-- ✅ Détecte les incohérences
-- ✅ Génère un rapport détaillé
+- Utiliser `scripts/monitoring/checkWebsocketStatus.js` pour valider la connectivité WS.
+- Inspecter un payload `eod-summary` dans les logs de `websocketEnhanced` si besoin.
 
 ---
 
@@ -256,11 +220,11 @@ Le contexte écoute automatiquement `eod-summary` et met à jour :
 
 ### Backend (`websocketEnhanced.js`)
 
-1. **Agrégation** (ligne 668-735) :
-   - Collecte `marketCache.tickers` (XRPL + Fawaz)
+1. **Agrégation** :
    - Collecte `marketCache.external` (Pyth)
+   - Collecte `marketCache.tickers` (tickers XRPL depuis Redis)
    - Merge en tableau `allPairs`
-   - Broadcast throttlé à 1s
+   - Broadcast toutes les 1s
 
 2. **Sources du cache** :
    - Redis `ticker:update:${pair}` → tickers
@@ -284,25 +248,25 @@ Le contexte écoute automatiquement `eod-summary` et met à jour :
 
 1. Vérifier la connexion WebSocket
 2. Vérifier la subscription : `subscribe("eod-summary", "all")`
-3. Vérifier les logs serveur : `pm2 logs websocketEnhanced`
+3. Vérifier les logs serveur : `pm2 logs xcannes-websocket`
 
 ### Messages incomplets
 
 1. Vérifier le cache Redis : `redis-cli KEYS ticker:*`
 2. Vérifier les services : `pm2 ls`
-3. Relancer : `pm2 restart fawazForexFeed pythPriceFeed`
+3. Relancer : `pm2 restart xcannes-orderbook xcannes-pyth`
 
 ### Données obsolètes
 
 1. Vérifier le timestamp des paires
 2. Vérifier les logs `[EOD Summary]`
-3. Relancer le broadcast : `pm2 restart websocketEnhanced`
+3. Relancer le broadcast : `pm2 restart xcannes-websocket`
 
 ---
 
 ## Références
 
 - **Service backend :** `/services/websocketEnhanced.js`
-- **Contexte frontend :** `/Xcannes-/context/XcannesWSContext.js`
-- **Composant utilisateur :** `/Xcannes-/components/dex/EodExchangeSection.jsx`
-- **Script validation :** `/scripts/monitoring/checkEodSummaryFormat.js`
+- **Contexte frontend :** `/Xcannes-/src/context/XcannesWSContext.js`
+- **Hook frontend :** `/Xcannes-/src/components/dex/ExchangeSections/hooks/useEodWsSubscription.js`
+- **Composant utilisateur :** `/Xcannes-/src/components/dex/ExchangeSections/ExchangeSection.jsx`

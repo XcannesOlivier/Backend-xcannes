@@ -1,7 +1,7 @@
 # Backend — Données (MongoDB + Redis) (AS‑IS)
 
 > **Status:** AS‑IS (source de vérité)  
-> **Last Reviewed:** 2026-01-04
+> **Last Reviewed:** 2026-01-13
 
 ## MongoDB
 
@@ -28,6 +28,7 @@ La plupart des indexes sont créés au démarrage par `utils/mongoClient.js`.
 - `wallet_movements` : ledger de mouvements (statement) alimenté par les endpoints wallet.
 - `wallet_xrpl_payments` : paiements XRPL synchronisés par adresse.
 - `wallet_xrpl_sync_state` : état de synchronisation (dernier curseur/updatedAt) par adresse.
+- `wallet_addresses` : suivi d’activité des adresses (lastSeenAt).
 
 ### MoonPay (mongoose)
 
@@ -43,4 +44,3 @@ Redis est utilisé pour :
 Conventions (simplifiées) :
 - Keys cache : `orderbook:*`, `ticker:*`, `pyth:price:*`
 - Channels : `orderbook:update:*`, `ticker:update:*`, `trade:update:*`, `pyth:price:update` (cf. `services/websocketEnhanced.js`)
-

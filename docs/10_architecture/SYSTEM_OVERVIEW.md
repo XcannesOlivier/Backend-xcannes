@@ -1,7 +1,7 @@
 # Architecture système — backend + services
 
 > **Status:** ACTIVE  
-> **Last Reviewed:** 2026-01-04
+> **Last Reviewed:** 2026-01-13
 
 ## Repos
 
@@ -36,10 +36,12 @@ Ports par défaut :
 
 - Collecteurs :
   - `services/orderbookReader.js` : carnets XRPL + tickers → Mongo + Redis.
+  - `services/lightweightTickerService.js` : tickers XRPL légers (optionnel, non lancé par défaut).
   - `services/tradeHistoryReader.js` : trades XRPL + bougies → Mongo + Redis.
   - `services/pythPriceFeed.js` : Pyth Hermes → Mongo + Redis.
   - `services/fawazForexFeed.js` : FX EOD → Mongo.
   - `services/newsFeedService.js` : RSS → Mongo.
+  - `services/xrplPaymentSyncWorker.js` : sync paiements XRPL → wallet DB.
 
 ## Stockage
 
@@ -52,4 +54,3 @@ Ports par défaut :
 - Market Data API (port 3003) : `docs/20_backend/MARKET_DATA_API.md`
 - WebSocket (port 3002) : `docs/20_backend/WEBSOCKET.md`
 - Format `eod-summary` : `docs/90_operations/EOD_SUMMARY_FORMAT.md`
-

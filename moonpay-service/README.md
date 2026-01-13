@@ -24,6 +24,12 @@ pm2 logs moonpay-service
 - `POST /api/buy/generate-url`
 - `POST /api/sell/generate-url`
 - `GET /api/transactions/:walletAddress`
+- `GET /api/transactions/details/:transactionId`
+- `GET /api/transactions/stats/:walletAddress`
+- `GET /api/kyc/status/:walletAddress`
+- `POST /api/kyc/generate-url`
+- `POST /api/kyc/refresh/:walletAddress`
+- `GET /api/kyc/history/:walletAddress`
 - `POST /api/webhook`
 
 ## Variables d’environnement

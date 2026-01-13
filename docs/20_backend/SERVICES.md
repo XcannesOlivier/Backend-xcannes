@@ -1,7 +1,7 @@
 # Backend — Services (AS‑IS)
 
 > **Status:** AS‑IS (source de vérité)  
-> **Last Reviewed:** 2026-01-04
+> **Last Reviewed:** 2026-01-13
 
 Ce document décrit les services “runtime” du repo `xcannes-dex` (process PM2) et leurs responsabilités.
 
@@ -11,6 +11,7 @@ Ce document décrit les services “runtime” du repo `xcannes-dex` (process PM
 - WebSocket (port `WS_PORT`, défaut 3002) : `services/websocketEnhanced.js`
 - Market Data API (port `MARKET_API_PORT`, défaut 3003) : `services/marketDataAPI.js`
 - Collecte orderbooks/ticker (pas de port) : `services/orderbookReader.js`
+- Tickers légers (optionnel/expérimental) : `services/lightweightTickerService.js` (non lancé par défaut)
 - Collecte trades + bougies (pas de port) : `services/tradeHistoryReader.js`
 - Feeds Pyth (pas de port) : `services/pythPriceFeed.js`
 - Feeds FX EOD (pas de port) : `services/fawazForexFeed.js`
@@ -43,6 +44,12 @@ Ce document décrit les services “runtime” du repo `xcannes-dex` (process PM
 - Rôle : boucle de collecte orderbooks XRPL pour toutes les paires actives, persistance snapshots, mise à jour cache Redis, publication events pour le WS.
 - Entrées : XRPL WS (multi-endpoints), `config/settings.json` (paires).
 - Sorties : MongoDB `orderbooks` + Redis (`orderbook:*`, `ticker:*` + channels d’update).
+
+### `services/lightweightTickerService.js` (tickers légers)
+
+- Rôle : met à jour des tickers XRPL via dernier trade + top spread (limit=1).
+- Dépendances : XRPL, MongoDB (dernier trade), Redis (cache + pub/sub).
+- Statut : optionnel/expérimental (non lancé par défaut dans `ecosystem.config.js`).
 
 ### `services/tradeHistoryReader.js` (trades + candles)
 
