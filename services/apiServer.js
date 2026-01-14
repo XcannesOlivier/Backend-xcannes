@@ -666,6 +666,7 @@ const WALLET_CURRENCY_LINES_COLLECTION = 'wallet_currency_lines';
 const WALLET_MOVEMENTS_COLLECTION = 'wallet_movements';
 const WALLET_XRPL_PAYMENTS_COLLECTION = 'wallet_xrpl_payments';
 const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
+const WALLET_PENDING_ALLOCATIONS_COLLECTION = 'wallet_pending_allocations';
 
 const { buildCurrencyStatement } = require('./walletStatement');
 
@@ -1833,6 +1834,285 @@ app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (re
   } catch (error) {
     console.error('❌ wallet/currency-lines DELETE failed', error);
     res.status(500).json({ error: 'Failed to delete wallet currency line' });
+  }
+});
+
+// -------------------------------------------------------------------
+// Wallet pending allocations (payments received before activation)
+// -------------------------------------------------------------------
+
+app.get('/wallet/pending-allocations', rateLimiters.walletCurrencyLines, async (req, res) => {
+  const { address } = req.query;
+  if (!address) {
+    return res.status(400).json({ error: 'Missing address parameter' });
+  }
+  if (!isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+    await touchWalletAddress(walletDb, address);
+
+    const collection = walletDb.collection(WALLET_PENDING_ALLOCATIONS_COLLECTION);
+    const raw = await collection.find({ address }).sort({ createdAt: -1 }).toArray();
+
+    const grouped = new Map();
+    let totalCount = 0;
+    let totalAmountRlusd = 0;
+
+    raw.forEach((entry) => {
+      const code = normalizeCurrencyCode(entry?.currencyCode);
+      if (!code) return;
+
+      const amount = Number(entry?.amountRlusd ?? 0);
+      if (!Number.isFinite(amount) || amount <= 0) return;
+
+      totalCount += 1;
+      totalAmountRlusd += amount;
+
+      const existing = grouped.get(code) || {
+        currencyCode: code,
+        count: 0,
+        totalAmountRlusd: 0,
+        totalDisplayAmount: 0,
+        displayAmountCount: 0,
+        displayCurrencyCode: code,
+        fxRate: null,
+        fxSource: null,
+        latestAt: null,
+      };
+
+      const displayAmount = Number(entry?.displayAmount);
+      if (Number.isFinite(displayAmount)) {
+        existing.totalDisplayAmount += displayAmount;
+        existing.displayAmountCount += 1;
+        if (entry?.displayCurrencyCode) {
+          existing.displayCurrencyCode = normalizeCurrencyCode(entry.displayCurrencyCode) || existing.displayCurrencyCode;
+        }
+      }
+
+      existing.totalAmountRlusd += amount;
+      existing.count += 1;
+
+      const createdAt = entry?.createdAt ? new Date(entry.createdAt) : null;
+      if (!existing.latestAt || (createdAt && createdAt > existing.latestAt)) {
+        existing.latestAt = createdAt;
+        const fxRate = Number(entry?.fxRate);
+        existing.fxRate = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : existing.fxRate;
+        existing.fxSource = entry?.fxSource || existing.fxSource;
+        if (entry?.displayCurrencyCode) {
+          existing.displayCurrencyCode = normalizeCurrencyCode(entry.displayCurrencyCode) || existing.displayCurrencyCode;
+        }
+      }
+
+      grouped.set(code, existing);
+    });
+
+    const pending = Array.from(grouped.values())
+      .map((entry) => ({
+        currencyCode: entry.currencyCode,
+        count: entry.count,
+        totalAmountRlusd: entry.totalAmountRlusd,
+        totalDisplayAmount: entry.displayAmountCount > 0 ? entry.totalDisplayAmount : null,
+        displayCurrencyCode: entry.displayAmountCount > 0 ? entry.displayCurrencyCode : null,
+        fxRate: entry.fxRate || null,
+        fxSource: entry.fxSource || null,
+        latestAt: entry.latestAt || null,
+      }))
+      .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
+
+    res.json({
+      address,
+      totalCount,
+      totalAmountRlusd,
+      pending,
+    });
+  } catch (error) {
+    console.error('❌ wallet/pending-allocations GET failed', error);
+    res.status(500).json({ error: 'Failed to fetch pending allocations' });
+  }
+});
+
+app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLines, async (req, res) => {
+  const { address, currencyCode } = req.body || {};
+  if (!address || !currencyCode) {
+    return res.status(400).json({ error: 'Missing address or currencyCode' });
+  }
+  if (!isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  const normalizedCurrency = normalizeCurrencyCode(currencyCode);
+  if (!normalizedCurrency || normalizedCurrency.length < 2 || normalizedCurrency.length > 12) {
+    return res.status(400).json({ error: 'Invalid currencyCode format' });
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+    await touchWalletAddress(walletDb, address);
+
+    const pendingCollection = walletDb.collection(WALLET_PENDING_ALLOCATIONS_COLLECTION);
+    const pending = await pendingCollection
+      .find({ address, currencyCode: normalizedCurrency })
+      .sort({ createdAt: 1 })
+      .toArray();
+
+    if (!pending.length) {
+      return res.json({
+        success: true,
+        address,
+        currencyCode: normalizedCurrency,
+        appliedCount: 0,
+        totalAmountRlusd: 0,
+      });
+    }
+
+    const totalAmountRlusd = pending.reduce((sum, entry) => {
+      const value = Number(entry?.amountRlusd ?? 0);
+      return sum + (Number.isFinite(value) ? value : 0);
+    }, 0);
+
+    let rlusdOnChain;
+    try {
+      rlusdOnChain = await fetchRlusdOnChainBalance(address);
+    } catch (error) {
+      console.error('❌ wallet/pending-allocations: on-chain RLUSD balance unavailable', error);
+      return res.status(503).json({ error: 'XRPL unavailable, cannot enforce allocation invariant' });
+    }
+
+    const linesCollection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
+    const allLines = await linesCollection
+      .find({ address }, { projection: { allocatedRlusd: 1, currencyCode: 1 } })
+      .toArray();
+    const currentTotal = allLines.reduce((sum, line) => {
+      const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
+      return sum + (Number.isFinite(value) ? value : 0);
+    }, 0);
+
+    const epsilon = 1e-9;
+    if (Number.isFinite(rlusdOnChain) && currentTotal + totalAmountRlusd > rlusdOnChain + epsilon) {
+      return res.status(409).json({
+        error: 'Pending allocation exceeds RLUSD on-chain balance',
+        rlusdOnChain,
+        totalAllocatedRlusd: currentTotal,
+        pendingAmountRlusd: totalAmountRlusd,
+        excessPendingRlusd: currentTotal + totalAmountRlusd - rlusdOnChain,
+      });
+    }
+
+    const latestPending = pending.reduce((latest, entry) => {
+      if (!latest) return entry;
+      const latestDate = latest?.createdAt ? new Date(latest.createdAt) : null;
+      const entryDate = entry?.createdAt ? new Date(entry.createdAt) : null;
+      if (entryDate && (!latestDate || entryDate > latestDate)) return entry;
+      return latest;
+    }, null);
+
+    const now = new Date();
+    const pendingIds = pending.map((entry) => entry?.pendingId).filter(Boolean);
+    const movementDocs = pending.map((entry) => {
+      const createdAt = entry?.createdAt ? new Date(entry.createdAt) : now;
+      const safeCreatedAt = Number.isFinite(createdAt?.getTime?.()) ? createdAt : now;
+      return {
+        movementId: entry?.movementId || `XRPLPAY:${entry?.txHash}:${normalizedCurrency}`,
+        address,
+        kind: 'PAYMENT_IN',
+        fromCurrencyCode: 'RLUSD',
+        toCurrencyCode: normalizedCurrency,
+        currencyCodes: Array.from(new Set(['RLUSD', normalizedCurrency])),
+        amountRlusd: Number(entry?.amountRlusd ?? 0),
+        fxRate: entry?.fxRate ?? null,
+        fxSource: entry?.fxSource ?? null,
+        note: entry?.note ?? null,
+        txHash: entry?.txHash ?? null,
+        createdAt: safeCreatedAt,
+      };
+    });
+
+    const session = mongoClient.client ? mongoClient.client.startSession() : null;
+    const apply = async (activeSession) => {
+      await linesCollection.updateOne(
+        { address, currencyCode: normalizedCurrency },
+        {
+          $inc: { allocatedRlusd: totalAmountRlusd },
+          $set: {
+            address,
+            currencyCode: normalizedCurrency,
+            currencyHex40: currencyCodeToHex40(normalizedCurrency),
+            ...(latestPending?.fxRate != null ? { fxRate: latestPending.fxRate } : {}),
+            ...(latestPending?.fxSource != null ? { fxSource: latestPending.fxSource } : {}),
+            updatedAt: now,
+          },
+          $setOnInsert: { createdAt: now },
+        },
+        { upsert: true, session: activeSession || undefined }
+      );
+
+      const movementsCollection = walletDb.collection(WALLET_MOVEMENTS_COLLECTION);
+      for (const doc of movementDocs) {
+        const amount = Number(doc?.amountRlusd ?? 0);
+        if (!Number.isFinite(amount) || amount <= 0) continue;
+        try {
+          await movementsCollection.insertOne(doc, { session: activeSession || undefined });
+        } catch (error) {
+          if (error?.code !== 11000) throw error;
+        }
+      }
+
+      if (pendingIds.length > 0) {
+        await pendingCollection.deleteMany(
+          { pendingId: { $in: pendingIds } },
+          { session: activeSession || undefined }
+        );
+      }
+    };
+
+    try {
+      if (session) {
+        await session.withTransaction(
+          async () => {
+            await apply(session);
+          },
+          {
+            readConcern: { level: 'local' },
+            writeConcern: { w: 'majority' },
+            readPreference: 'primary',
+          }
+        );
+      } else {
+        await apply(null);
+      }
+    } finally {
+      if (session) {
+        await session.endSession();
+      }
+    }
+
+    const updatedLines = await linesCollection
+      .find({ address })
+      .sort({ currencyCode: 1 })
+      .toArray();
+    const summary = computeCurrencyLineSummary({ rlusdOnChain, currencyLines: updatedLines });
+
+    res.json({
+      success: true,
+      address,
+      currencyCode: normalizedCurrency,
+      appliedCount: pending.length,
+      totalAmountRlusd,
+      ...summary,
+      lines: updatedLines,
+    });
+  } catch (error) {
+    console.error('❌ wallet/pending-allocations activate failed', error);
+    res.status(500).json({ error: 'Failed to activate pending allocation' });
   }
 });
 

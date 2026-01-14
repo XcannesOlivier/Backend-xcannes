@@ -220,6 +220,11 @@ class MongoDBClient {
         await walletXrplSyncState.createIndex({ address: 1 }, { unique: true });
         await walletXrplSyncState.createIndex({ updatedAt: -1 });
 
+        const walletPendingAllocations = walletDb.collection('wallet_pending_allocations');
+        await walletPendingAllocations.createIndex({ pendingId: 1 }, { unique: true });
+        await walletPendingAllocations.createIndex({ address: 1, currencyCode: 1, createdAt: -1 });
+        await walletPendingAllocations.createIndex({ address: 1, createdAt: -1 });
+
         const walletDexOrders = walletDb.collection('wallet_dex_orders');
         await walletDexOrders.createIndex({ orderId: 1 }, { unique: true });
         await walletDexOrders.createIndex({ address: 1, createdAt: -1 });
