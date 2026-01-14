@@ -10,6 +10,7 @@ const { ObjectId } = require('mongodb');
 const { xrplRequest } = require('./xrplClient');
 const { getJSON } = require('../utils/cacheClient');
 const { mongoClient } = require('../utils/mongoClient');
+const { toAmount } = require('../utils/currency');
 const { fetchOrderbook } = require('../utils/xrplHelpers');
 const { getArticles } = require('./newsFeedService');
 const settings = require('../config/settings.json');
@@ -60,7 +61,12 @@ function isOriginAllowed(origin) {
 }
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
-const RLUSD_ISSUER = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
+const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
+const DEFAULT_XCS_ISSUER =
+  (settings.pairs || []).find((p) => p.base === 'XCS' && (p.issuer || p.baseIssuer))?.issuer ||
+  (settings.pairs || []).find((p) => p.base === 'XCS' && (p.issuer || p.baseIssuer))?.baseIssuer ||
+  null;
+const XCS_ISSUER = process.env.XCS_ISSUER || DEFAULT_XCS_ISSUER;
 
 let xummClient = null;
 
@@ -175,6 +181,20 @@ const rateLimiters = {
     envWindowVar: 'RATE_LIMIT_WALLET_CURRENCY_LINES_WINDOW_MS',
     envMaxVar: 'RATE_LIMIT_WALLET_CURRENCY_LINES_MAX',
     label: 'wallet_currency_lines',
+  }),
+  dexPreview: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 40,
+    envWindowVar: 'RATE_LIMIT_DEX_PREVIEW_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_DEX_PREVIEW_MAX',
+    label: 'dex_preview',
+  }),
+  dexOrders: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 15,
+    envWindowVar: 'RATE_LIMIT_DEX_ORDERS_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_DEX_ORDERS_MAX',
+    label: 'dex_orders',
   }),
 };
 
@@ -728,6 +748,248 @@ function clamp(value, min, max) {
   if (Number.isFinite(min) && v < min) return min;
   if (Number.isFinite(max) && v > max) return max;
   return v;
+}
+
+const DEX_ORDERBOOK_LIMIT = resolveIntEnv('DEX_ORDERBOOK_LIMIT', 30);
+const DEX_ORDER_DEFAULT_SLIPPAGE_BPS = resolveIntEnv('DEX_ORDER_SLIPPAGE_BPS', 100);
+const DEX_ORDER_MAX_SLIPPAGE_BPS = resolveIntEnv('DEX_ORDER_MAX_SLIPPAGE_BPS', 500);
+const DEX_ORDERS_COLLECTION = 'wallet_dex_orders';
+
+const TF_IMMEDIATE_OR_CANCEL = 0x00020000;
+const TF_SELL = 0x00080000;
+
+function normalizePairInput(pair) {
+  const raw = String(pair || '').trim().toUpperCase();
+  if (!raw) return '';
+  const normalized = raw.includes('/') ? raw : raw.replace('_', '/');
+  const [base, quote] = normalized.split('/');
+  if (!base || !quote) return '';
+  return `${base}/${quote}`;
+}
+
+function normalizeDexSide(side) {
+  const normalized = String(side || '').trim().toLowerCase();
+  return normalized === 'buy' || normalized === 'sell' ? normalized : '';
+}
+
+function resolveSlippageBps(value) {
+  const parsed = Number.parseInt(value, 10);
+  if (Number.isFinite(parsed) && parsed >= 0) {
+    return Math.min(parsed, DEX_ORDER_MAX_SLIPPAGE_BPS);
+  }
+  return DEX_ORDER_DEFAULT_SLIPPAGE_BPS;
+}
+
+function resolveDexPair(pairInput) {
+  const normalized = normalizePairInput(pairInput);
+  if (!normalized) return null;
+  const [base, counter] = normalized.split('/');
+  const match = (settings.pairs || []).find((p) => p.base === base && p.counter === counter);
+  if (!match) return null;
+
+  const baseIssuer = base === 'XRP' ? null : (match.issuer || match.baseIssuer || (base === 'XCS' ? XCS_ISSUER : null));
+  const counterIssuer = counter === 'XRP' ? null : (match.counterIssuer || (counter === 'RLUSD' ? RLUSD_ISSUER : null));
+  if (base !== 'XRP' && !baseIssuer) return null;
+  if (counter !== 'XRP' && !counterIssuer) return null;
+
+  return {
+    base,
+    counter,
+    issuer: baseIssuer,
+    counterIssuer,
+    description: match.description || '',
+  };
+}
+
+function formatIouValue(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num.toFixed(8).replace(/\.?0+$/, '');
+}
+
+function computeMarketFill(levels, baseAmount) {
+  let remaining = baseAmount;
+  let filledBase = 0;
+  let quoteTotal = 0;
+  let worstPrice = null;
+
+  for (const level of levels || []) {
+    const price = Number(level?.price ?? level);
+    const amount = Number(level?.amount ?? 0);
+    if (!Number.isFinite(price) || price <= 0) continue;
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+
+    const take = Math.min(remaining, amount);
+    if (take <= 0) continue;
+    quoteTotal += take * price;
+    filledBase += take;
+    remaining -= take;
+    worstPrice = price;
+    if (remaining <= 1e-9) break;
+  }
+
+  return {
+    filledBase,
+    unfilledBase: Math.max(0, baseAmount - filledBase),
+    quoteTotal,
+    worstPrice,
+  };
+}
+
+function computeMarketFillByQuote(levels, quoteBudget) {
+  let remainingQuote = quoteBudget;
+  let filledBase = 0;
+  let quoteTotal = 0;
+  let worstPrice = null;
+
+  for (const level of levels || []) {
+    const price = Number(level?.price ?? level);
+    const amount = Number(level?.amount ?? 0);
+    if (!Number.isFinite(price) || price <= 0) continue;
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+
+    const levelCost = amount * price;
+    if (levelCost <= remainingQuote + 1e-9) {
+      filledBase += amount;
+      quoteTotal += levelCost;
+      remainingQuote -= levelCost;
+      worstPrice = price;
+      if (remainingQuote <= 1e-9) break;
+      continue;
+    }
+
+    const take = remainingQuote / price;
+    if (take <= 0) break;
+    filledBase += take;
+    quoteTotal += take * price;
+    remainingQuote = 0;
+    worstPrice = price;
+    break;
+  }
+
+  return {
+    filledBase,
+    unfilledQuote: Math.max(0, quoteBudget - quoteTotal),
+    quoteTotal,
+    worstPrice,
+  };
+}
+
+async function buildDexPreview({
+  pair,
+  side,
+  baseAmount,
+  quoteAmount,
+  slippageBps,
+  amountType = 'base',
+}) {
+  const orderbook = await fetchOrderbook(pair, DEX_ORDERBOOK_LIMIT);
+  const levels = side === 'buy' ? orderbook.asks : orderbook.bids;
+  const useQuote = amountType === 'quote';
+  const fill = useQuote
+    ? computeMarketFillByQuote(levels, quoteAmount)
+    : computeMarketFill(levels, baseAmount);
+
+  const avgPrice =
+    fill.filledBase > 0 ? fill.quoteTotal / fill.filledBase : null;
+  const slippage = slippageBps / 10000;
+  const worstPrice = fill.worstPrice;
+  const priceLimit =
+    worstPrice != null
+      ? side === 'buy'
+        ? worstPrice * (1 + slippage)
+        : worstPrice * (1 - slippage)
+      : null;
+
+  if (useQuote) {
+    const safeBudget = Number(quoteAmount);
+    const baseAmountAtLimit =
+      priceLimit != null && Number.isFinite(safeBudget) && safeBudget > 0
+        ? safeBudget / priceLimit
+        : fill.filledBase;
+
+    return {
+      amountType: 'quote',
+      inputAmount: safeBudget,
+      baseAmount: baseAmountAtLimit,
+      filledBase: fill.filledBase,
+      unfilledBase: Math.max(0, baseAmountAtLimit - fill.filledBase),
+      quoteAmount: fill.quoteTotal,
+      quoteBudget: safeBudget,
+      unfilledQuote: fill.unfilledQuote,
+      avgPrice,
+      worstPrice,
+      priceLimit,
+      quoteLimit: safeBudget,
+      liquidityOk: fill.filledBase > 0 && baseAmountAtLimit > 0,
+      orderbookTimestamp: orderbook.timestamp || Date.now(),
+    };
+  }
+
+  const quoteLimit =
+    priceLimit != null ? priceLimit * baseAmount : null;
+
+  return {
+    amountType: 'base',
+    inputAmount: baseAmount,
+    baseAmount,
+    filledBase: fill.filledBase,
+    unfilledBase: fill.unfilledBase,
+    quoteAmount: fill.quoteTotal,
+    avgPrice,
+    worstPrice,
+    priceLimit,
+    quoteLimit,
+    liquidityOk: fill.filledBase > 0,
+    orderbookTimestamp: orderbook.timestamp || Date.now(),
+  };
+}
+
+function buildOfferCreateTx({ address, pair, side, baseAmount, quoteLimit }) {
+  const baseValue = pair.base === 'XRP' ? baseAmount : formatIouValue(baseAmount);
+  const quoteValue = pair.counter === 'XRP' ? quoteLimit : formatIouValue(quoteLimit);
+  if (!baseValue || !quoteValue) return null;
+
+  const takerGets = side === 'buy'
+    ? toAmount(pair.counter, pair.counterIssuer, quoteValue)
+    : toAmount(pair.base, pair.issuer, baseValue);
+  const takerPays = side === 'buy'
+    ? toAmount(pair.base, pair.issuer, baseValue)
+    : toAmount(pair.counter, pair.counterIssuer, quoteValue);
+
+  const flags = side === 'sell'
+    ? TF_IMMEDIATE_OR_CANCEL | TF_SELL
+    : TF_IMMEDIATE_OR_CANCEL;
+
+  return {
+    TransactionType: 'OfferCreate',
+    Account: address,
+    TakerGets: takerGets,
+    TakerPays: takerPays,
+    Flags: flags,
+  };
+}
+
+function createDexOrderId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `dex_${crypto.randomBytes(16).toString('hex')}`;
+}
+
+async function fetchTxOutcome(txHash) {
+  if (!txHash) return null;
+  try {
+    const response = await xrplRequest({ command: 'tx', transaction: txHash });
+    const result = response?.result || null;
+    if (!result) return null;
+    const validated = Boolean(result.validated);
+    const outcome = result?.meta?.TransactionResult || null;
+    const sequence = Number.isFinite(Number(result.Sequence)) ? Number(result.Sequence) : null;
+    return { validated, outcome, sequence };
+  } catch (error) {
+    if (error?.data?.error === 'txnNotFound') return null;
+    console.warn('⚠️ tx lookup failed', error?.message || error);
+    return null;
+  }
 }
 
 async function fetchXcsRlusdPrice() {
@@ -1699,6 +1961,510 @@ app.delete('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
   } catch (error) {
     console.error('❌ wallet/lines DELETE failed', error);
     res.status(500).json({ error: 'Failed to delete wallet line' });
+  }
+});
+
+// -------------------------------------------------------------------
+// DEX orders (XRPL market / IOC)
+// -------------------------------------------------------------------
+
+app.post('/dex/orders/preview', rateLimiters.dexPreview, async (req, res) => {
+  const { pair, side, baseAmount, quoteAmount, amountType, slippageBps } = req.body || {};
+  const normalizedSide = normalizeDexSide(side);
+  if (!normalizedSide) {
+    return res.status(400).json({ error: 'Invalid side (expected buy or sell)' });
+  }
+
+  const normalizedAmountType = String(amountType || 'base').trim().toLowerCase() === 'quote' ? 'quote' : 'base';
+  const parsedBaseAmount = Number.parseFloat(baseAmount);
+  const parsedQuoteAmount = Number.parseFloat(quoteAmount);
+  const parsedAmount = normalizedAmountType === 'quote' ? parsedQuoteAmount : parsedBaseAmount;
+  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    return res.status(400).json({ error: `Invalid ${normalizedAmountType}Amount value` });
+  }
+
+  const pairInfo = resolveDexPair(pair);
+  if (!pairInfo) {
+    return res.status(400).json({ error: 'Unsupported XRPL pair' });
+  }
+
+  const resolvedSlippageBps = resolveSlippageBps(slippageBps);
+
+  try {
+    const preview = await buildDexPreview({
+      pair: pairInfo,
+      side: normalizedSide,
+      baseAmount: normalizedAmountType === 'base' ? parsedBaseAmount : null,
+      quoteAmount: normalizedAmountType === 'quote' ? parsedQuoteAmount : null,
+      amountType: normalizedAmountType,
+      slippageBps: resolvedSlippageBps,
+    });
+
+    res.json({
+      pair: normalizePairInput(pair),
+      side: normalizedSide,
+      base: pairInfo.base,
+      quote: pairInfo.counter,
+      slippageBps: resolvedSlippageBps,
+      amountType: preview.amountType,
+      inputAmount: preview.inputAmount,
+      ...preview,
+    });
+  } catch (error) {
+    console.error('❌ dex/orders/preview failed', error);
+    res.status(500).json({ error: 'Failed to preview market order' });
+  }
+});
+
+app.post('/dex/orders', rateLimiters.dexOrders, async (req, res) => {
+  const {
+    address,
+    pair,
+    side,
+    baseAmount,
+    quoteAmount,
+    amountType,
+    slippageBps,
+    returnUrl,
+  } = req.body || {};
+  const normalizedSide = normalizeDexSide(side);
+  if (!normalizedSide) {
+    return res.status(400).json({ error: 'Invalid side (expected buy or sell)' });
+  }
+
+  if (!address || !isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  const normalizedAmountType = String(amountType || 'base').trim().toLowerCase() === 'quote' ? 'quote' : 'base';
+  const parsedBaseAmount = Number.parseFloat(baseAmount);
+  const parsedQuoteAmount = Number.parseFloat(quoteAmount);
+  const parsedAmount = normalizedAmountType === 'quote' ? parsedQuoteAmount : parsedBaseAmount;
+  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    return res.status(400).json({ error: `Invalid ${normalizedAmountType}Amount value` });
+  }
+
+  const pairInfo = resolveDexPair(pair);
+  if (!pairInfo) {
+    return res.status(400).json({ error: 'Unsupported XRPL pair' });
+  }
+
+  const resolvedSlippageBps = resolveSlippageBps(slippageBps);
+  const xumm = getXummClient();
+  if (!xumm) {
+    return res.status(500).json({ error: 'XUMM not configured' });
+  }
+
+  try {
+    const preview = await buildDexPreview({
+      pair: pairInfo,
+      side: normalizedSide,
+      baseAmount: normalizedAmountType === 'base' ? parsedBaseAmount : null,
+      quoteAmount: normalizedAmountType === 'quote' ? parsedQuoteAmount : null,
+      amountType: normalizedAmountType,
+      slippageBps: resolvedSlippageBps,
+    });
+
+    if (!preview.liquidityOk || !Number.isFinite(preview.quoteLimit) || preview.quoteLimit <= 0) {
+      return res.status(409).json({ error: 'Insufficient liquidity for market order' });
+    }
+
+    const txjson = buildOfferCreateTx({
+      address,
+      pair: pairInfo,
+      side: normalizedSide,
+      baseAmount: preview.baseAmount,
+      quoteLimit: preview.quoteLimit,
+    });
+    if (!txjson) {
+      return res.status(500).json({ error: 'Failed to build OfferCreate transaction' });
+    }
+
+    const payload = await xumm.payload.create({
+      txjson,
+      options: {
+        submit: true,
+        return_url: {
+          web: returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL,
+        },
+      },
+      custom_meta: {
+        identifier: `xcannes_order_${Date.now()}`,
+        blob: {
+          purpose: 'XCANNES DEX market order',
+          pair: normalizePairInput(pair),
+          side: normalizedSide,
+        },
+      },
+    });
+
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const now = new Date();
+    const orderId = createDexOrderId();
+    await walletDb.collection(DEX_ORDERS_COLLECTION).insertOne({
+      orderId,
+      address,
+      pair: normalizePairInput(pair),
+      base: pairInfo.base,
+      quote: pairInfo.counter,
+      side: normalizedSide,
+      type: 'market',
+      amountType: preview.amountType || normalizedAmountType,
+      inputAmount: preview.inputAmount ?? parsedAmount,
+      baseAmount: preview.baseAmount,
+      quoteLimit: preview.quoteLimit,
+      priceLimit: preview.priceLimit,
+      slippageBps: resolvedSlippageBps,
+      expectedQuote: preview.quoteAmount,
+      avgPrice: preview.avgPrice,
+      worstPrice: preview.worstPrice,
+      filledBaseEstimate: preview.filledBase,
+      status: 'pending_signature',
+      xummUuid: payload.uuid,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    res.json({
+      orderId,
+      uuid: payload.uuid,
+      qrUrl: payload.refs.qr_png,
+      qrSvg: payload.refs.qr_svg,
+      deepLink: payload.next.always,
+      websocket: payload.refs.websocket_status,
+      expiresIn: 300,
+      preview,
+    });
+  } catch (error) {
+    console.error('❌ dex/orders create failed', error);
+    res.status(500).json({ error: 'Failed to create market order' });
+  }
+});
+
+app.post('/dex/orders/confirm', rateLimiters.dexOrders, async (req, res) => {
+  const { orderId, uuid } = req.body || {};
+  if (!orderId || !uuid) {
+    return res.status(400).json({ error: 'Missing orderId or uuid' });
+  }
+
+  const xumm = getXummClient();
+  if (!xumm) {
+    return res.status(500).json({ error: 'XUMM not configured' });
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const collection = walletDb.collection(DEX_ORDERS_COLLECTION);
+    const existing = await collection.findOne({ orderId });
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+    if (existing.xummUuid && existing.xummUuid !== uuid) {
+      return res.status(409).json({ error: 'UUID mismatch for order' });
+    }
+
+    const payload = await xumm.payload.get(uuid);
+    if (!payload?.meta?.signed) {
+      return res.status(409).json({ error: 'Order not signed' });
+    }
+
+    const txHash = payload?.response?.txid || null;
+    const now = new Date();
+    const update = {
+      status: 'submitted',
+      signedAt: now,
+      updatedAt: now,
+      ...(txHash ? { txHash } : {}),
+    };
+
+    let outcome = null;
+    if (txHash) {
+      outcome = await fetchTxOutcome(txHash);
+      if (outcome?.validated) {
+        update.status = outcome.outcome === 'tesSUCCESS' ? 'filled' : 'failed';
+        if (Number.isFinite(outcome.sequence)) {
+          update.offerSequence = outcome.sequence;
+        }
+        update.validatedAt = now;
+      }
+    }
+
+    await collection.updateOne({ orderId }, { $set: update });
+    const updated = await collection.findOne({ orderId });
+
+    res.json({
+      success: true,
+      order: updated,
+      outcome: outcome || null,
+    });
+  } catch (error) {
+    console.error('❌ dex/orders confirm failed', error);
+    res.status(500).json({ error: 'Failed to confirm order' });
+  }
+});
+
+app.post('/dex/orders/cancel', rateLimiters.dexOrders, async (req, res) => {
+  const { orderId, address, offerSequence, returnUrl } = req.body || {};
+  if (!orderId || !address) {
+    return res.status(400).json({ error: 'Missing orderId or address' });
+  }
+  if (!isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  const xumm = getXummClient();
+  if (!xumm) {
+    return res.status(500).json({ error: 'XUMM not configured' });
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const collection = walletDb.collection(DEX_ORDERS_COLLECTION);
+    const existing = await collection.findOne({ orderId, address });
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    let resolvedOfferSequence = Number.isFinite(Number(offerSequence)) ? Number(offerSequence) : null;
+    if (!resolvedOfferSequence && Number.isFinite(Number(existing.offerSequence))) {
+      resolvedOfferSequence = Number(existing.offerSequence);
+    }
+
+    if (!resolvedOfferSequence && existing.txHash) {
+      const outcome = await fetchTxOutcome(existing.txHash);
+      if (Number.isFinite(outcome?.sequence)) {
+        resolvedOfferSequence = outcome.sequence;
+        await collection.updateOne(
+          { orderId },
+          { $set: { offerSequence: resolvedOfferSequence, updatedAt: new Date() } }
+        );
+      }
+    }
+
+    if (!resolvedOfferSequence) {
+      return res.status(409).json({ error: 'Offer sequence unavailable for cancel' });
+    }
+
+    const txjson = {
+      TransactionType: 'OfferCancel',
+      Account: address,
+      OfferSequence: resolvedOfferSequence,
+    };
+
+    const payload = await xumm.payload.create({
+      txjson,
+      options: {
+        submit: true,
+        return_url: {
+          web: returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL,
+        },
+      },
+      custom_meta: {
+        identifier: `xcannes_order_cancel_${Date.now()}`,
+        blob: {
+          purpose: 'XCANNES DEX cancel order',
+          orderId,
+        },
+      },
+    });
+
+    await collection.updateOne(
+      { orderId },
+      {
+        $set: {
+          status: 'cancel_pending',
+          cancelUuid: payload.uuid,
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    res.json({
+      orderId,
+      uuid: payload.uuid,
+      qrUrl: payload.refs.qr_png,
+      qrSvg: payload.refs.qr_svg,
+      deepLink: payload.next.always,
+      websocket: payload.refs.websocket_status,
+      expiresIn: 300,
+    });
+  } catch (error) {
+    console.error('❌ dex/orders cancel failed', error);
+    res.status(500).json({ error: 'Failed to cancel order' });
+  }
+});
+
+app.post('/dex/orders/cancel/confirm', rateLimiters.dexOrders, async (req, res) => {
+  const { orderId, uuid } = req.body || {};
+  if (!orderId || !uuid) {
+    return res.status(400).json({ error: 'Missing orderId or uuid' });
+  }
+
+  const xumm = getXummClient();
+  if (!xumm) {
+    return res.status(500).json({ error: 'XUMM not configured' });
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const collection = walletDb.collection(DEX_ORDERS_COLLECTION);
+    const existing = await collection.findOne({ orderId });
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+    if (existing.cancelUuid && existing.cancelUuid !== uuid) {
+      return res.status(409).json({ error: 'UUID mismatch for cancel request' });
+    }
+
+    const payload = await xumm.payload.get(uuid);
+    if (!payload?.meta?.signed) {
+      return res.status(409).json({ error: 'Cancel not signed' });
+    }
+
+    const txHash = payload?.response?.txid || null;
+    const now = new Date();
+    const update = {
+      status: 'cancel_submitted',
+      cancelSignedAt: now,
+      updatedAt: now,
+      ...(txHash ? { cancelTxHash: txHash } : {}),
+    };
+
+    let outcome = null;
+    if (txHash) {
+      outcome = await fetchTxOutcome(txHash);
+      if (outcome?.validated) {
+        update.status = outcome.outcome === 'tesSUCCESS' ? 'cancelled' : 'cancel_failed';
+        update.cancelValidatedAt = now;
+      }
+    }
+
+    await collection.updateOne({ orderId }, { $set: update });
+    const updated = await collection.findOne({ orderId });
+
+    res.json({
+      success: true,
+      order: updated,
+      outcome: outcome || null,
+    });
+  } catch (error) {
+    console.error('❌ dex/orders cancel confirm failed', error);
+    res.status(500).json({ error: 'Failed to confirm cancel' });
+  }
+});
+
+app.get('/dex/orders', rateLimiters.dexOrders, async (req, res) => {
+  const { address, pair, status, limit, cursor, refresh } = req.query || {};
+  if (!address || !isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  const safeLimit = Number.isFinite(Number.parseInt(limit, 10))
+    ? Math.min(Math.max(Number.parseInt(limit, 10), 1), 50)
+    : 20;
+
+  const filter = { address };
+  if (pair) {
+    filter.pair = normalizePairInput(pair);
+  }
+  if (status) {
+    filter.status = String(status || '').trim();
+  }
+
+  if (cursor) {
+    try {
+      filter._id = { $lt: new ObjectId(String(cursor)) };
+    } catch {
+      return res.status(400).json({ error: 'Invalid cursor format' });
+    }
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const collection = walletDb.collection(DEX_ORDERS_COLLECTION);
+    const raw = await collection
+      .find(filter)
+      .sort({ _id: -1 })
+      .limit(safeLimit + 1)
+      .toArray();
+
+    const hasMore = raw.length > safeLimit;
+    const orders = hasMore ? raw.slice(0, safeLimit) : raw;
+    const nextCursor = hasMore && orders.length > 0 ? String(orders[orders.length - 1]._id) : null;
+
+    const shouldRefresh = String(refresh || '').trim() === '1';
+    if (shouldRefresh) {
+      for (const order of orders) {
+        if (order.status === 'submitted' && order.txHash) {
+          const outcome = await fetchTxOutcome(order.txHash);
+          if (outcome?.validated) {
+            await collection.updateOne(
+              { orderId: order.orderId },
+              {
+                $set: {
+                  status: outcome.outcome === 'tesSUCCESS' ? 'filled' : 'failed',
+                  offerSequence: Number.isFinite(outcome.sequence) ? outcome.sequence : order.offerSequence || null,
+                  validatedAt: new Date(),
+                  updatedAt: new Date(),
+                },
+              }
+            );
+          }
+        } else if (order.status === 'cancel_submitted' && order.cancelTxHash) {
+          const outcome = await fetchTxOutcome(order.cancelTxHash);
+          if (outcome?.validated) {
+            await collection.updateOne(
+              { orderId: order.orderId },
+              {
+                $set: {
+                  status: outcome.outcome === 'tesSUCCESS' ? 'cancelled' : 'cancel_failed',
+                  cancelValidatedAt: new Date(),
+                  updatedAt: new Date(),
+                },
+              }
+            );
+          }
+        }
+      }
+    }
+
+    const refreshedOrders = shouldRefresh
+      ? await collection
+          .find(filter)
+          .sort({ _id: -1 })
+          .limit(safeLimit)
+          .toArray()
+      : orders;
+
+    res.json({
+      address,
+      orders: refreshedOrders,
+      hasMore,
+      cursorNext: nextCursor,
+    });
+  } catch (error) {
+    console.error('❌ dex/orders list failed', error);
+    res.status(500).json({ error: 'Failed to fetch orders' });
   }
 });
 

@@ -219,6 +219,12 @@ class MongoDBClient {
         const walletXrplSyncState = walletDb.collection('wallet_xrpl_sync_state');
         await walletXrplSyncState.createIndex({ address: 1 }, { unique: true });
         await walletXrplSyncState.createIndex({ updatedAt: -1 });
+
+        const walletDexOrders = walletDb.collection('wallet_dex_orders');
+        await walletDexOrders.createIndex({ orderId: 1 }, { unique: true });
+        await walletDexOrders.createIndex({ address: 1, createdAt: -1 });
+        await walletDexOrders.createIndex({ address: 1, status: 1, createdAt: -1 });
+        await walletDexOrders.createIndex({ address: 1, pair: 1, createdAt: -1 });
       }
 
       console.log('✅ Indexes créés avec succès');
