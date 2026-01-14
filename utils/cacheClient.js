@@ -3,11 +3,16 @@ const { createClient } = require('redis');
 const DEFAULT_TTL_SECONDS = parseInt(process.env.CACHE_DEFAULT_TTL || '10', 10);
 const redisUrl = process.env.REDIS_URL || null;
 const CACHE_LATENCY_LOG_ENABLED = (process.env.LOG_CACHE_LATENCY || process.env.LOG_LATENCY) === 'true';
+const MEMORY_CACHE_MAX_ENTRIES = parseInt(process.env.CACHE_MEMORY_MAX_ENTRIES || '5000', 10);
+const MEMORY_CACHE_CLEANUP_INTERVAL_MS = parseInt(process.env.CACHE_MEMORY_CLEANUP_INTERVAL_MS || '10000', 10);
+const REDIS_FALLBACK_WARN_INTERVAL_MS = parseInt(process.env.REDIS_FALLBACK_WARN_INTERVAL_MS || '30000', 10);
 
 const memoryStore = new Map();
 const memoryExpiry = new Map();
 
 let clientPromise = null;
+let lastMemoryCleanup = 0;
+let lastRedisFallbackWarn = 0;
 
 function logCacheLatency(operation, { durationMs, backend, key, degraded, error }) {
   if (!CACHE_LATENCY_LOG_ENABLED) return;
@@ -26,8 +31,7 @@ function logCacheLatency(operation, { durationMs, backend, key, degraded, error 
   console.info(JSON.stringify(payload));
 }
 
-function cleanupMemoryStore() {
-  const now = Date.now();
+function cleanupMemoryStore(now = Date.now()) {
   for (const [key, expiresAt] of memoryExpiry.entries()) {
     if (expiresAt <= now) {
       memoryExpiry.delete(key);
@@ -36,9 +40,36 @@ function cleanupMemoryStore() {
   }
 }
 
+function maybeCleanupMemoryStore() {
+  const now = Date.now();
+  if (now - lastMemoryCleanup < MEMORY_CACHE_CLEANUP_INTERVAL_MS && memoryStore.size <= MEMORY_CACHE_MAX_ENTRIES) {
+    return;
+  }
+  lastMemoryCleanup = now;
+  cleanupMemoryStore(now);
+
+  if (MEMORY_CACHE_MAX_ENTRIES > 0 && memoryStore.size > MEMORY_CACHE_MAX_ENTRIES) {
+    const overflow = memoryStore.size - MEMORY_CACHE_MAX_ENTRIES;
+    const keys = memoryStore.keys();
+    for (let i = 0; i < overflow; i += 1) {
+      const key = keys.next().value;
+      if (key == null) break;
+      memoryStore.delete(key);
+      memoryExpiry.delete(key);
+    }
+  }
+}
+
+function warnRedisFallback(message) {
+  const now = Date.now();
+  if (now - lastRedisFallbackWarn < REDIS_FALLBACK_WARN_INTERVAL_MS) return;
+  lastRedisFallbackWarn = now;
+  console.warn(message);
+}
+
 function initRedisClient() {
   if (!redisUrl) {
-    console.warn('⚠️ REDIS_URL manquant, cache mémoire uniquement');
+    warnRedisFallback('⚠️ REDIS_URL manquant, cache mémoire uniquement');
     return null;
   }
 
@@ -105,8 +136,8 @@ async function setJSON(key, value, ttlSeconds = DEFAULT_TTL_SECONDS) {
     return true;
   }
 
-  console.warn(`⚠️ Redis indisponible, utilisation cache mémoire pour ${key}`);
-  cleanupMemoryStore();
+  warnRedisFallback(`⚠️ Redis indisponible, utilisation cache mémoire`);
+  maybeCleanupMemoryStore();
   memoryStore.set(key, payload);
   if (ttlSeconds) {
     memoryExpiry.set(key, Date.now() + ttlSeconds * 1000);
@@ -133,8 +164,8 @@ async function getJSON(key) {
       key,
     });
   } else {
-    console.warn(`⚠️ Lecture cache mémoire pour ${key} (Redis indisponible)`);
-    cleanupMemoryStore();
+    warnRedisFallback('⚠️ Lecture cache mémoire (Redis indisponible)');
+    maybeCleanupMemoryStore();
     raw = memoryStore.get(key);
     logCacheLatency('getJSON', {
       durationMs: Date.now() - start,
@@ -178,7 +209,7 @@ async function publish(channel, message) {
     return true;
   }
 
-  console.warn(`⚠️ Impossible de publier ${channel}, Redis indisponible (cache mémoire)`);
+  warnRedisFallback('⚠️ Redis indisponible, publication cache mémoire impossible');
   logCacheLatency('publish', {
     durationMs: Date.now() - start,
     backend: 'memory',
@@ -191,7 +222,7 @@ async function publish(channel, message) {
 async function createSubscriber(channels, handler, { pattern = false } = {}) {
   const cli = await getClient();
   if (!cli) {
-    console.warn('⚠️ Redis indisponible, abonnement impossible');
+    warnRedisFallback('⚠️ Redis indisponible, abonnement impossible');
     return null;
   }
 

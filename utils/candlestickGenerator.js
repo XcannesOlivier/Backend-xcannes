@@ -1,6 +1,8 @@
 const { connectXRPL } = require('../services/xrplClient');
 const { parseAmount } = require('./xrplHelpers');
 
+const CANDLESTICK_DEBUG = (process.env.CANDLESTICK_DEBUG || process.env.DEBUG_LOGS) === 'true';
+
 /**
  * 📊 CANDLESTICK GENERATOR - LEGACY / FALLBACK SYSTEM
  * 
@@ -70,7 +72,9 @@ class CandlestickGenerator {
     
     // Si ce sont déjà des candles formatées depuis MongoDB
     if (data.length > 0 && data[0].open !== undefined) {
-      console.log(`✅ Utilisation de ${data.length} bougies MongoDB pour ${pair.base}/${pair.counter}`);
+      if (CANDLESTICK_DEBUG) {
+        console.log(`✅ Utilisation de ${data.length} bougies MongoDB pour ${pair.base}/${pair.counter}`);
+      }
       // Filtrer et limiter
       return data
         .filter(c => c.time >= startTime)
@@ -87,7 +91,9 @@ class CandlestickGenerator {
     
     // Si ce sont des trades, construire les candles
     if (data.length > 0) {
-      console.log(`✅ Construction candles depuis ${data.length} trades pour ${pair.base}/${pair.counter}`);
+      if (CANDLESTICK_DEBUG) {
+        console.log(`✅ Construction candles depuis ${data.length} trades pour ${pair.base}/${pair.counter}`);
+      }
       return this.buildCandlesFromTrades(data, intervalSeconds, startTime, limit);
     }
     
@@ -104,7 +110,9 @@ class CandlestickGenerator {
   // Cette fonction n'est appelée QUE si MongoDB.candles_* est vide (paires sans volume)
   // Conservée pour compatibilité et robustesse (plan B si MongoDB crash)
   buildCandlesFromTrades(trades, intervalSeconds, startTime, limit) {
-    console.log(`🏗️  buildCandlesFromTrades (FALLBACK): ${trades.length} trades, premier trade volume=${trades[0]?.volume}`);
+    if (CANDLESTICK_DEBUG) {
+      console.log(`🏗️  buildCandlesFromTrades (FALLBACK): ${trades.length} trades, premier trade volume=${trades[0]?.volume}`);
+    }
     const candles = [];
     const candleMap = new Map();
 
@@ -146,7 +154,9 @@ class CandlestickGenerator {
     // Convertir la map en array et trier par temps
     const sortedCandles = Array.from(candleMap.values()).sort((a, b) => a.time - b.time);
     
-    console.log(`📊 ${sortedCandles.length} bougies créées, dernière volume=${sortedCandles[sortedCandles.length-1]?.volume}`);
+    if (CANDLESTICK_DEBUG) {
+      console.log(`📊 ${sortedCandles.length} bougies créées, dernière volume=${sortedCandles[sortedCandles.length - 1]?.volume}`);
+    }
     
     // Retourner les dernières 'limit' bougies
     const finalCandles = sortedCandles.slice(-limit);
@@ -173,7 +183,9 @@ class CandlestickGenerator {
         const startDate = new Date(startTime * 1000);
         const endDate = new Date(endTime * 1000);
         
-        console.log(`🔍 Recherche trades MongoDB pour ${pairKey}: ${startDate.toISOString()} → ${endDate.toISOString()}`);
+        if (CANDLESTICK_DEBUG) {
+          console.log(`🔍 Recherche trades MongoDB pour ${pairKey}: ${startDate.toISOString()} → ${endDate.toISOString()}`);
+        }
         
         const query = {
           symbol: pairKey,
@@ -191,13 +203,17 @@ class CandlestickGenerator {
           .toArray();
         
         if (mongoTrades.length > 0) {
-          console.log(`✅ ${mongoTrades.length} trades trouvés dans MongoDB pour ${pairKey}`);
+          if (CANDLESTICK_DEBUG) {
+            console.log(`✅ ${mongoTrades.length} trades trouvés dans MongoDB pour ${pairKey}`);
+          }
           const mappedTrades = mongoTrades.map(t => ({
             timestamp: Math.floor(new Date(t.timestamp).getTime() / 1000),
             price: parseFloat(t.price),
             volume: parseFloat(t.volume || t.amount || 0)
           }));
-          console.log(`📊 Premier trade mappé: timestamp=${mappedTrades[0].timestamp}, price=${mappedTrades[0].price}, volume=${mappedTrades[0].volume}`);
+          if (CANDLESTICK_DEBUG) {
+            console.log(`📊 Premier trade mappé: timestamp=${mappedTrades[0].timestamp}, price=${mappedTrades[0].price}, volume=${mappedTrades[0].volume}`);
+          }
           return mappedTrades;
         }
         
@@ -211,14 +227,20 @@ class CandlestickGenerator {
           .toArray();
         
         if (existingCandles.length > 0) {
-          console.log(`✅ ${existingCandles.length} bougies trouvées dans MongoDB pour ${pairKey}`);
+          if (CANDLESTICK_DEBUG) {
+            console.log(`✅ ${existingCandles.length} bougies trouvées dans MongoDB pour ${pairKey}`);
+          }
           // Retourner directement les candles existantes
           return existingCandles;
         }
-        
-        console.log(`ℹ️  Aucune donnée MongoDB trouvée pour ${pairKey} entre ${startTime} et ${endTime}`);
+
+        if (CANDLESTICK_DEBUG) {
+          console.log(`ℹ️  Aucune donnée MongoDB trouvée pour ${pairKey} entre ${startTime} et ${endTime}`);
+        }
       } else {
-        console.log('⚠️  MongoDB non connecté');
+        if (CANDLESTICK_DEBUG) {
+          console.log('⚠️  MongoDB non connecté');
+        }
       }
       
     } catch (error) {

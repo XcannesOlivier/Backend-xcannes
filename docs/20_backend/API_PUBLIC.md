@@ -28,6 +28,7 @@ Voir aussi `docs/20_backend/MARKET_DATA_API.md`.
 ## Wallet (allocations RLUSD / currency lines)
 
 Ces endpoints manipulent des allocations **off-chain** (Mongo) et tentent de vérifier la cohérence vs RLUSD on-chain.
+Les mutations exigent une signature Xumm/Xaman valide (`xummUuid`) liée à l'`address`.
 
 - `GET /wallet/currency-lines?address=r...`
 - `POST /wallet/currency-lines`
@@ -36,6 +37,7 @@ Ces endpoints manipulent des allocations **off-chain** (Mongo) et tentent de vé
 - `GET /wallet/convert/quote?...`
 - `GET /wallet/statement?...`
 - `GET /wallet/xrpl/payments?...`
+ - `POST /wallet/pending-allocations/activate`
 
 ## Wallet (lignes UX “legacy”)
 
@@ -48,4 +50,3 @@ Ces endpoints manipulent des allocations **off-chain** (Mongo) et tentent de vé
 Rate limiting mémoire configurable par variables :
 - `RATE_LIMIT_*_WINDOW_MS`
 - `RATE_LIMIT_*_MAX`
-

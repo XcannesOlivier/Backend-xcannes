@@ -3,11 +3,10 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 const express = require('express');
 const cors = require('cors');
 const { XummSdk } = require('xumm-sdk');
-const { Client: XrplClient } = require('xrpl');
 const crypto = require('crypto');
 const { ObjectId } = require('mongodb');
 
-const { xrplRequest } = require('./xrplClient');
+const { xrplRequest, xrplRequestOnServer } = require('./xrplClient');
 const { getJSON } = require('../utils/cacheClient');
 const { mongoClient } = require('../utils/mongoClient');
 const { toAmount } = require('../utils/currency');
@@ -85,6 +84,91 @@ function resolveIntEnv(name, fallback) {
   if (!value) return fallback;
   const parsed = parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const XUMM_SIGNATURE_MAX_AGE_SEC = resolveIntEnv('XUMM_SIGNATURE_MAX_AGE_SEC', 0);
+
+function resolveXummPayloadUuid(req) {
+  const headerValue = req?.headers?.['xumm-uuid'] || req?.headers?.['xumm-payload-uuid'];
+  const bodyValue = req?.body?.xummUuid || req?.body?.xummPayloadUuid;
+  const queryValue = req?.query?.xummUuid || req?.query?.xummPayloadUuid;
+  const value = headerValue || bodyValue || queryValue;
+  const trimmed = String(value || '').trim();
+  return trimmed ? trimmed : null;
+}
+
+function extractXummAccount(payload) {
+  const account = payload?.response?.account || payload?.response?.signer || payload?.response?.user;
+  const trimmed = String(account || '').trim();
+  return trimmed || null;
+}
+
+function parseXummPayloadTimestamp(payload) {
+  const candidates = [
+    payload?.meta?.resolved_at,
+    payload?.meta?.signed_at,
+    payload?.meta?.created_at,
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const parsed = Date.parse(candidate);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+async function requireXummSignature({ req, res, address }) {
+  const xumm = getXummClient();
+  if (!xumm) {
+    res.status(503).json({ error: 'XUMM not configured' });
+    return null;
+  }
+
+  const uuid = resolveXummPayloadUuid(req);
+  if (!uuid) {
+    res.status(401).json({ error: 'Missing XUMM payload uuid' });
+    return null;
+  }
+
+  let payload;
+  try {
+    payload = await xumm.payload.get(uuid);
+  } catch (error) {
+    console.error('❌ xumm payload lookup failed', error);
+    res.status(502).json({ error: 'Failed to verify XUMM signature' });
+    return null;
+  }
+
+  if (!payload?.meta?.signed) {
+    res.status(401).json({ error: 'XUMM signature not confirmed' });
+    return null;
+  }
+
+  if (payload?.meta?.expired) {
+    res.status(401).json({ error: 'XUMM payload expired' });
+    return null;
+  }
+
+  const signedAccount = extractXummAccount(payload);
+  if (!signedAccount) {
+    res.status(401).json({ error: 'XUMM payload missing account' });
+    return null;
+  }
+
+  if (address && signedAccount !== address) {
+    res.status(403).json({ error: 'XUMM signature does not match address' });
+    return null;
+  }
+
+  if (XUMM_SIGNATURE_MAX_AGE_SEC > 0) {
+    const signedAt = parseXummPayloadTimestamp(payload);
+    if (signedAt && Date.now() - signedAt > XUMM_SIGNATURE_MAX_AGE_SEC * 1000) {
+      res.status(401).json({ error: 'XUMM signature is too old' });
+      return null;
+    }
+  }
+
+  return { uuid, account: signedAccount, payload };
 }
 
 const MARKET_DATA_BASE_URL = process.env.MARKET_DATA_BASE_URL || 'http://127.0.0.1:3003';
@@ -580,10 +664,11 @@ app.post('/xumm/sign', rateLimiters.xummSign, async (req, res) => {
   }
 
   try {
+    const isSignIn = txjson?.TransactionType === 'SignIn';
     const payload = await xumm.payload.create({
       txjson,
       options: {
-        submit: true,
+        submit: !isSignIn,
         return_url: {
           web: returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL,
         },
@@ -618,13 +703,19 @@ app.get('/xumm/balance', rateLimiters.balance, async (req, res) => {
     return res.status(400).json({ error: 'Invalid XRPL address format' });
   }
 
-  const client = new XrplClient(XRPL_NETWORK);
   try {
-    await client.connect();
-    const accountInfo = await client.request({ command: 'account_info', account: address, ledger_index: 'validated' });
+    const accountInfo = await xrplRequestOnServer(XRPL_NETWORK, {
+      command: 'account_info',
+      account: address,
+      ledger_index: 'validated',
+    });
     const xrpBalance = parseFloat(accountInfo.result.account_data.Balance) / 1_000_000;
 
-    const accountLines = await client.request({ command: 'account_lines', account: address, ledger_index: 'validated' });
+    const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
+      command: 'account_lines',
+      account: address,
+      ledger_index: 'validated',
+    });
     const tokens = accountLines.result.lines.map(line => ({
       currency: line.currency,
       value: parseFloat(line.balance),
@@ -644,10 +735,6 @@ app.get('/xumm/balance', rateLimiters.balance, async (req, res) => {
     }
     console.error('❌ xumm/balance failed', error);
     res.status(500).json({ error: 'Failed to fetch balance', message: error.message });
-  } finally {
-    if (client.isConnected()) {
-      await client.disconnect();
-    }
   }
 });
 
@@ -1008,25 +1095,17 @@ async function fetchXcsRlusdPrice() {
 }
 
 async function fetchRlusdOnChainBalance(address) {
-  const client = new XrplClient(XRPL_NETWORK);
-  try {
-    await client.connect();
-    const accountLines = await client.request({
-      command: 'account_lines',
-      account: address,
-      ledger_index: 'validated',
-    });
+  const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
+    command: 'account_lines',
+    account: address,
+    ledger_index: 'validated',
+  });
 
-    const lines = accountLines?.result?.lines || [];
-    return extractRlusdBalanceFromAccountLines(lines, {
-      issuer: RLUSD_ISSUER,
-      currencyCode: 'RLUSD',
-    });
-  } finally {
-    if (client.isConnected()) {
-      await client.disconnect();
-    }
-  }
+  const lines = accountLines?.result?.lines || [];
+  return extractRlusdBalanceFromAccountLines(lines, {
+    issuer: RLUSD_ISSUER,
+    currencyCode: 'RLUSD',
+  });
 }
 
 function isValidXrplAddress(address) {
@@ -1047,7 +1126,6 @@ app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, 
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
     await touchWalletAddress(walletDb, address);
 
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
@@ -1115,12 +1193,13 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
     return res.status(400).json({ error: 'Invalid fxSource value (expected PYTH or FAWAZ)' });
   }
 
+  if (!(await requireXummSignature({ req, res, address }))) return;
+
   try {
     const walletDb = await mongoClient.connectWallet();
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
     await touchWalletAddress(walletDb, address);
 
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
@@ -1281,12 +1360,13 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
     return res.status(400).json({ error: 'Invalid toFxSource value (expected PYTH or FAWAZ)' });
   }
 
+  if (!(await requireXummSignature({ req, res, address }))) return;
+
   try {
     const walletDb = await mongoClient.connectWallet();
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
     await touchWalletAddress(walletDb, address);
 
     let rlusdOnChain;
@@ -1796,6 +1876,8 @@ app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (re
     return res.status(400).json({ error: 'Invalid currencyCode format' });
   }
 
+  if (!(await requireXummSignature({ req, res, address }))) return;
+
   try {
     const walletDb = await mongoClient.connectWallet();
     if (!walletDb) {
@@ -1950,6 +2032,8 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
   if (!normalizedCurrency || normalizedCurrency.length < 2 || normalizedCurrency.length > 12) {
     return res.status(400).json({ error: 'Invalid currencyCode format' });
   }
+
+  if (!(await requireXummSignature({ req, res, address }))) return;
 
   try {
     const walletDb = await mongoClient.connectWallet();
@@ -2173,6 +2257,8 @@ app.post('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
     return res.status(400).json({ error: 'Invalid lockedXcs value' });
   }
 
+  if (!(await requireXummSignature({ req, res, address }))) return;
+
   try {
     const walletDb = await mongoClient.connectWallet();
     if (!walletDb) {
@@ -2219,6 +2305,8 @@ app.delete('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
   }
 
   const normalizedCurrency = String(currencyCode).toUpperCase();
+
+  if (!(await requireXummSignature({ req, res, address }))) return;
 
   try {
     const walletDb = await mongoClient.connectWallet();

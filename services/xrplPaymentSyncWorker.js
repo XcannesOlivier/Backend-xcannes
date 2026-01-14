@@ -1,7 +1,7 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 
-const { Client: XrplClient } = require('xrpl');
 const { mongoClient } = require('../utils/mongoClient');
+const { xrplRequestOnServer } = require('./xrplClient');
 
 const {
   parsePaymentForAddress,
@@ -401,7 +401,7 @@ async function applyOutgoingRlusdDebit({ walletDb, payment }) {
   }
 }
 
-async function syncAddressPayments({ client, walletDb, address }) {
+async function syncAddressPayments({ walletDb, address }) {
   const state = await loadSyncState(walletDb, address);
   const lastLedgerIndex = Number.parseInt(state?.lastLedgerIndex, 10);
 
@@ -413,7 +413,7 @@ async function syncAddressPayments({ client, walletDb, address }) {
   const incremental = Number.isFinite(lastLedgerIndex) && lastLedgerIndex > 0;
 
   if (!incremental) {
-    const response = await client.request({
+    const response = await xrplRequestOnServer(XRPL_NETWORK, {
       command: 'account_tx',
       account: address,
       ledger_index_min: -1,
@@ -480,7 +480,7 @@ async function syncAddressPayments({ client, walletDb, address }) {
 
   let page = 0;
   while (page < MAX_PAGES_PER_ADDRESS) {
-    const response = await client.request({
+    const response = await xrplRequestOnServer(XRPL_NETWORK, {
       command: 'account_tx',
       account: address,
       ledger_index_min: lastLedgerIndex + 1,
@@ -566,24 +566,16 @@ async function runOnce() {
     return;
   }
 
-  const client = new XrplClient(XRPL_NETWORK);
-  await client.connect();
-  try {
-    for (const address of addresses) {
-      try {
-        const result = await syncAddressPayments({ client, walletDb, address });
-        console.log(
-          `✅ XRPL Payment Sync [${address.slice(0, 8)}...${address.slice(-6)}] mode=${result.mode} processed=${result.processed} inserted=${result.inserted} lastLedger=${result.lastLedgerIndex}`
-        );
-      } catch (error) {
-        console.error(`❌ XRPL Payment Sync failed for ${address}`, error?.message || error);
-      }
-      await sleep(150);
+  for (const address of addresses) {
+    try {
+      const result = await syncAddressPayments({ walletDb, address });
+      console.log(
+        `✅ XRPL Payment Sync [${address.slice(0, 8)}...${address.slice(-6)}] mode=${result.mode} processed=${result.processed} inserted=${result.inserted} lastLedger=${result.lastLedgerIndex}`
+      );
+    } catch (error) {
+      console.error(`❌ XRPL Payment Sync failed for ${address}`, error?.message || error);
     }
-  } finally {
-    if (client.isConnected()) {
-      await client.disconnect();
-    }
+    await sleep(150);
   }
 }
 

@@ -2,6 +2,8 @@ const { createSubscriber } = require('./cacheClient');
 const settings = require('../config/settings.json');
 const { mongoClient } = require('./mongoClient');
 
+const TRADE_TRACKER_LOG_TRADES = (process.env.LOG_TRADE_TRACKER || process.env.DEBUG_LOGS) === 'true';
+
 /**
  * Tracker des trades en temps réel depuis XRPL
  * Écoute les transactions et stocke l'historique
@@ -138,7 +140,9 @@ class TradeTracker {
       trades.pop();
     }
 
-    console.log(`💱 Trade ${pairKey}: ${trade.side.toUpperCase()} ${trade.amount.toFixed(4)} @ ${trade.price.toFixed(6)}`);
+    if (TRADE_TRACKER_LOG_TRADES) {
+      console.log(`💱 Trade ${pairKey}: ${trade.side.toUpperCase()} ${trade.amount.toFixed(4)} @ ${trade.price.toFixed(6)}`);
+    }
   }
 
   updateStats24h(pair, trade) {
