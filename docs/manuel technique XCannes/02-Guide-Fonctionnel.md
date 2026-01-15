@@ -886,8 +886,8 @@ Pour utiliser XCANNES, vous devez :
 │                                                                 │
 │              [Activer la ligne de devise]                       │
 │                                                                 │
-│  ⚠️ Activer une ligne implique un verrouillage de 0.20 XCS     │
-│     (via séquestre).                                            │
+│  ⚠️ Activer une ligne implique un paiement de 0.20 XCS         │
+│     (paiement on-chain).                                        │
 ├─────────────────────────────────────────────────────────────────┤
 │  Lignes de devises (allocations RLUSD)              [Rafraîchir]│
 │  ┌─────────────┬─────────────┬─────────────┐                   │
@@ -915,7 +915,7 @@ Pour utiliser XCANNES, vous devez :
 
 **Coût d'activation :**
 
-- ⚠️ **0.20 XCS** séquestrés par ligne de devise activée
+- ⚠️ **0.20 XCS** payés par ligne de devise activée (wallet XCANNES)
 
 **Actions disponibles :**
 

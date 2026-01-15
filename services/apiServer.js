@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { ObjectId } = require('mongodb');
 
 const { xrplRequest, xrplRequestOnServer } = require('./xrplClient');
+const { normalizeXrplCurrency } = require('./xrplPayments');
 const { getJSON } = require('../utils/cacheClient');
 const { mongoClient } = require('../utils/mongoClient');
 const { toAmount } = require('../utils/currency');
@@ -86,7 +87,7 @@ function resolveIntEnv(name, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-const XUMM_SIGNATURE_MAX_AGE_SEC = resolveIntEnv('XUMM_SIGNATURE_MAX_AGE_SEC', 0);
+const XUMM_SIGNATURE_MAX_AGE_SEC = resolveIntEnv('XUMM_SIGNATURE_MAX_AGE_SEC', 300);
 
 function resolveXummPayloadUuid(req) {
   const headerValue = req?.headers?.['xumm-uuid'] || req?.headers?.['xumm-payload-uuid'];
@@ -117,7 +118,7 @@ function parseXummPayloadTimestamp(payload) {
   return null;
 }
 
-async function requireXummSignature({ req, res, address }) {
+async function requireXummSignature({ req, res, address, expectedAction, maxAgeSec }) {
   const xumm = getXummClient();
   if (!xumm) {
     res.status(503).json({ error: 'XUMM not configured' });
@@ -160,9 +161,32 @@ async function requireXummSignature({ req, res, address }) {
     return null;
   }
 
-  if (XUMM_SIGNATURE_MAX_AGE_SEC > 0) {
+  const expectedActions = Array.isArray(expectedAction)
+    ? expectedAction.map((value) => String(value || '').trim()).filter(Boolean)
+    : expectedAction
+    ? [String(expectedAction || '').trim()].filter(Boolean)
+    : [];
+
+  if (expectedActions.length > 0) {
+    const payloadAction = String(payload?.custom_meta?.blob?.action || '').trim();
+    if (!payloadAction) {
+      res.status(403).json({ error: 'XUMM action missing' });
+      return null;
+    }
+    if (!expectedActions.includes(payloadAction)) {
+      res.status(403).json({ error: 'XUMM action mismatch' });
+      return null;
+    }
+  }
+
+  const maxAge = Number.isFinite(maxAgeSec) && maxAgeSec > 0 ? maxAgeSec : XUMM_SIGNATURE_MAX_AGE_SEC;
+  if (maxAge > 0) {
     const signedAt = parseXummPayloadTimestamp(payload);
-    if (signedAt && Date.now() - signedAt > XUMM_SIGNATURE_MAX_AGE_SEC * 1000) {
+    if (!signedAt) {
+      res.status(401).json({ error: 'XUMM signature timestamp missing' });
+      return null;
+    }
+    if (Date.now() - signedAt > maxAge * 1000) {
       res.status(401).json({ error: 'XUMM signature is too old' });
       return null;
     }
@@ -658,13 +682,18 @@ app.post('/xumm/sign', rateLimiters.xummSign, async (req, res) => {
     return res.status(500).json({ error: 'XUMM not configured' });
   }
 
-  const { txjson, userToken, returnUrl } = req.body || {};
+  const { txjson, userToken, returnUrl, action } = req.body || {};
   if (!txjson) {
     return res.status(400).json({ error: 'Missing txjson parameter' });
   }
 
   try {
     const isSignIn = txjson?.TransactionType === 'SignIn';
+    const normalizedAction = typeof action === 'string' ? action.trim() : '';
+    const metaBlob = {
+      purpose: 'Sign transaction on XCANNES DEX',
+      ...(normalizedAction ? { action: normalizedAction } : {}),
+    };
     const payload = await xumm.payload.create({
       txjson,
       options: {
@@ -675,7 +704,7 @@ app.post('/xumm/sign', rateLimiters.xummSign, async (req, res) => {
       },
       custom_meta: {
         identifier: `xcannes_tx_${Date.now()}`,
-        blob: { purpose: 'Sign transaction on XCANNES DEX' },
+        blob: metaBlob,
       },
       ...(userToken && { user_token: userToken }),
     });
@@ -792,6 +821,84 @@ function resolveFloatEnv(name, fallback) {
   const parsed = Number.parseFloat(raw);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
+
+function extractXummTxjson(payload) {
+  return payload?.payload?.txjson || payload?.txjson || payload?.request?.txjson || null;
+}
+
+function parseIssuedAmount(amount) {
+  if (!amount || typeof amount !== 'object') return null;
+  const currencyCode = normalizeXrplCurrency(amount.currency);
+  const issuer = String(amount.issuer || '').trim();
+  const value = Number.parseFloat(amount.value);
+  if (!currencyCode || !issuer || !Number.isFinite(value)) return null;
+  return { currencyCode, issuer, value };
+}
+
+function validateActivationFeePayment(payload, { address, destination, minAmount, issuer }) {
+  const txjson = extractXummTxjson(payload);
+  if (!txjson || String(txjson.TransactionType || '') !== 'Payment') {
+    return { ok: false, error: 'Activation fee payment required' };
+  }
+
+  if (address && txjson.Account && String(txjson.Account).trim() !== address) {
+    return { ok: false, error: 'Activation payment account mismatch' };
+  }
+
+  if (!destination) {
+    return { ok: false, error: 'Activation wallet not configured' };
+  }
+
+  if (String(txjson.Destination || '').trim() !== destination) {
+    return { ok: false, error: 'Activation fee must be paid to XCANNES wallet' };
+  }
+
+  const amount = parseIssuedAmount(txjson.Amount);
+  if (!amount) {
+    return { ok: false, error: 'Activation fee must be paid in XCS' };
+  }
+
+  if (amount.currencyCode !== 'XCS') {
+    return { ok: false, error: 'Activation fee must be paid in XCS' };
+  }
+
+  if (issuer && amount.issuer !== issuer) {
+    return { ok: false, error: 'Activation fee issuer mismatch' };
+  }
+
+  const min = Number(minAmount);
+  if (Number.isFinite(min) && min > 0) {
+    const epsilon = 1e-9;
+    if (amount.value + epsilon < min) {
+      return { ok: false, error: `Activation fee must be at least ${min} XCS` };
+    }
+  }
+
+  return { ok: true };
+}
+
+const DEFAULT_ACTIVATION_FEE_XCS = 0.2;
+const ACTIVATION_FEE_XCS = resolveFloatEnv(
+  'WALLET_ACTIVATION_FEE_XCS',
+  DEFAULT_ACTIVATION_FEE_XCS
+);
+const WALLET_LINE_MIN_LOCKED_XCS = resolveFloatEnv(
+  'WALLET_LINE_MIN_LOCKED_XCS',
+  ACTIVATION_FEE_XCS
+);
+const WALLET_LINE_DEFAULT_LOCKED_XCS = resolveFloatEnv(
+  'WALLET_LINE_DEFAULT_LOCKED_XCS',
+  WALLET_LINE_MIN_LOCKED_XCS
+);
+const DEFAULT_XCANNES_ACTIVATION_WALLET_ADDRESS = 'rGt44i8APV6KMLCCkuaJpY19RVkj2JhnHC';
+const XCANNES_ACTIVATION_WALLET_ADDRESS = (
+  process.env.XCANNES_ACTIVATION_WALLET_ADDRESS ||
+  process.env.NEXT_PUBLIC_XCANNES_ACTIVATION_WALLET_ADDRESS ||
+  process.env.XCANNES_SPREAD_WALLET_ADDRESS ||
+  process.env.NEXT_PUBLIC_XCANNES_SPREAD_WALLET_ADDRESS ||
+  DEFAULT_XCANNES_ACTIVATION_WALLET_ADDRESS
+)
+  .trim();
 
 const SPREAD_CONFIG = {
   tierABps: resolveIntEnv('WALLET_SPREAD_BPS_TIER_A', 60),
@@ -1108,6 +1215,37 @@ async function fetchRlusdOnChainBalance(address) {
   });
 }
 
+async function fetchAccountLinesStatus(address) {
+  try {
+    const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
+      command: 'account_lines',
+      account: address,
+      ledger_index: 'validated',
+    });
+    return { activated: true, lines: accountLines?.result?.lines || [] };
+  } catch (error) {
+    if (error?.data?.error === 'actNotFound') {
+      return { activated: false, lines: [] };
+    }
+    throw error;
+  }
+}
+
+function hasTrustline(lines, { issuer, currencyCode }) {
+  const issuerNormalized = String(issuer || '').trim().toLowerCase();
+  const currencyNormalized = normalizeCurrencyCode(currencyCode);
+  if (!currencyNormalized) return false;
+  const entries = Array.isArray(lines) ? lines : [];
+  for (const line of entries) {
+    const lineIssuer = String(line?.account || '').trim().toLowerCase();
+    if (issuerNormalized && lineIssuer !== issuerNormalized) continue;
+    const lineCurrency = normalizeXrplCurrency(line?.currency);
+    if (!lineCurrency || lineCurrency !== currencyNormalized) continue;
+    return true;
+  }
+  return false;
+}
+
 function isValidXrplAddress(address) {
   return typeof address === 'string' && address.startsWith('r') && address.length >= 25;
 }
@@ -1193,7 +1331,13 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
     return res.status(400).json({ error: 'Invalid fxSource value (expected PYTH or FAWAZ)' });
   }
 
-  if (!(await requireXummSignature({ req, res, address }))) return;
+  const signature = await requireXummSignature({
+    req,
+    res,
+    address,
+    expectedAction: 'wallet:currency-lines:upsert',
+  });
+  if (!signature) return;
 
   try {
     const walletDb = await mongoClient.connectWallet();
@@ -1205,16 +1349,44 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
 
     const existing = await collection.findOne({ address, currencyCode: normalizedCurrency });
+
+    let accountLines = [];
+    try {
+      const status = await fetchAccountLinesStatus(address);
+      if (!status.activated) {
+        return res.status(404).json({ error: 'Wallet not activated' });
+      }
+      accountLines = status.lines;
+    } catch (error) {
+      console.error('❌ wallet/currency-lines: failed to fetch account lines', error);
+      return res.status(503).json({ error: 'XRPL unavailable, cannot verify wallet prerequisites' });
+    }
+
+    if (!hasTrustline(accountLines, { issuer: RLUSD_ISSUER, currencyCode: 'RLUSD' })) {
+      return res.status(409).json({ error: 'RLUSD not activated' });
+    }
+    if (!hasTrustline(accountLines, { issuer: XCS_ISSUER, currencyCode: 'XCS' })) {
+      return res.status(409).json({ error: 'XCS not activated' });
+    }
+
+    if (!existing) {
+      const validation = validateActivationFeePayment(signature.payload, {
+        address,
+        destination: XCANNES_ACTIVATION_WALLET_ADDRESS,
+        minAmount: ACTIVATION_FEE_XCS,
+        issuer: XCS_ISSUER,
+      });
+      if (!validation.ok) {
+        return res.status(402).json({ error: validation.error });
+      }
+    }
     const existingAllocated = Number.parseFloat(existing?.allocatedRlusd ?? 0);
     const safeExistingAllocated = Number.isFinite(existingAllocated) ? existingAllocated : 0;
 
-    let rlusdOnChain;
-    try {
-      rlusdOnChain = await fetchRlusdOnChainBalance(address);
-    } catch (error) {
-      console.error('❌ wallet/currency-lines: on-chain RLUSD balance unavailable', error);
-      return res.status(503).json({ error: 'XRPL unavailable, cannot enforce allocation invariant' });
-    }
+    const rlusdOnChain = extractRlusdBalanceFromAccountLines(accountLines, {
+      issuer: RLUSD_ISSUER,
+      currencyCode: 'RLUSD',
+    });
 
     const allLines = await collection.find({ address }).project({ allocatedRlusd: 1 }).toArray();
     const currentTotal = allLines.reduce((sum, line) => {
@@ -1360,7 +1532,13 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
     return res.status(400).json({ error: 'Invalid toFxSource value (expected PYTH or FAWAZ)' });
   }
 
-  if (!(await requireXummSignature({ req, res, address }))) return;
+  const signature = await requireXummSignature({
+    req,
+    res,
+    address,
+    expectedAction: 'wallet:convert',
+  });
+  if (!signature) return;
 
   try {
     const walletDb = await mongoClient.connectWallet();
@@ -1876,7 +2054,13 @@ app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (re
     return res.status(400).json({ error: 'Invalid currencyCode format' });
   }
 
-  if (!(await requireXummSignature({ req, res, address }))) return;
+  const signature = await requireXummSignature({
+    req,
+    res,
+    address,
+    expectedAction: 'wallet:currency-lines:delete',
+  });
+  if (!signature) return;
 
   try {
     const walletDb = await mongoClient.connectWallet();
@@ -2033,7 +2217,13 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
     return res.status(400).json({ error: 'Invalid currencyCode format' });
   }
 
-  if (!(await requireXummSignature({ req, res, address }))) return;
+  const signature = await requireXummSignature({
+    req,
+    res,
+    address,
+    expectedAction: 'wallet:pending-allocations:activate',
+  });
+  if (!signature) return;
 
   try {
     const walletDb = await mongoClient.connectWallet();
@@ -2058,20 +2248,53 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
       });
     }
 
+    const linesCollection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
+    const existingLine = await linesCollection.findOne(
+      { address, currencyCode: normalizedCurrency },
+      { projection: { _id: 1 } }
+    );
+
+    let accountLines = [];
+    try {
+      const status = await fetchAccountLinesStatus(address);
+      if (!status.activated) {
+        return res.status(404).json({ error: 'Wallet not activated' });
+      }
+      accountLines = status.lines;
+    } catch (error) {
+      console.error('❌ wallet/pending-allocations: failed to fetch account lines', error);
+      return res.status(503).json({ error: 'XRPL unavailable, cannot verify wallet prerequisites' });
+    }
+
+    if (!hasTrustline(accountLines, { issuer: RLUSD_ISSUER, currencyCode: 'RLUSD' })) {
+      return res.status(409).json({ error: 'RLUSD not activated' });
+    }
+    if (!hasTrustline(accountLines, { issuer: XCS_ISSUER, currencyCode: 'XCS' })) {
+      return res.status(409).json({ error: 'XCS not activated' });
+    }
+
+    if (!existingLine) {
+      const validation = validateActivationFeePayment(signature.payload, {
+        address,
+        destination: XCANNES_ACTIVATION_WALLET_ADDRESS,
+        minAmount: ACTIVATION_FEE_XCS,
+        issuer: XCS_ISSUER,
+      });
+      if (!validation.ok) {
+        return res.status(402).json({ error: validation.error });
+      }
+    }
+
     const totalAmountRlusd = pending.reduce((sum, entry) => {
       const value = Number(entry?.amountRlusd ?? 0);
       return sum + (Number.isFinite(value) ? value : 0);
     }, 0);
 
-    let rlusdOnChain;
-    try {
-      rlusdOnChain = await fetchRlusdOnChainBalance(address);
-    } catch (error) {
-      console.error('❌ wallet/pending-allocations: on-chain RLUSD balance unavailable', error);
-      return res.status(503).json({ error: 'XRPL unavailable, cannot enforce allocation invariant' });
-    }
+    const rlusdOnChain = extractRlusdBalanceFromAccountLines(accountLines, {
+      issuer: RLUSD_ISSUER,
+      currencyCode: 'RLUSD',
+    });
 
-    const linesCollection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
     const allLines = await linesCollection
       .find({ address }, { projection: { allocatedRlusd: 1, currencyCode: 1 } })
       .toArray();
@@ -2246,18 +2469,24 @@ app.post('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
   }
 
   const normalizedCurrency = String(currencyCode).toUpperCase();
-  const defaultLocked = Number.parseFloat(
-    process.env.WALLET_LINE_DEFAULT_LOCKED_XCS || '100'
-  );
   const lockedAmount = Number.isFinite(Number.parseFloat(lockedXcs))
     ? Number.parseFloat(lockedXcs)
-    : defaultLocked;
+    : WALLET_LINE_DEFAULT_LOCKED_XCS;
 
-  if (!Number.isFinite(lockedAmount) || lockedAmount <= 0) {
+  if (!Number.isFinite(lockedAmount) || lockedAmount < WALLET_LINE_MIN_LOCKED_XCS) {
     return res.status(400).json({ error: 'Invalid lockedXcs value' });
   }
 
-  if (!(await requireXummSignature({ req, res, address }))) return;
+  if (
+    !(await requireXummSignature({
+      req,
+      res,
+      address,
+      expectedAction: 'wallet:lines:upsert',
+    }))
+  ) {
+    return;
+  }
 
   try {
     const walletDb = await mongoClient.connectWallet();
@@ -2306,7 +2535,16 @@ app.delete('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
 
   const normalizedCurrency = String(currencyCode).toUpperCase();
 
-  if (!(await requireXummSignature({ req, res, address }))) return;
+  if (
+    !(await requireXummSignature({
+      req,
+      res,
+      address,
+      expectedAction: 'wallet:lines:delete',
+    }))
+  ) {
+    return;
+  }
 
   try {
     const walletDb = await mongoClient.connectWallet();

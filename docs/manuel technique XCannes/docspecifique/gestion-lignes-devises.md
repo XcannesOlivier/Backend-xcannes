@@ -29,7 +29,8 @@
 - Les metriques d'allocation sont mises a jour.
 
 ## Regles et contraintes
-- Activation = sequestre 0.20 XCS.
+- Activation = paiement 0.20 XCS au wallet XCANNES.
+- Si la ligne existe deja, aucun frais n'est applique.
 - Trustline jamais exposee en tant que telle.
 
 ## Erreurs et messages

@@ -22,6 +22,7 @@
 
 ## Regles et contraintes
 - Non-custodial strict.
+- Si la ligne n'existe pas encore: paiement d'activation 0.20 XCS vers le wallet XCANNES.
 
 ## Erreurs et messages
 - Signature invalide -> echec activation.

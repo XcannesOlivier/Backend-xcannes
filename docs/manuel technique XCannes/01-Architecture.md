@@ -89,7 +89,7 @@ CurrencyLine
 - ⚠️ Doit être **explicitement activée** par l'utilisateur
 - ⚠️ Nécessite une trustline sous-jacente (abstrait)
 - ⚠️ Ne peut pas exister sans Wallet
-- ⚠️ **Coût d'activation : 0.20 XCS** (séquestrés)
+- ⚠️ **Coût d'activation : 0.20 XCS** (paiement on-chain)
 
 **Métriques d'allocation :**
 

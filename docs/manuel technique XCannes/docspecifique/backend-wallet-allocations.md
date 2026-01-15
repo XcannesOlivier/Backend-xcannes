@@ -40,6 +40,7 @@
 
 ## Regles et contraintes
 - Invariant: total allocated <= rlusd on-chain.
+- Creation d'une nouvelle ligne: paiement 0.20 XCS vers le wallet XCANNES (signature Xaman de type Payment).
 - Trustline abstraite, jamais exposee telle quelle.
 
 ## Erreurs et messages
