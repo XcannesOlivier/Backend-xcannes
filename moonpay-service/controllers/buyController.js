@@ -12,7 +12,14 @@ const { ErrorHandler, asyncHandler } = require('../utils/errorHandler');
  * POST /buy/generate-url
  */
 exports.generateBuyUrl = asyncHandler(async (req, res) => {
-  const { walletAddress, currencyCode, baseCurrencyCode, baseCurrencyAmount, options = {} } = req.body;
+  const {
+    walletAddress,
+    currencyCode,
+    baseCurrencyCode,
+    baseCurrencyAmount,
+    quoteCurrencyAmount,
+    options = {},
+  } = req.body;
 
   if (!walletAddress) {
     throw new ErrorHandler(400, 'Wallet address is required');
@@ -30,6 +37,7 @@ exports.generateBuyUrl = asyncHandler(async (req, res) => {
       currencyCode,
       baseCurrencyCode,
       baseCurrencyAmount,
+      quoteCurrencyAmount,
       ...options,
     });
 
@@ -66,14 +74,20 @@ exports.getFiatCurrencies = asyncHandler(async (req, res) => {
 exports.generateSellUrl = asyncHandler(async (req, res) => {
   const { 
     walletAddress, 
-    baseCurrencyCode = 'xrp',      // Crypto à vendre
-    quoteCurrencyCode = 'usd',     // Fiat à recevoir
-    baseCurrencyAmount,            // Montant en crypto
+    baseCurrencyCode,      // Crypto à vendre
+    quoteCurrencyCode,     // Fiat à recevoir
+    baseCurrencyAmount,    // Montant en crypto
     options = {} 
   } = req.body;
 
   if (!walletAddress) {
     throw new ErrorHandler(400, 'Wallet address is required');
+  }
+  if (!baseCurrencyCode) {
+    throw new ErrorHandler(400, 'Base currency code (crypto) is required');
+  }
+  if (!quoteCurrencyCode) {
+    throw new ErrorHandler(400, 'Quote currency code (fiat) is required');
   }
 
   logger.info(`Generating Sell URL for wallet: ${walletAddress}, ${baseCurrencyCode} → ${quoteCurrencyCode}`);

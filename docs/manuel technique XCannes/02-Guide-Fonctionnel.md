@@ -1045,8 +1045,8 @@ Pour utiliser XCANNES, vous devez :
 
 | Direction | Minimum                          |
 | --------- | -------------------------------- |
-| **Achat** | $20 USD (ou équivalent en fiat)  |
-| **Vente** | 20 RLUSD ou équivalent en crypto |
+| **Achat** | $5 USD (ou équivalent en fiat)   |
+| **Vente** | Minimum effectif selon MoonPay   |
 
 **Modes d'achat :**
 

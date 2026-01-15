@@ -25,8 +25,9 @@
 - KYC delegue a MoonPay lors de l'ouverture du widget (pas de blocage backend a la generation d'URL).
 - Webhook MoonPay: signature verifiee via `MOONPAY_WEBHOOK_SECRET` (demarrage refuse si absente).
 - Webhook public: signature obligatoire, requetes invalides refusees.
-- Transactions utilisateur: authentification XUMM requise, `walletAddress` doit correspondre au wallet signe.
+- Generation d'URL buy/sell et transactions utilisateur: authentification XUMM requise, `walletAddress` doit correspondre au wallet signe.
 - Verification XUMM via `XUMM_CHECK_URL` (endpoint `/xumm/check` du backend).
+- `xummUuid` requis pour `/buy/generate-url` et `/sell/generate-url` (header `xumm-uuid` ou body `xummUuid`).
 - Endpoints admin (`/api/webhook/logs`, `/api/webhook/retry`): acces admin uniquement via `MOONPAY_ADMIN_TOKEN`, jamais via auth XUMM.
 - Logs webhook: payload minimal sans headers HTTP complets, conservation d'un `externalTransactionId` pour correlation.
 - Widget MoonPay: validation stricte de l'origine (https + domaine `*.moonpay.com`) pour eviter les faux evenements.
@@ -38,8 +39,9 @@
 
 ## Regles et contraintes
 - Minimum produit: 5 USD (achat), minimum effectif selon MoonPay (devise, pays, moyen de paiement).
+- Vente: minimum effectif selon MoonPay (devise, pays, moyen de paiement).
 - Transparence des taux et frais.
-- `baseCurrencyCode` toujours transmis explicitement au backend (pas de fallback implicite).
+- `baseCurrencyCode` et `quoteCurrencyCode` toujours transmis explicitement au backend (pas de fallback implicite).
 - MoonPay est la source de verite pour devises supportees, minima effectifs et contraintes achat/vente.
 
 ## Modele BUY vs SELL (normalisation)
@@ -47,6 +49,7 @@
 - BUY montants: `baseCurrencyAmount` = fiat sortante, `quoteCurrencyAmount` = crypto entrante.
 - SELL (crypto -> fiat): `baseCurrency` = crypto, `quoteCurrency` = fiat.
 - SELL montants: `baseCurrencyAmount` = crypto sortante, `quoteCurrencyAmount` = fiat entrante.
+- BUY (montant crypto): `quoteCurrencyAmount` est transmis au backend pour pre-remplir le widget MoonPay.
 - Les transactions sont normalisees via `normalizeBuyTransaction()` / `normalizeSellTransaction()` avec garde-fous anti-inversion.
 - Tests unitaires MoonPay: normalisation BUY/SELL et garde-fous anti-inversion.
 

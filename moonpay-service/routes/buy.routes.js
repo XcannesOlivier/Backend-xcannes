@@ -17,6 +17,15 @@ function resolveXummPayloadUuid(req) {
   return trimmed ? trimmed : null;
 }
 
+function resolveWalletAddress(req) {
+  const paramValue = req?.params?.walletAddress;
+  const bodyValue = req?.body?.walletAddress;
+  const queryValue = req?.query?.walletAddress;
+  const value = paramValue || bodyValue || queryValue;
+  const trimmed = String(value || '').trim();
+  return trimmed ? trimmed : null;
+}
+
 async function requireXummAuth(req, res, next) {
   if (!XUMM_CHECK_URL) {
     logger.error('Missing XUMM_CHECK_URL for XUMM auth');
@@ -50,7 +59,7 @@ async function requireXummAuth(req, res, next) {
       });
     }
 
-    const walletParam = req.params?.walletAddress;
+    const walletParam = resolveWalletAddress(req);
     if (walletParam && walletParam !== wallet) {
       return res.status(403).json({
         success: false,
@@ -115,11 +124,11 @@ async function ensureTransactionAccess(req, res, next) {
  * Routes Buy/Sell MoonPay
  */
 
-// Routes publiques: génération d'URL widget
-router.post('/buy/generate-url', buyController.generateBuyUrl);
+// Routes utilisateur: génération d'URL widget (auth XUMM)
+router.post('/buy/generate-url', requireXummAuth, buyController.generateBuyUrl);
 
 // Générer l'URL du widget Sell
-router.post('/sell/generate-url', buyController.generateSellUrl);
+router.post('/sell/generate-url', requireXummAuth, buyController.generateSellUrl);
 
 // Liste officielle des devises fiat MoonPay
 router.get('/fiat-currencies', buyController.getFiatCurrencies);
