@@ -1,4 +1,4 @@
-# Activation d'une devise (CurrencyLine)
+# Activation d'une devise (CurrencyLine)   (fait le 15/01)
 
 ## Objectif
 - Ajouter une devise locale au wallet pour pouvoir recevoir et utiliser des fonds.

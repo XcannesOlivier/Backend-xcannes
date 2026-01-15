@@ -52,7 +52,6 @@
 - ./components/WalletDashboardSaveAddressPrompt
 - ./components/WalletDashboardTokenList
 - ./components/WalletDashboardTokenRow
-- ./constants
 - ./currencyHelpers
 - ./fxEod
 - ./hooks/useConvertForm
@@ -94,7 +93,6 @@
 - ./next-i18next.config
 - ./runtimeConfig
 - ./sparklineHelpers
-- ./spread
 - ./timeframes
 - ./useCurrentCandle
 - ./useCustomPairs
@@ -102,8 +100,6 @@
 - ./walletDashboardConfig
 - @/components/demo-wallet/DemoWalletDashboard
 - @/components/dex/ExchangeSections/ExchangeSection
-- @/components/dex/ExchangeSections/constants
-- @/components/dex/ExchangeSections/spread
 - @/components/dex/XrplCandleChart
 - @/components/dex/layout/DexSidebar
 - @/components/dex/layout/TradingLayoutV1A
@@ -143,6 +139,7 @@
 - @/context/XcannesWSContext
 - @/context/XummContext
 - @/i18n/getPageTranslations
+- @/lib/marketMetadata
 - @/lib/runtimeConfig
 - @/lib/xcannesApi
 - @/lib/xcannesWebSocket
@@ -150,7 +147,9 @@
 - @/styles/globals.css
 - @/styles/wallet-actions.css
 - @/utils/currencyDescriptions
+- @/utils/marketConstants
 - @/utils/marketStats
+- @/utils/marketSpread
 - @/utils/marketStructure
 - @/utils/statementExport
 - @/utils/walletSpread
@@ -342,8 +341,7 @@ import DemoWalletModalShell from "./DemoWalletModalShell";
 import DemoWalletDemoNotice from "./DemoWalletDemoNotice";
 import {
   listWalletCurrencyEvents,
-  listWalletEvents,
-  walletUsdTotal,
+  listWalletEvents
 } from "./DemoWalletModel";
 ```
 
@@ -366,7 +364,7 @@ import { useEodBasePairs } from "./hooks/useEodBasePairs";
 import { useEodData } from "./hooks/useEodData";
 import { useEodWsSubscription } from "./hooks/useEodWsSubscription";
 import { useFlashStates } from "./hooks/useFlashStates";
-import { applyDynamicSpreadToMid, applySpreadToMid, spreadFractionForPair } from "./spread";
+import { applyDynamicSpreadToMid, applySpreadToMid, spreadFractionForPair } from "@/utils/marketSpread";
 import { useXrplRlusdXrpSpreadSignal } from "./hooks/useXrplSpreadSignal";
 import ExchangeHeader from "./components/ExchangeHeader";
 import SearchAndAddBar from "./components/SearchAndAddBar";
@@ -388,7 +386,7 @@ import { getPairDisplay, getPairMetrics } from "../displayHelpers";
 ### Xcannes-/src/components/dex/ExchangeSections/currencyHelpers.js
 ```
 import Image from "next/image";
-import { CURRENCY_FLAGS, CRYPTO_ICONS } from "./constants";
+import { CURRENCY_FLAGS, CRYPTO_ICONS } from "@/utils/marketConstants";
 ```
 
 ### Xcannes-/src/components/dex/ExchangeSections/displayHelpers.js
@@ -434,14 +432,14 @@ import { useState, useEffect } from "react";
 ```
 import xcannesApi from "@/lib/xcannesApi";
 import { buildSparklineFromCandles } from "./sparklineHelpers";
-import { applySpreadToMid, spreadFractionForPair } from "./spread";
+import { applySpreadToMid, spreadFractionForPair } from "@/utils/marketSpread";
 ```
 
 ### Xcannes-/src/components/dex/ExchangeSections/usePythData.js
 ```
 import xcannesApi from "@/lib/xcannesApi";
 import { buildSparklineFromCandles } from "./sparklineHelpers";
-import { applySpreadToMid, spreadFractionForPair } from "./spread";
+import { applySpreadToMid, spreadFractionForPair } from "@/utils/marketSpread";
 ```
 
 ### Xcannes-/src/components/dex/ExchangeSections/useXrplData.js
@@ -452,13 +450,11 @@ import { buildSparklineFromCandles } from "./sparklineHelpers";
 
 ### Xcannes-/src/components/dex/XrplCandleChart/XrplCandleChartRaw.jsx
 ```
-import React, { useEffect, useRef, useState, useMemo, useReducer, useCallback } from "react";
+import { useEffect, useRef, useState, useMemo, useReducer, useCallback } from "react";
 import Link from "next/link";
 import { createChart } from "lightweight-charts";
 import xcannesApi from "@/lib/xcannesApi";
 import { MARKET_STRUCTURE, getPairCategory } from "@/utils/marketStructure"; //  Structure des marchs
-import { useXcannesWS } from "@/context/XcannesWSContext";
-import PriceTicker from "@/components/marketGlobal/PriceTicker";
 import {
   calculateBollingerBands,
   calculateEMA,
@@ -482,7 +478,7 @@ const path = require("path");
 
 ### Xcannes-/src/components/dex/XrplCandleChart/components/ChartCanvas.jsx
 ```
-import React from "react";import { useTranslation } from "next-i18next";
+import { useTranslation } from "next-i18next";
 ```
 
 ### Xcannes-/src/components/dex/XrplCandleChart/components/ChartFooter.jsx
@@ -491,12 +487,12 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import xcannesApi from "@/lib/xcannesApi";
 import { useXcannesWS } from "@/context/XcannesWSContext";
-import { getBookIdFromPair } from "@/utils/xrpl";import { useTranslation } from "next-i18next";
+import { getBookIdFromPair } from "@/lib/marketMetadata";import { useTranslation } from "next-i18next";
 ```
 
 ### Xcannes-/src/components/dex/XrplCandleChart/components/ChartHeader.jsx
 ```
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import FxPairSelector from "./FxPairSelector";
 import { useTranslation } from "next-i18next";export default function ChartHeader({
   pair,
@@ -546,7 +542,6 @@ import { getCurrencyDescription } from "@/utils/currencyDescriptions";import { u
 
 ### Xcannes-/src/components/dex/XrplCandleChart/components/IndicatorsToolbar.jsx
 ```
-import React from "react";
 import { useTranslation } from "next-i18next";export default function IndicatorsToolbar({
   showTooltips,
   setShowTooltips,
@@ -591,7 +586,8 @@ import { extractPercentChange } from "@/utils/marketStats";
 ### Xcannes-/src/components/dex/XrplCandleChart/hooks/useMarketData.js
 ```
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getBookIdFromPair } from "@/utils/xrpl";
+import { getBookIdFromPair } from "@/lib/marketMetadata";
+import LruCache from "@/utils/lruCache";
 import xcannesApi from "@/lib/xcannesApi";
 import { getPairCategory } from "@/utils/marketStructure";
 import { useXcannesWS } from "@/context/XcannesWSContext";
@@ -628,11 +624,12 @@ import WalletDashboard from "@/components/wallet/WalletDashboard";
 ```
 import { useEffect, useMemo, useState } from "react";
 import { useXcannesWS } from "@/context/XcannesWSContext";
-import { getBookIdFromPair } from "@/utils/xrpl";
+import { getBookIdFromPair } from "@/lib/marketMetadata";
 import { getPairCategory } from "@/utils/marketStructure";
 import OrderbookSidebar from "@/components/dex/panels/OrderbookSidebar";
 import NewsFeed from "@/components/dex/panels/NewsFeed";
 import { WalletInfoContent } from "@/components/wallet/modals/WalletInfoModal";
+import { useTranslation } from "next-i18next";
 ```
 
 ### Xcannes-/src/components/dex/layout/TradingLayoutV1A.jsx
@@ -675,7 +672,7 @@ import { apiUrl } from "@/lib/runtimeConfig";import { useTranslation } from "nex
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "next-i18next";
 import { useXcannesWS } from "@/context/XcannesWSContext";
-import { getBookIdFromPair } from "@/utils/xrpl";
+import { getBookIdFromPair } from "@/lib/marketMetadata";
 import { getPairCategory } from "@/utils/marketStructure";
 import { ChartFooter } from "@/components/dex/XrplCandleChart";
 import NewsFeed from "./NewsFeed";
@@ -704,7 +701,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "next-i18next";
 import { useRouter } from "next/router";
 import xcannesApi from "@/lib/xcannesApi";
-import { getBookIdFromPair } from "@/utils/xrpl";
+import { getBookIdFromPair } from "@/lib/marketMetadata";
 ```
 
 ### Xcannes-/src/components/home/HomeUseCasesSection.jsx
@@ -739,7 +736,7 @@ import { bankButtonClassName } from "@/components/ui/bankButtonClassName";
 ### Xcannes-/src/components/layout/FooterPro.jsx
 ```
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next";
 import { useXumm } from "@/context/XummContext";
@@ -775,12 +772,7 @@ import { useTranslation } from "next-i18next";
 import xcannesApi from "@/lib/xcannesApi";
 import { extractPercentChange } from "@/utils/marketStats";
 import SparklineMini from "./SparklineMini";
-import { getBookIdFromPair } from "@/utils/xrpl";
-```
-
-### Xcannes-/src/components/marketGlobal/SparklineMini.jsx
-```
-import React from "react";
+import { getBookIdFromPair } from "@/lib/marketMetadata";
 ```
 
 ### Xcannes-/src/components/ui/TokenAmountInput.jsx
@@ -807,7 +799,7 @@ import { createPortal } from "react-dom";
 import { useXumm } from "@/context/XummContext";
 import xcannesApi from "@/lib/xcannesApi";
 import { apiUrl } from "@/lib/runtimeConfig";
-import { CRYPTO_ICONS } from "@/components/dex/ExchangeSections/constants";
+import { CRYPTO_ICONS } from "@/utils/marketConstants";
 import { encodeXrplCurrencyCode, XRPL_KNOWN_ISSUERS } from "@/utils/xrpl";
 import {
   buildRlusdPaymentTxjson,
@@ -900,7 +892,7 @@ import { createPortal } from "react-dom";import { useTranslation } from "next-i1
 ### Xcannes-/src/components/wallet/components/WalletDashboardTokenRow.jsx
 ```
 import Image from "next/image";
-import { CRYPTO_ICONS } from "@/components/dex/ExchangeSections/constants";
+import { CRYPTO_ICONS } from "@/utils/marketConstants";
 import { getCurrencyDescription } from "@/utils/currencyDescriptions";
 import {
   getCurrencyFlag,
@@ -1032,7 +1024,7 @@ import { useMemo } from "react";
 
 ### Xcannes-/src/components/wallet/modals/MoonPayBuyModal.jsx
 ```
-import React, { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { XCircleIcon, CheckCircleIcon } from '@heroicons/react/24/outline';
 import { useXumm } from "@/context/XummContext";
 import { useTranslation } from "next-i18next";
@@ -1040,9 +1032,10 @@ import { useTranslation } from "next-i18next";
 
 ### Xcannes-/src/components/wallet/modals/MoonPaySellModal.jsx
 ```
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { XCircleIcon, CheckCircleIcon, ArrowDownIcon } from '@heroicons/react/24/outline';
 import { useTranslation } from "next-i18next";
+import { useXumm } from "@/context/XummContext";
 ```
 
 ### Xcannes-/src/components/wallet/modals/WalletDashboardCashModal.jsx
@@ -1113,7 +1106,6 @@ import { useTranslation } from "next-i18next";
 ```
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { QRCodeCanvas } from "qrcode.react";
 import Image from "next/image";
 import { getCurrencyDescription } from "@/utils/currencyDescriptions";
 import { apiUrl } from "@/lib/runtimeConfig";
@@ -1160,7 +1152,7 @@ import { apiUrl } from "@/lib/runtimeConfig";import { useTranslation } from "nex
 
 ### Xcannes-/src/context/XcannesWSContext.js
 ```
-import { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from "react";
+import { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
 import wsClient from "@/lib/xcannesWebSocket";
 ```
 
@@ -1176,9 +1168,20 @@ import nextI18NextConfig from "../../next-i18next.server.config";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 ```
 
+### Xcannes-/src/lib/marketMetadata.js
+```
+import xcannesApi from "@/lib/xcannesApi";
+import {
+  encodeXrplCurrencyCode,
+  XRPL_KNOWN_ISSUERS,
+  pairToBackendFormat
+} from "@/utils/xrpl";
+```
+
 ### Xcannes-/src/lib/xcannesApi.js
 ```
 import { getApiBaseUrl } from "./runtimeConfig";
+import LruCache from "../utils/lruCache";
 ```
 
 ### Xcannes-/src/lib/xcannesWebSocket.js
@@ -1235,7 +1238,6 @@ import { useEffect, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
-import Link from "next/link";
 import { useTranslation } from "next-i18next";
 import { getPageTranslations } from "@/i18n/getPageTranslations";
 import Header from "@/components/layout/Header";
@@ -1328,13 +1330,12 @@ import { getPageTranslations } from "@/i18n/getPageTranslations";
 ### Xcannes-/src/utils/walletSpread.js
 ```
 import { encodeXrplCurrencyCode, XRPL_KNOWN_ISSUERS } from "@/utils/xrpl";
-import { spreadFractionForPair, currencyTier } from "@/components/dex/ExchangeSections/spread";
+import { spreadFractionForPair, currencyTier } from "@/utils/marketSpread";
 ```
 
 ### Xcannes-/src/utils/xrpl.js
 ```
 import { Buffer } from "buffer";
-import xcannesApi from "@/lib/xcannesApi";
 ```
 
 ### Xcannes-/src/utils/xrplMemo.js
