@@ -2,12 +2,90 @@ const moonpayClient = require('../services/moonpayClient');
 const MoonPayTransaction = require('../models/moonpayTransaction');
 const KycStatus = require('../models/kycStatus');
 const WebhookLog = require('../models/webhookLog');
+const {
+  normalizeBuyTransaction,
+  normalizeSellTransaction,
+} = require('../utils/moonpayTransactionNormalization');
 const logger = require('../utils/logger');
 const { ErrorHandler, asyncHandler } = require('../utils/errorHandler');
 
 /**
  * Controller pour la gestion des webhooks MoonPay
  */
+
+function compactPayload(value) {
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined && entry !== null)
+  );
+}
+
+function pickTransactionPayload(data = {}) {
+  return compactPayload({
+    id: data.id,
+    externalTransactionId: data.externalTransactionId || data.id,
+    status: data.status,
+    type: data.type,
+    baseCurrencyCode: data.baseCurrencyCode,
+    baseCurrencyAmount: data.baseCurrencyAmount,
+    quoteCurrencyAmount: data.quoteCurrencyAmount,
+    quoteCurrencyCode: data.quoteCurrencyCode,
+    currencyCode: data.currencyCode || data.currency?.code,
+    feeAmount: data.feeAmount,
+    paymentMethod: data.paymentMethod,
+    kycStatus: data.kycStatus,
+    externalCustomerId: data.externalCustomerId || data.walletAddress,
+    depositWalletAddress: data.depositWalletAddress,
+    cryptoTransactionId: data.cryptoTransactionId,
+  });
+}
+
+function pickCustomerPayload(data = {}) {
+  return compactPayload({
+    id: data.id,
+    externalCustomerId: data.externalCustomerId || data.externalId,
+    kycStatus: data.kycStatus,
+  });
+}
+
+function sanitizeWebhookPayload(payload) {
+  if (!payload || typeof payload !== 'object') {
+    return { type: 'unknown' };
+  }
+
+  const type = payload?.type || 'unknown';
+  const id = payload?.id || 'unknown';
+  const data = payload?.data || {};
+  let sanitizedData = {};
+
+  switch (type) {
+    case 'transaction_created':
+    case 'transaction_updated':
+      sanitizedData = pickTransactionPayload(data);
+      break;
+    case 'customer_created':
+    case 'customer_updated':
+      sanitizedData = pickCustomerPayload(data);
+      break;
+    default:
+      sanitizedData = compactPayload({ id: data?.id });
+  }
+
+  return compactPayload({
+    id,
+    type,
+    externalTransactionId: sanitizedData?.externalTransactionId,
+    data: sanitizedData,
+  });
+}
+
+function resolveTransactionType(data, fallbackType = 'buy') {
+  const value = String(data?.type || '').toLowerCase();
+  if (value === 'buy' || value === 'sell') {
+    return value;
+  }
+  return fallbackType;
+}
 
 /**
  * Recevoir et traiter les webhooks MoonPay
@@ -50,15 +128,15 @@ exports.handleWebhook = asyncHandler(async (req, res) => {
   // Vérifier la signature du webhook
   const isValid = moonpayClient.verifyWebhookSignature(rawBody, signature);
 
-  // Logger le webhook
+  const sanitizedPayload = sanitizeWebhookPayload(payload);
+
+  // Logger le webhook (payload minimal, sans headers complets)
   const webhookLog = await WebhookLog.create({
     eventId: eventId,
     eventType: eventType,
-    payload,
+    payload: sanitizedPayload,
     signature,
     verified: isValid,
-    headers: req.headers,
-    ipAddress: req.ip,
   });
 
   if (!isValid) {
@@ -118,17 +196,33 @@ async function processWebhook(payload) {
 async function handleTransactionCreated(data) {
   logger.info(`Transaction created: ${data.id}`);
 
+  const resolvedType = resolveTransactionType(data, 'buy');
+  const normalized = resolvedType === 'sell'
+    ? normalizeSellTransaction(data)
+    : normalizeBuyTransaction(data);
+
+  if (normalized.errors.length > 0) {
+    logger.error('MoonPay transaction normalization failed', {
+      transactionId: data.id,
+      type: resolvedType,
+      errors: normalized.errors,
+    });
+    throw new ErrorHandler(422, 'Invalid MoonPay transaction payload', {
+      errors: normalized.errors,
+    });
+  }
+
   const transaction = await MoonPayTransaction.create({
     moonpayTransactionId: data.id,
     walletAddress: data.walletAddress || data.externalCustomerId,
     externalCustomerId: data.externalCustomerId,
-    type: data.type || 'buy', // 'buy' or 'sell'
+    type: normalized.type, // 'buy' or 'sell'
     status: mapTransactionStatus(data.status),
-    fiatCurrency: data.baseCurrencyCode,
-    fiatAmount: data.baseCurrencyAmount,
+    fiatCurrency: normalized.fiatCurrency,
+    fiatAmount: normalized.fiatAmount,
     fiatFee: data.feeAmount,
-    cryptoCurrency: data.currencyCode || data.currency?.code,
-    cryptoAmount: data.quoteCurrencyAmount,
+    cryptoCurrency: normalized.cryptoCurrency,
+    cryptoAmount: normalized.cryptoAmount,
     paymentMethod: data.paymentMethod,
     kycStatus: data.kycStatus,
     rawData: data,
@@ -154,10 +248,41 @@ async function handleTransactionUpdated(data) {
     return await handleTransactionCreated(data);
   }
 
+  const resolvedType = resolveTransactionType(data, transaction.type || 'buy');
+  const normalized = resolvedType === 'sell'
+    ? normalizeSellTransaction(data, { allowPartial: true })
+    : normalizeBuyTransaction(data, { allowPartial: true });
+
+  if (normalized.errors.length > 0) {
+    logger.error('MoonPay transaction update normalization failed', {
+      transactionId: data.id,
+      type: resolvedType,
+      errors: normalized.errors,
+    });
+    throw new ErrorHandler(422, 'Invalid MoonPay transaction payload', {
+      errors: normalized.errors,
+    });
+  }
+
   // Mettre à jour la transaction
   const newStatus = mapTransactionStatus(data.status);
   transaction.status = newStatus;
-  transaction.cryptoAmount = data.quoteCurrencyAmount || transaction.cryptoAmount;
+  transaction.type = normalized.type;
+  if (normalized.fiatCurrency) {
+    transaction.fiatCurrency = normalized.fiatCurrency;
+  }
+  if (normalized.fiatAmount !== undefined && normalized.fiatAmount !== null) {
+    transaction.fiatAmount = normalized.fiatAmount;
+  }
+  if (normalized.cryptoCurrency) {
+    transaction.cryptoCurrency = normalized.cryptoCurrency;
+  }
+  if (normalized.cryptoAmount !== undefined && normalized.cryptoAmount !== null) {
+    transaction.cryptoAmount = normalized.cryptoAmount;
+  }
+  if (data.feeAmount !== undefined && data.feeAmount !== null) {
+    transaction.fiatFee = data.feeAmount;
+  }
   transaction.depositAddress = data.depositWalletAddress || transaction.depositAddress;
   transaction.depositHash = data.cryptoTransactionId || transaction.depositHash;
   transaction.rawData = data;

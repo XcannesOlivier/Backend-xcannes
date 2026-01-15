@@ -15,21 +15,40 @@
 ## Champs et options
 - Direction: Fiat -> Crypto ou Crypto -> Fiat.
 - Crypto selectionnee.
-- Devise fiat.
+- Devise fiat (liste officielle MoonPay, USD par defaut).
 - Montant.
 - Portefeuille de destination.
 
 ## Validation et securite
 - Validation explicite requise avant lancement du flux.
 - En mode demo: aucune redirection, action simulee.
+- KYC delegue a MoonPay lors de l'ouverture du widget (pas de blocage backend a la generation d'URL).
+- Webhook MoonPay: signature verifiee via `MOONPAY_WEBHOOK_SECRET` (demarrage refuse si absente).
+- Webhook public: signature obligatoire, requetes invalides refusees.
+- Transactions utilisateur: authentification XUMM requise, `walletAddress` doit correspondre au wallet signe.
+- Verification XUMM via `XUMM_CHECK_URL` (endpoint `/xumm/check` du backend).
+- Endpoints admin (`/api/webhook/logs`, `/api/webhook/retry`): acces admin uniquement via `MOONPAY_ADMIN_TOKEN`, jamais via auth XUMM.
+- Logs webhook: payload minimal sans headers HTTP complets, conservation d'un `externalTransactionId` pour correlation.
+- Widget MoonPay: validation stricte de l'origine (https + domaine `*.moonpay.com`) pour eviter les faux evenements.
 
 ## Resultat observable
+- Achat: URL widget MoonPay renvoyee (champ `url`) et widget charge.
 - Achat: credits en crypto.
 - Vente: conversion vers fiat initiee.
 
 ## Regles et contraintes
-- Minima: 20 USD (achat) / 20 RLUSD (vente).
+- Minimum produit: 5 USD (achat), minimum effectif selon MoonPay (devise, pays, moyen de paiement).
 - Transparence des taux et frais.
+- `baseCurrencyCode` toujours transmis explicitement au backend (pas de fallback implicite).
+- MoonPay est la source de verite pour devises supportees, minima effectifs et contraintes achat/vente.
+
+## Modele BUY vs SELL (normalisation)
+- BUY (fiat -> crypto): `baseCurrency` = fiat, `quoteCurrency` = crypto.
+- BUY montants: `baseCurrencyAmount` = fiat sortante, `quoteCurrencyAmount` = crypto entrante.
+- SELL (crypto -> fiat): `baseCurrency` = crypto, `quoteCurrency` = fiat.
+- SELL montants: `baseCurrencyAmount` = crypto sortante, `quoteCurrencyAmount` = fiat entrante.
+- Les transactions sont normalisees via `normalizeBuyTransaction()` / `normalizeSellTransaction()` avec garde-fous anti-inversion.
+- Tests unitaires MoonPay: normalisation BUY/SELL et garde-fous anti-inversion.
 
 ## Erreurs et messages
 - Montant minimum non atteint.

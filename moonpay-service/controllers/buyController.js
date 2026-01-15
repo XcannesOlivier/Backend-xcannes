@@ -1,6 +1,5 @@
 const moonpayClient = require('../services/moonpayClient');
 const MoonPayTransaction = require('../models/moonpayTransaction');
-const KycStatus = require('../models/kycStatus');
 const logger = require('../utils/logger');
 const { ErrorHandler, asyncHandler } = require('../utils/errorHandler');
 
@@ -18,19 +17,13 @@ exports.generateBuyUrl = asyncHandler(async (req, res) => {
   if (!walletAddress) {
     throw new ErrorHandler(400, 'Wallet address is required');
   }
+  if (!baseCurrencyCode) {
+    throw new ErrorHandler(400, 'Base currency code (fiat) is required');
+  }
 
   logger.info(`Generating Buy URL for wallet: ${walletAddress}, crypto: ${currencyCode || 'xrp'}`);
 
-  // Vérifier le statut KYC avant de permettre l'achat
-  const kycStatus = await KycStatus.findByWallet(walletAddress);
-  
-  if (!kycStatus || kycStatus.status !== 'approved') {
-    logger.warn(`Buy URL requested but KYC not approved for wallet: ${walletAddress}`);
-    throw new ErrorHandler(403, 'KYC verification required', {
-      kycStatus: kycStatus?.status || 'not_started',
-      message: 'Please complete KYC verification before buying crypto',
-    });
-  }
+  // KYC géré par MoonPay dans le widget: ne pas bloquer la génération d'URL
 
   try {
     const url = moonpayClient.generateBuyUrl(walletAddress, {
@@ -45,12 +38,25 @@ exports.generateBuyUrl = asyncHandler(async (req, res) => {
 
     res.json({
       success: true,
-      data: { url },
+      url,
     });
   } catch (error) {
     logger.error(`Error generating Buy URL for wallet ${walletAddress}:`, error);
     throw error;
   }
+});
+
+/**
+ * Récupérer la liste des devises fiat MoonPay
+ * GET /fiat-currencies
+ */
+exports.getFiatCurrencies = asyncHandler(async (req, res) => {
+  const currencies = await moonpayClient.getFiatCurrencies();
+
+  res.json({
+    success: true,
+    currencies,
+  });
 });
 
 /**
@@ -72,16 +78,7 @@ exports.generateSellUrl = asyncHandler(async (req, res) => {
 
   logger.info(`Generating Sell URL for wallet: ${walletAddress}, ${baseCurrencyCode} → ${quoteCurrencyCode}`);
 
-  // Vérifier le statut KYC avant de permettre la vente
-  const kycStatus = await KycStatus.findByWallet(walletAddress);
-  
-  if (!kycStatus || kycStatus.status !== 'approved') {
-    logger.warn(`Sell URL requested but KYC not approved for wallet: ${walletAddress}`);
-    throw new ErrorHandler(403, 'KYC verification required', {
-      kycStatus: kycStatus?.status || 'not_started',
-      message: 'Please complete KYC verification before selling crypto',
-    });
-  }
+  // KYC géré par MoonPay dans le widget: ne pas bloquer la génération d'URL
 
   try {
     const url = moonpayClient.generateSellUrl({

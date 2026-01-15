@@ -13,6 +13,13 @@ class MoonPayClient {
     this.secretKey = config.moonpay.secretKey;
     this.baseUrl = config.moonpay.baseUrl;
     this.widgetUrl = config.moonpay.widgetUrl;
+    this.webhookSecret = config.security?.webhookSecret;
+
+    logger.info('MoonPay webhook secret env var required: MOONPAY_WEBHOOK_SECRET');
+    if (!this.webhookSecret) {
+      logger.error('Missing MOONPAY_WEBHOOK_SECRET: webhook signature verification cannot start');
+      throw new Error('MOONPAY_WEBHOOK_SECRET is required');
+    }
 
     if (!this.apiKey || !this.secretKey) {
       throw new Error('MoonPay API credentials are not configured');
@@ -175,7 +182,7 @@ class MoonPayClient {
   generateBuyUrl(walletAddress, options = {}) {
     const {
       currencyCode = 'xrp',
-      baseCurrencyCode = 'eur',
+      baseCurrencyCode,
       baseCurrencyAmount,
       quoteCurrencyAmount,
     } = options;
@@ -193,9 +200,10 @@ class MoonPayClient {
     };
 
     // Ajouter le montant si spécifié
-    if (baseCurrencyCode) {
-      params.baseCurrencyCode = baseCurrencyCode.toLowerCase();
+    if (!baseCurrencyCode) {
+      throw new Error('baseCurrencyCode is required for MoonPay buy');
     }
+    params.baseCurrencyCode = baseCurrencyCode.toLowerCase();
     if (baseCurrencyAmount) {
       params.baseCurrencyAmount = baseCurrencyAmount;
     }
@@ -252,6 +260,53 @@ class MoonPayClient {
   }
 
   /**
+   * Récupérer la liste officielle des devises fiat MoonPay
+   */
+  async getFiatCurrencies() {
+    const response = await this.apiRequest('GET', '/v3/currencies?type=fiat');
+    const list = Array.isArray(response)
+      ? response
+      : response?.data || response?.currencies || [];
+    const items = Array.isArray(list) ? list : [];
+    const hasType = items.some(
+      (item) =>
+        item?.type ||
+        item?.isFiat !== undefined ||
+        item?.is_fiat !== undefined
+    );
+    const fiatItems = hasType
+      ? items.filter(
+          (item) =>
+            item?.type === 'fiat' ||
+            item?.isFiat === true ||
+            item?.is_fiat === true
+        )
+      : items;
+
+    return fiatItems
+      .map((item) => ({
+        code: item.code,
+        name: item.name,
+        type: item.type || (item.isFiat || item.is_fiat ? 'fiat' : undefined),
+        minBuyAmount:
+          item.minBuyAmount ??
+          item.min_buy_amount ??
+          item.minAmount ??
+          item.min_amount,
+        maxBuyAmount:
+          item.maxBuyAmount ??
+          item.max_buy_amount ??
+          item.maxAmount ??
+          item.max_amount,
+        minSellAmount: item.minSellAmount ?? item.min_sell_amount,
+        maxSellAmount: item.maxSellAmount ?? item.max_sell_amount,
+        precision: item.precision,
+        symbol: item.symbol,
+      }))
+      .filter((item) => item.code);
+  }
+
+  /**
    * Vérifier la signature d'un webhook MoonPay
    */
   verifyWebhookSignature(rawBody, signatureHeader) {
@@ -260,7 +315,7 @@ class MoonPayClient {
       ? rawBody
       : Buffer.from(String(rawBody), 'utf8');
     const expectedSignature = crypto
-      .createHmac('sha256', this.secretKey)
+      .createHmac('sha256', this.webhookSecret)
       .update(bodyBuffer)
       .digest('hex');
     const signatures = this.extractSignatureValues(signatureHeader);
