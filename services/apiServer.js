@@ -620,12 +620,14 @@ app.post('/xumm/connect', rateLimiters.xummConnect, async (req, res) => {
 
   try {
     const { returnUrl } = req.body || {};
+    const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
     const payload = await xumm.payload.create({
       txjson: { TransactionType: 'SignIn' },
       options: {
         submit: false,
         return_url: {
-          web: returnUrl || FRONTEND_URL,
+          app: resolvedReturnUrl,
+          web: resolvedReturnUrl,
         },
       },
       custom_meta: {
@@ -682,24 +684,26 @@ app.post('/xumm/sign', rateLimiters.xummSign, async (req, res) => {
     return res.status(500).json({ error: 'XUMM not configured' });
   }
 
-  const { txjson, userToken, returnUrl, action } = req.body || {};
-  if (!txjson) {
-    return res.status(400).json({ error: 'Missing txjson parameter' });
-  }
+    const { txjson, userToken, returnUrl, action } = req.body || {};
+    if (!txjson) {
+      return res.status(400).json({ error: 'Missing txjson parameter' });
+    }
 
-  try {
-    const isSignIn = txjson?.TransactionType === 'SignIn';
-    const normalizedAction = typeof action === 'string' ? action.trim() : '';
-    const metaBlob = {
-      purpose: 'Sign transaction on XCANNES DEX',
-      ...(normalizedAction ? { action: normalizedAction } : {}),
-    };
+    try {
+      const isSignIn = txjson?.TransactionType === 'SignIn';
+      const normalizedAction = typeof action === 'string' ? action.trim() : '';
+      const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
+      const metaBlob = {
+        purpose: 'Sign transaction on XCANNES DEX',
+        ...(normalizedAction ? { action: normalizedAction } : {}),
+      };
     const payload = await xumm.payload.create({
       txjson,
       options: {
         submit: !isSignIn,
         return_url: {
-          web: returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL,
+          app: resolvedReturnUrl,
+          web: resolvedReturnUrl,
         },
       },
       custom_meta: {
@@ -2686,12 +2690,14 @@ app.post('/dex/orders', rateLimiters.dexOrders, async (req, res) => {
       return res.status(500).json({ error: 'Failed to build OfferCreate transaction' });
     }
 
+    const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
     const payload = await xumm.payload.create({
       txjson,
       options: {
         submit: true,
         return_url: {
-          web: returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL,
+          app: resolvedReturnUrl,
+          web: resolvedReturnUrl,
         },
       },
       custom_meta: {
@@ -2869,12 +2875,14 @@ app.post('/dex/orders/cancel', rateLimiters.dexOrders, async (req, res) => {
       OfferSequence: resolvedOfferSequence,
     };
 
+    const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
     const payload = await xumm.payload.create({
       txjson,
       options: {
         submit: true,
         return_url: {
-          web: returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL,
+          app: resolvedReturnUrl,
+          web: resolvedReturnUrl,
         },
       },
       custom_meta: {

@@ -16,6 +16,7 @@
 - Direction: Fiat -> Crypto ou Crypto -> Fiat.
 - Crypto selectionnee.
 - Devise fiat (liste officielle MoonPay, USD par defaut).
+- Aucun bouton predefini du type "Buy with USD" / "Acheter RLUSD": la selection se fait via la liste officielle MoonPay.
 - Montant.
 - Portefeuille de destination.
 
