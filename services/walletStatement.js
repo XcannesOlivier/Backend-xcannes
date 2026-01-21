@@ -44,6 +44,12 @@ function movementToTransaction(movement) {
   const type = delta < 0 ? 'debit' : 'credit';
 
   const kind = normalizeCurrencyCode(movement?.kind);
+  const isInternalAllocation =
+    kind === 'ALLOCATE' ||
+    kind.startsWith('ALLOCATE_') ||
+    kind === 'DEALLOCATE' ||
+    kind.startsWith('DEALLOCATE_');
+  if (isInternalAllocation) return null;
   const from = normalizeCurrencyCode(movement?.fromCurrencyCode);
   const to = normalizeCurrencyCode(movement?.toCurrencyCode);
 
@@ -87,7 +93,8 @@ function buildCurrencyStatement({ currencyCode, currentBalanceRlusd, movements }
 
   const transactions = enriched
     .filter((m) => Number.isFinite(Number.parseFloat(m?.deltaRlusd ?? 0)) && Number.parseFloat(m.deltaRlusd) !== 0)
-    .map(movementToTransaction);
+    .map(movementToTransaction)
+    .filter(Boolean);
 
   return {
     currencyCode: normalizeCurrencyCode(currencyCode),

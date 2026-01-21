@@ -40,12 +40,8 @@ test("buildCurrencyStatement computes deltas and running balances", () => {
   assert.equal(statement.movements[1].balanceAfterRlusd, 50);
   assert.equal(statement.movements[1].balanceBeforeRlusd, 0);
 
-  assert.equal(statement.transactions.length, 2);
+  assert.equal(statement.transactions.length, 1);
   assert.equal(statement.transactions[0].type, "debit");
   assert.equal(statement.transactions[0].amount, 10);
   assert.equal(statement.transactions[0].runningBalance, 40);
-  assert.equal(statement.transactions[1].type, "credit");
-  assert.equal(statement.transactions[1].amount, 50);
-  assert.equal(statement.transactions[1].runningBalance, 50);
 });
-
