@@ -121,10 +121,6 @@ async function main() {
   checkEnvVar('MONGODB_URI', { required: true, url: true });
   checkEnvVar('MONGODB_DB_NAME', { required: true });
   checkEnvVar('MONGODB_WALLET_DB_NAME', { required: false });
-  checkEnvVar('MONGO_INDEXER_ENABLED', { oneOf: ['true', 'false'] });
-  checkEnvVar('MONGO_INDEXER_TEST_MODE', { oneOf: ['true', 'false'] });
-  checkEnvVar('MONGO_INDEXER_USE_ALL_DEX_PAIRS', { oneOf: ['true', 'false'] });
-
   if (!process.env.MONGODB_WALLET_DB_NAME) {
     addWarning(
       'MONGODB_WALLET_DB_NAME non défini: le backend utilisera la valeur par défaut "xcannes_wallet".'
