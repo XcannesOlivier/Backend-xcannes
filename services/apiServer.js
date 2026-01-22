@@ -8,57 +8,35 @@ const { ObjectId } = require('mongodb');
 
 const { xrplRequest, xrplRequestOnServer } = require('./xrplClient');
 const { normalizeXrplCurrency } = require('./xrplPayments');
-const { getJSON } = require('../utils/cacheClient');
 const { mongoClient } = require('../utils/mongoClient');
 const { toAmount } = require('../utils/currency');
 const { fetchOrderbook } = require('../utils/xrplHelpers');
+const {
+  buildDefaultAllowedOrigins,
+  createOriginPolicy,
+  isOriginAllowed: isOriginAllowedByPolicy,
+  DEFAULT_LOCAL_DEV_ORIGINS,
+} = require('../utils/originPolicy');
 const { getArticles } = require('./newsFeedService');
 const settings = require('../config/settings.json');
 
 const PORT = Number(process.env.API_PORT || 3001);
 const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
-const LOCAL_DEV_ORIGINS = ['http://localhost:3000', 'http://127.0.0.1:3000'];
-const DEFAULT_ALLOWED_ORIGINS = [FRONTEND_URL, process.env.NEXT_PUBLIC_RETURN_URL_WEB]
-  .filter(Boolean)
-  .map(o => o.trim().replace(/\/$/, ''));
+const LOCAL_DEV_ORIGINS = DEFAULT_LOCAL_DEV_ORIGINS;
+const DEFAULT_ALLOWED_ORIGINS = buildDefaultAllowedOrigins({
+  frontendUrl: FRONTEND_URL,
+  extraOrigins: [process.env.NEXT_PUBLIC_RETURN_URL_WEB],
+  includeLocalDev: process.env.NODE_ENV !== 'production',
+  localDevOrigins: LOCAL_DEV_ORIGINS,
+});
 
-if (process.env.NODE_ENV !== 'production') {
-  DEFAULT_ALLOWED_ORIGINS.push(...LOCAL_DEV_ORIGINS);
-}
+const ORIGIN_POLICY = createOriginPolicy({
+  envValue: process.env.ALLOWED_ORIGINS,
+  fallbackOrigins: DEFAULT_ALLOWED_ORIGINS,
+  allowAllByDefault: false,
+});
 
-function normalizeOrigin(origin) {
-  if (!origin) return '';
-  try {
-    const { protocol, host } = new URL(origin);
-    return `${protocol}//${host}`;
-  } catch (err) {
-    return origin.trim().replace(/\/$/, '');
-  }
-}
-
-function buildAllowedOriginSet(envValue, fallbackList) {
-  const explicit = (envValue || '')
-    .split(',')
-    .map(normalizeOrigin)
-    .filter(o => o && o !== '*');
-
-  const sources = explicit.length > 0 ? explicit : fallbackList;
-  return new Set(sources.map(normalizeOrigin));
-}
-
-const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '';
-const ALLOW_ALL_ORIGINS = RAW_ALLOWED_ORIGINS.split(',')
-  .map(o => o.trim())
-  .includes('*');
-
-const ALLOWED_ORIGINS = buildAllowedOriginSet(RAW_ALLOWED_ORIGINS, DEFAULT_ALLOWED_ORIGINS);
-
-function isOriginAllowed(origin) {
-  if (!origin) return false;
-  if (ALLOW_ALL_ORIGINS) return true;
-  const normalized = normalizeOrigin(origin);
-  return ALLOWED_ORIGINS.has(normalized);
-}
+const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLICY);
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
 const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';

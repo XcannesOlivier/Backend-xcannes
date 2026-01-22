@@ -6,6 +6,12 @@ const { parseAmount, calculatePrice } = require('../utils/xrplHelpers');
 const { mongoClient } = require('../utils/mongoClient');
 const settings = require('../config/settings.json');
 const { getJSON, createSubscriber } = require('../utils/cacheClient');
+const {
+  buildDefaultAllowedOrigins,
+  createOriginPolicy,
+  isOriginAllowed: isOriginAllowedByPolicy,
+  DEFAULT_LOCAL_DEV_ORIGINS,
+} = require('../utils/originPolicy');
 const { buildPythFeeds } = require('./pythFeeds');
 
 const WS_PORT = process.env.WS_PORT || 3002;
@@ -18,55 +24,26 @@ const wsDebugLog = (...args) => {
 const wsDebugWarn = (...args) => {
   if (WS_DEBUG) console.warn(...args);
 };
-const LOCAL_DEV_ORIGINS = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
+const LOCAL_DEV_ORIGINS = DEFAULT_LOCAL_DEV_ORIGINS.concat([
   'http://localhost:2500',
   'http://127.0.0.1:2500',
-];
-const DEFAULT_ALLOWED_ORIGINS = [FRONTEND_URL, process.env.NEXT_PUBLIC_RETURN_URL_WEB]
-  .filter(Boolean)
-  .map(o => o.trim().replace(/\/$/, ''));
+]);
+const DEFAULT_ALLOWED_ORIGINS = buildDefaultAllowedOrigins({
+  frontendUrl: FRONTEND_URL,
+  extraOrigins: [process.env.NEXT_PUBLIC_RETURN_URL_WEB],
+  includeLocalDev: process.env.NODE_ENV !== 'production',
+  localDevOrigins: LOCAL_DEV_ORIGINS,
+});
+
+const ORIGIN_POLICY = createOriginPolicy({
+  envValue: process.env.ALLOWED_ORIGINS,
+  fallbackOrigins: DEFAULT_ALLOWED_ORIGINS,
+  allowAllByDefault: false,
+});
+const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLICY);
 
 // ✅ EOD Summary interval (déclaré ici avant utilisation)
 let eodSummaryInterval = null;
-
-if (process.env.NODE_ENV !== 'production') {
-  DEFAULT_ALLOWED_ORIGINS.push(...LOCAL_DEV_ORIGINS);
-}
-
-function normalizeOrigin(origin) {
-  if (!origin) return '';
-  try {
-    const { protocol, host } = new URL(origin);
-    return `${protocol}//${host}`;
-  } catch (err) {
-    return origin.trim().replace(/\/$/, '');
-  }
-}
-
-function buildAllowedOriginSet(envValue, fallbackList) {
-  const explicit = (envValue || '')
-    .split(',')
-    .map(normalizeOrigin)
-    .filter(o => o && o !== '*');
-
-  const sources = explicit.length > 0 ? explicit : fallbackList;
-  return new Set(sources.map(normalizeOrigin));
-}
-
-const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '';
-const ALLOW_ALL_ORIGINS = RAW_ALLOWED_ORIGINS
-  .split(',')
-  .map(o => o.trim())
-  .includes('*');
-
-const ALLOWED_ORIGINS = buildAllowedOriginSet(RAW_ALLOWED_ORIGINS, DEFAULT_ALLOWED_ORIGINS);
-const isOriginAllowed = (origin) => {
-  if (ALLOW_ALL_ORIGINS) return true;
-  const normalized = normalizeOrigin(origin);
-  return normalized ? ALLOWED_ORIGINS.has(normalized) : false;
-};
 const ORDERBOOK_STALE_THRESHOLD_MS = parseInt(
   process.env.ORDERBOOK_STALE_THRESHOLD_MS ||
     String((parseInt(process.env.ORDERBOOK_UPDATE_INTERVAL_MS || '30000', 10) || 30000) * 2),

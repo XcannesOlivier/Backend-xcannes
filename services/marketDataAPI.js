@@ -1,8 +1,6 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const http = require('http');
 const url = require('url');
-const fs = require('fs');
-const path = require('path');
 const { connectXRPL, xrplRequest } = require('./xrplClient');
 const { parseAmount, calculatePrice } = require('../utils/xrplHelpers');
 const { toCurrency } = require('../utils/currency');
@@ -11,6 +9,7 @@ const { TechnicalIndicators } = require('../utils/technicalIndicators');
 const { tradeTracker } = require('../utils/tradeTracker');
 const { mongoClient } = require('../utils/mongoClient');
 const { getJSON } = require('../utils/cacheClient');
+const { createOriginPolicy, isOriginAllowed: isOriginAllowedByPolicy } = require('../utils/originPolicy');
 const settings = require('../config/settings.json');
 const {
   formatPairKey,
@@ -58,47 +57,20 @@ const TIMEFRAMES = {
   '1d': 86400
 };
 
-function normalizeOrigin(origin) {
-  if (!origin) return '';
-  try {
-    const { protocol, host } = new URL(origin);
-    return `${protocol}//${host}`;
-  } catch (err) {
-    return origin.trim().replace(/\/$/, '');
-  }
-}
-
-function buildAllowedOriginsConfig(envValue) {
-  const raw = (envValue || '').trim();
-  if (!raw || raw === '*') {
-    return { allowAll: true, origins: new Set() };
-  }
-
-  const origins = raw
-    .split(',')
-    .map(normalizeOrigin)
-    .filter(Boolean);
-
-  return {
-    allowAll: origins.length === 0,
-    origins: new Set(origins),
-  };
-}
-
-const MARKET_CORS = buildAllowedOriginsConfig(RAW_ALLOWED_ORIGINS);
+const MARKET_ORIGIN_POLICY = createOriginPolicy({
+  envValue: RAW_ALLOWED_ORIGINS,
+  allowAllByDefault: true,
+});
 
 function isOriginAllowed(origin) {
-  if (!origin) return true;
-  if (MARKET_CORS.allowAll) return true;
-  const normalized = normalizeOrigin(origin);
-  return MARKET_CORS.origins.has(normalized);
+  return isOriginAllowedByPolicy(origin, MARKET_ORIGIN_POLICY, { allowMissingOrigin: true });
 }
 
 function setCorsHeaders(req, res) {
   const origin = req.headers.origin;
 
   if (isOriginAllowed(origin)) {
-    if (MARKET_CORS.allowAll) {
+    if (MARKET_ORIGIN_POLICY.allowAll) {
       res.setHeader('Access-Control-Allow-Origin', '*');
     } else if (origin) {
       res.setHeader('Access-Control-Allow-Origin', origin);

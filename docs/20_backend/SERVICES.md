@@ -31,7 +31,7 @@ Ce document décrit les services “runtime” du repo `xcannes-dex` (process PM
 
 - Rôle : API HTTP orientée marché (`/api/v1/*`) : ticker, orderbook, trades, klines/candles, historiques Mongo, endpoints FX EOD.
 - Dépendances : Redis (lecture cache), MongoDB (historiques), fallback XRPL si cache/historique absent.
-- Port : `MARKET_API_PORT` (alias supporté : `MARKET_DATA_PORT`).
+- Port : `MARKET_API_PORT` (alias legacy : `MARKET_DATA_PORT`).
 
 ### `services/websocketEnhanced.js` (WebSocket)
 

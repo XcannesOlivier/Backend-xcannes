@@ -105,8 +105,5 @@ function buildCurrencyStatement({ currencyCode, currentBalanceRlusd, movements }
 }
 
 module.exports = {
-  normalizeCurrencyCode,
-  movementDeltaForCurrency,
-  attachRunningBalances,
   buildCurrencyStatement,
 };

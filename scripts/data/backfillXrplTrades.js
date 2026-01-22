@@ -11,7 +11,6 @@
  * Options:
  *   --pair XRP_RLUSD            Paire à backfill (format: BASE_COUNTER)
  *   --hours 24                  Nombre d'heures d'historique (défaut: 24)
- *   --limit 1000                Limite de transactions par requête (défaut: 200)
  *   --all                       Backfill toutes les paires actives
  * 
  * Exemples:
@@ -27,8 +26,6 @@ const settings = require('../../config/settings.json');
 // Configuration
 const XRPSCAN_API = 'https://api.xrpscan.com/api/v1';
 const DEFAULT_HOURS = 24;
-const DEFAULT_LIMIT = 200;
-const MAX_RETRIES = 3;
 
 // Parse arguments
 const args = process.argv.slice(2);
@@ -40,7 +37,6 @@ const hasFlag = (name) => args.includes(`--${name}`);
 
 const targetPair = getArg('pair');
 const hoursBack = parseInt(getArg('hours') || DEFAULT_HOURS, 10);
-const txLimit = parseInt(getArg('limit') || DEFAULT_LIMIT, 10);
 const backfillAll = hasFlag('all');
 
 // Statistiques

@@ -22,10 +22,10 @@ if (typeof fetch !== 'function') {
 }
 
 const apiPort = process.env.API_PORT || '3001';
-const marketPort = process.env.MARKET_API_PORT || process.env.MARKET_DATA_PORT || '3003';
+const marketApiPort = process.env.MARKET_API_PORT || process.env.MARKET_DATA_PORT || '3003';
 
 const apiBase = `http://127.0.0.1:${apiPort}`;
-const marketBase = `http://127.0.0.1:${marketPort}`;
+const marketBase = `http://127.0.0.1:${marketApiPort}`;
 
 async function httpJson(url, label) {
   const controller = new AbortController();
@@ -130,4 +130,3 @@ run().catch((err) => {
   console.error('❌ Erreur inattendue dans checkApiHealth:', err && err.message ? err.message : err);
   process.exitCode = 1;
 });
-

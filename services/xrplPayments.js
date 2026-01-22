@@ -139,9 +139,6 @@ function shouldTrackPayment(payment, { rlusdIssuer, xcsIssuer } = {}) {
 module.exports = {
   normalizeXrplCurrency,
   xrplDateToJsDate,
-  getDeliveredAmountFromMeta,
-  parseXrplAmount,
   parsePaymentForAddress,
   shouldTrackPayment,
 };
-

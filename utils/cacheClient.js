@@ -259,7 +259,6 @@ async function createSubscriber(channels, handler, { pattern = false } = {}) {
 }
 
 module.exports = {
-  getClient,
   setJSON,
   getJSON,
   publish,

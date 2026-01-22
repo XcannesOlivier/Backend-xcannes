@@ -138,9 +138,9 @@ async function main() {
   // --- Ports API / WS / Market Data ---
   checkEnvVar('API_PORT', { required: true, number: true, min: 1, max: 65535 });
   checkEnvVar('WS_PORT', { required: true, number: true, min: 1, max: 65535 });
-  // Market Data: accepter MARKET_API_PORT ou MARKET_DATA_PORT
+  // Market Data: préférer MARKET_API_PORT (MARKET_DATA_PORT reste un alias legacy).
   if (!process.env.MARKET_API_PORT && !process.env.MARKET_DATA_PORT) {
-    addWarning('Aucun port Market Data défini (MARKET_API_PORT ou MARKET_DATA_PORT). PM2 fournit déjà MARKET_API_PORT=3003, vérifier la configuration.');
+    addWarning('Aucun port Market Data défini (MARKET_API_PORT). PM2 fournit déjà MARKET_API_PORT=3003, vérifier la configuration.');
   } else {
     checkEnvVar('MARKET_API_PORT', { number: true, min: 1, max: 65535 });
     checkEnvVar('MARKET_DATA_PORT', { number: true, min: 1, max: 65535 });

@@ -29,11 +29,11 @@ if (typeof fetch !== 'function') {
 }
 
 const apiPort = process.env.API_PORT || '3001';
-const marketPort = process.env.MARKET_API_PORT || process.env.MARKET_DATA_PORT || '3003';
+const marketApiPort = process.env.MARKET_API_PORT || process.env.MARKET_DATA_PORT || '3003';
 const wsPort = process.env.WS_PORT || '3002';
 
 const apiBase = `http://127.0.0.1:${apiPort}`;
-const marketBase = `http://127.0.0.1:${marketPort}`;
+const marketBase = `http://127.0.0.1:${marketApiPort}`;
 const wsUrl = `ws://127.0.0.1:${wsPort}`;
 
 async function httpJson(url, label) {

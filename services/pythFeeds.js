@@ -1,9 +1,5 @@
 const rawConfig = require('../config/pythFeeds.json');
 
-function normalizeCategory(category) {
-  return 'pyth';
-}
-
 function normalizeFeed(feed) {
   return {
     ...feed,
@@ -42,5 +38,4 @@ function logInactiveFeeds(feeds) {
 module.exports = {
   buildPythFeeds,
   logInactiveFeeds,
-  normalizeCategory
 };

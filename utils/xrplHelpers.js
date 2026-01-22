@@ -63,63 +63,6 @@ function calculatePrice(offer) {
 }
 
 /**
- * 🎯 Calcule le prix ORIENTÉ selon la paire configurée
- * 
- * Pour XRP/RLUSD (base=XRP, counter=RLUSD):
- *   - Prix = combien de RLUSD pour 1 XRP
- * 
- * Si TakerGets=XRP, TakerPays=RLUSD → prix = TakerPays / TakerGets (normal)
- * Si TakerGets=RLUSD, TakerPays=XRP → prix = TakerGets / TakerPays (inversé)
- * 
- * @param {string|object} takerGets - Ce que le taker reçoit
- * @param {string|object} takerPays - Ce que le taker paie
- * @param {object} pair - Paire { base, counter, issuer, counterIssuer }
- * @returns {number} Prix dans le sens de la paire (counter/base)
- */
-function calculatePairPrice(takerGets, takerPays, pair) {
-  const getsAmount = parseAmount(takerGets);
-  const paysAmount = parseAmount(takerPays);
-  
-  if (getsAmount === 0 || paysAmount === 0) return 0;
-  if (!Number.isFinite(getsAmount) || !Number.isFinite(paysAmount)) return 0;
-
-  // Normaliser pour identifier base vs counter
-  const getsNorm = normalizeAmount(takerGets);
-  const paysNorm = normalizeAmount(takerPays);
-  
-  const normalizeCurrency = (code) => {
-    if (!code) return code;
-    if (code.length === 40 && /^[0-9A-F]+$/i.test(code)) {
-      try {
-        const hex = code.replace(/00+$/, '');
-        return Buffer.from(hex, 'hex').toString('utf8').replace(/\0/g, '');
-      } catch (e) {
-        return code;
-      }
-    }
-    return code;
-  };
-
-  const getsCode = normalizeCurrency(getsNorm.code);
-  const paysCode = normalizeCurrency(paysNorm.code);
-
-  // Si TakerGets = base de la paire
-  if (getsCode === pair.base) {
-    // Prix = counter / base = TakerPays / TakerGets
-    return paysAmount / getsAmount;
-  }
-  
-  // Si TakerPays = base de la paire
-  if (paysCode === pair.base) {
-    // Prix = counter / base = TakerGets / TakerPays (inversé)
-    return getsAmount / paysAmount;
-  }
-
-  // Fallback (ne devrait jamais arriver si matchesPair a validé)
-  return paysAmount / getsAmount;
-}
-
-/**
  * Vérifie si une transaction XRPL matche une paire de trading
  * @param {string|object} txGets - TakerGets de la transaction
  * @param {string|object} txPays - TakerPays de la transaction
@@ -368,10 +311,8 @@ async function fetchOrderbook(pair, limit = 10) {
 }
 
 module.exports = {
-  normalizeAmount,
   parseAmount,
   calculatePrice,
-  calculatePairPrice,
   matchesPair,
   fetchOrderbook
 };
