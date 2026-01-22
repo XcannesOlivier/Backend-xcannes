@@ -16,7 +16,8 @@ module.exports = {
       "error_file": "./logs/orderbook-error.log",
       "out_file": "./logs/orderbook-out.log",
       "env": {
-        "NODE_ENV": "production"
+        "NODE_ENV": "production",
+        "XRPL_PAYMENT_SYNC_INTERVAL_MS": "4000"
       }
     },
     {

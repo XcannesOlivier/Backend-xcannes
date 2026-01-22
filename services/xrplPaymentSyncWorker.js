@@ -12,7 +12,7 @@ const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 const XCS_ISSUER = (process.env.XCS_ISSUER || '').trim() || null;
 
-const SYNC_INTERVAL_MS = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_INTERVAL_MS || '60000', 10);
+const SYNC_INTERVAL_MS = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_INTERVAL_MS || '4000', 10);
 const MAX_ADDRESSES_PER_RUN = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_MAX_ADDRESSES || '50', 10);
 const MAX_PAGES_PER_ADDRESS = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_MAX_PAGES || '10', 10);
 const PAGE_LIMIT = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_PAGE_LIMIT || '200', 10);
@@ -41,28 +41,23 @@ function uniqStrings(values) {
 }
 
 async function listTrackedAddresses(walletDb) {
-  const collectionNames = [
-    'wallet_currency_lines',
-    'wallet_lines',
-    'wallet_movements',
-    WALLET_ADDRESSES_COLLECTION,
-  ];
-  const distincts = await Promise.all(
-    collectionNames.map(async (name) => {
-      try {
-        return await walletDb.collection(name).distinct('address');
-      } catch {
-        return [];
-      }
-    })
-  );
+  const active = await walletDb
+    .collection(WALLET_ADDRESSES_COLLECTION)
+    .find({ isActive: true })
+    .project({ address: 1 })
+    .sort({ lastConnectedAt: -1, lastSeenAt: -1 })
+    .limit(Math.max(1, MAX_ADDRESSES_PER_RUN))
+    .toArray();
 
   const fromEnv = (process.env.XRPL_SYNC_ADDRESSES || '')
     .split(',')
     .map((a) => a.trim())
     .filter(Boolean);
 
-  return uniqStrings([...distincts, fromEnv]).slice(0, Math.max(1, MAX_ADDRESSES_PER_RUN));
+  return uniqStrings([
+    active.map((entry) => entry.address),
+    fromEnv,
+  ]).slice(0, Math.max(1, MAX_ADDRESSES_PER_RUN));
 }
 
 async function loadSyncState(walletDb, address) {

@@ -8,20 +8,21 @@
 - Worker: services/xrplPaymentSyncWorker.js
 
 ## Endpoint
-- GET /wallet/xrpl/payments?address=r...
+- GET /wallet/xrpl/payments?address=r...&days=365
 
 ## Parcours backend
-1. Le worker interroge XRPL (account_tx).
-2. Filtrage des paiements pertinents (XRP, RLUSD, XCS).
-3. Stockage dans MongoDB.
-4. L'API expose la liste via l'endpoint.
+1. Le site marque le wallet "actif" à la connexion.
+2. Le worker interroge XRPL (account_tx) pour les wallets actifs.
+3. Filtrage des paiements pertinents (XRP, RLUSD, XCS).
+4. Stockage dans MongoDB.
+5. L'API expose la liste via l'endpoint.
 
 ## Entrees et sorties
-- Entrees: address.
+- Entrees: address, currencyCode?, direction?, limit?, cursor?, days?, since?.
 - Sorties: liste de paiements (direction, montant, devise, hash).
 
 ## Donnees et dependances
-- MongoDB: wallet_xrpl_payments, wallet_xrpl_sync_state.
+- MongoDB: wallet_xrpl_payments, wallet_xrpl_sync_state, wallet_addresses.
 - XRPL via services/xrplClient.js.
 
 ## Validation et securite

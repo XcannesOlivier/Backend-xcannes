@@ -77,5 +77,5 @@ Ce document décrit les services “runtime” du repo `xcannes-dex` (process PM
 
 ### `services/xrplPaymentSyncWorker.js` (wallet sync)
 
-- Rôle : synchronise l’historique de paiements XRPL et maintient un état de sync par adresse.
-- Dépendances : MongoDB wallet (`wallet_xrpl_payments`, `wallet_xrpl_sync_state`), XRPL.
+- Rôle : synchronise l'historique de paiements XRPL pour les wallets actifs et maintient un état de sync par adresse.
+- Dépendances : MongoDB wallet (`wallet_xrpl_payments`, `wallet_xrpl_sync_state`, `wallet_addresses`), XRPL.

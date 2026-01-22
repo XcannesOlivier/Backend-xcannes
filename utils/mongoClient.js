@@ -189,6 +189,7 @@ class MongoDBClient {
         const walletAddresses = walletDb.collection('wallet_addresses');
         await walletAddresses.createIndex({ address: 1 }, { unique: true });
         await walletAddresses.createIndex({ lastSeenAt: -1 });
+        await walletAddresses.createIndex({ isActive: 1, lastConnectedAt: -1 });
 
         const walletLines = walletDb.collection('wallet_lines');
         await walletLines.createIndex(

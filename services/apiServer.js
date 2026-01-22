@@ -88,6 +88,39 @@ function resolveIntEnv(name, fallback) {
 }
 
 const XUMM_SIGNATURE_MAX_AGE_SEC = resolveIntEnv('XUMM_SIGNATURE_MAX_AGE_SEC', 300);
+const XUMM_TICKET_TTL_MS = resolveIntEnv('XUMM_TICKET_TTL_MS', 10 * 60 * 1000);
+const xummTicketStore = new Map();
+
+function cleanupXummTickets(now = Date.now()) {
+  if (xummTicketStore.size === 0) return;
+  for (const [key, entry] of xummTicketStore.entries()) {
+    if (!entry || now - entry.createdAt > XUMM_TICKET_TTL_MS) {
+      xummTicketStore.delete(key);
+    }
+  }
+}
+
+function rememberXummTicket(ticket, uuid) {
+  const safeTicket = String(ticket || '').trim();
+  const safeUuid = String(uuid || '').trim();
+  if (!safeTicket || !safeUuid) return;
+  cleanupXummTickets();
+  xummTicketStore.set(safeTicket, { uuid: safeUuid, createdAt: Date.now() });
+}
+
+function resolveXummTicket(ticket) {
+  const safeTicket = String(ticket || '').trim();
+  if (!safeTicket) return null;
+  cleanupXummTickets();
+  const entry = xummTicketStore.get(safeTicket);
+  if (!entry) return null;
+  if (Date.now() - entry.createdAt > XUMM_TICKET_TTL_MS) {
+    xummTicketStore.delete(safeTicket);
+    return null;
+  }
+  xummTicketStore.delete(safeTicket);
+  return entry.uuid;
+}
 
 function resolveXummPayloadUuid(req) {
   const headerValue = req?.headers?.['xumm-uuid'] || req?.headers?.['xumm-payload-uuid'];
@@ -619,7 +652,7 @@ app.post('/xumm/connect', rateLimiters.xummConnect, async (req, res) => {
   }
 
   try {
-    const { returnUrl } = req.body || {};
+    const { returnUrl, ticket } = req.body || {};
     const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
     const payload = await xumm.payload.create({
       txjson: { TransactionType: 'SignIn' },
@@ -635,6 +668,10 @@ app.post('/xumm/connect', rateLimiters.xummConnect, async (req, res) => {
         blob: { purpose: 'Connect wallet to XCANNES DEX' },
       },
     });
+
+    if (ticket) {
+      rememberXummTicket(ticket, payload.uuid);
+    }
 
     res.json({
       uuid: payload.uuid,
@@ -676,6 +713,20 @@ app.get('/xumm/check', async (req, res) => {
     console.error('❌ xumm/check failed', error);
     res.status(500).json({ error: 'Failed to check XUMM status', message: error.message });
   }
+});
+
+app.get('/xumm/resolve', async (req, res) => {
+  const { ticket } = req.query || {};
+  if (!ticket) {
+    return res.status(400).json({ error: 'Missing ticket parameter' });
+  }
+
+  const uuid = resolveXummTicket(ticket);
+  if (!uuid) {
+    return res.status(404).json({ error: 'Ticket not found' });
+  }
+
+  res.json({ uuid });
 });
 
 app.post('/xumm/sign', rateLimiters.xummSign, async (req, res) => {
@@ -756,6 +807,13 @@ app.get('/xumm/balance', rateLimiters.balance, async (req, res) => {
       limit: parseFloat(line.limit),
     }));
 
+    try {
+      const walletDb = await mongoClient.connectWallet();
+      await touchWalletAddress(walletDb, address);
+    } catch (error) {
+      console.warn('⚠️ wallet_addresses touch failed', error?.message || error);
+    }
+
     res.json({
       address,
       xrp: xrpBalance,
@@ -817,6 +875,22 @@ async function touchWalletAddress(walletDb, address) {
   } catch (error) {
     console.warn('⚠️ wallet_addresses up hookup failed', error?.message || error);
   }
+}
+
+async function setWalletActiveState(walletDb, address, isActive) {
+  if (!walletDb || !address) return;
+  const now = new Date();
+  const patch = {
+    address,
+    isActive: Boolean(isActive),
+    lastSeenAt: now,
+    ...(isActive ? { lastConnectedAt: now } : { lastDisconnectedAt: now }),
+  };
+  await walletDb.collection(WALLET_ADDRESSES_COLLECTION).updateOne(
+    { address },
+    { $set: patch, $setOnInsert: { createdAt: now } },
+    { upsert: true }
+  );
 }
 
 function resolveFloatEnv(name, fallback) {
@@ -1253,6 +1327,52 @@ function hasTrustline(lines, { issuer, currencyCode }) {
 function isValidXrplAddress(address) {
   return typeof address === 'string' && address.startsWith('r') && address.length >= 25;
 }
+
+app.post('/wallet/session/connect', rateLimiters.walletCurrencyLines, async (req, res) => {
+  const { address } = req.body || {};
+  if (!address) {
+    return res.status(400).json({ error: 'Missing address parameter' });
+  }
+  if (!isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    await setWalletActiveState(walletDb, address, true);
+    res.json({ address, active: true });
+  } catch (error) {
+    console.error('❌ wallet/session/connect failed', error);
+    res.status(500).json({ error: 'Failed to update wallet session' });
+  }
+});
+
+app.post('/wallet/session/disconnect', rateLimiters.walletCurrencyLines, async (req, res) => {
+  const { address } = req.body || {};
+  if (!address) {
+    return res.status(400).json({ error: 'Missing address parameter' });
+  }
+  if (!isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    await setWalletActiveState(walletDb, address, false);
+    res.json({ address, active: false });
+  } catch (error) {
+    console.error('❌ wallet/session/disconnect failed', error);
+    res.status(500).json({ error: 'Failed to update wallet session' });
+  }
+});
 
 app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address } = req.query;
@@ -1972,7 +2092,7 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, async (req, res) 
 });
 
 app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, res) => {
-  const { address, currencyCode, direction, limit, cursor } = req.query || {};
+  const { address, currencyCode, direction, limit, cursor, days, since } = req.query || {};
 
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -1994,6 +2114,38 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, r
   const parsedLimit = Number.parseInt(limit, 10);
   const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 500) : 100;
 
+  let sinceDate = null;
+  const sinceRaw = since != null ? String(since).trim() : '';
+  if (sinceRaw) {
+    if (/^\d+$/.test(sinceRaw)) {
+      const parsed = Number.parseInt(sinceRaw, 10);
+      const msValue = sinceRaw.length <= 10 ? parsed * 1000 : parsed;
+      const date = new Date(msValue);
+      if (!Number.isFinite(date.getTime())) {
+        return res.status(400).json({ error: 'Invalid since parameter' });
+      }
+      sinceDate = date;
+    } else {
+      const date = new Date(sinceRaw);
+      if (!Number.isFinite(date.getTime())) {
+        return res.status(400).json({ error: 'Invalid since parameter' });
+      }
+      sinceDate = date;
+    }
+  }
+
+  if (!sinceDate) {
+    const daysRaw = days != null ? String(days).trim() : '';
+    if (daysRaw) {
+      const parsedDays = Number.parseInt(daysRaw, 10);
+      if (!Number.isFinite(parsedDays)) {
+        return res.status(400).json({ error: 'Invalid days parameter' });
+      }
+      const safeDays = Math.min(Math.max(parsedDays, 1), 3650);
+      sinceDate = new Date(Date.now() - safeDays * 24 * 3600 * 1000);
+    }
+  }
+
   try {
     const walletDb = await mongoClient.connectWallet();
     if (!walletDb) {
@@ -2009,6 +2161,10 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, r
     }
     if (normalizedDirection) {
       filter.direction = normalizedDirection;
+    }
+
+    if (sinceDate) {
+      filter.createdAt = { $gte: sinceDate };
     }
 
     if (cursor) {

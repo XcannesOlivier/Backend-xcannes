@@ -31,12 +31,14 @@ Ces endpoints manipulent des allocations **off-chain** (Mongo) et tentent de vé
 Les mutations exigent une signature Xumm/Xaman valide (`xummUuid`) liée à l'`address`.
 
 - `GET /wallet/currency-lines?address=r...`
+- `POST /wallet/session/connect` `{ address }`
+- `POST /wallet/session/disconnect` `{ address }`
 - `POST /wallet/currency-lines`
 - `DELETE /wallet/currency-lines`
 - `POST /wallet/convert`
 - `GET /wallet/convert/quote?...`
 - `GET /wallet/statement?...`
-- `GET /wallet/xrpl/payments?...`
+- `GET /wallet/xrpl/payments?address=r...&days=365` (optionnel: `currencyCode`, `direction`, `limit`, `cursor`, `since`)
  - `POST /wallet/pending-allocations/activate`
 
 ## Wallet (lignes UX “legacy”)
