@@ -1,40 +1,90 @@
-# XCANNES — ROADMAP / VISION (séparée de l’implémentation)
+# XCANNES - Roadmap + TODO
 
 > **Status:** ACTIVE  
-> **Last Reviewed:** 2026-01-04
+> **Last Reviewed:** 2026-01-22
 
-Ce document décrit la **direction produit** et les idées à venir.  
-La doc “AS‑IS” (ce qui marche aujourd’hui, aligné sur le code) est ici :
-- `docs/00_product/PRODUCT_OVERVIEW.md`
-- `docs/00_product/FEATURES.md`
-La TODO-list actionnable (priorisée) est ici :
-- `docs/00_product/TODO.md`
+Ce document combine la vision produit et les actions concretes (TODO).
+La doc produit "etat actuel" est ici : `docs/00_product/PRODUCT.md`.
 
-## Principes (à garder en tête)
-- Non-custodial : XCANNES n’a pas de clés privées.
-- UX “bancaire” : simplicité, clarté, preuves, états.
-- Stabilité : RLUSD comme unité stable, FX pour l’affichage, transparence sur les sources.
+## Principes
+- Non-custodial : XCANNES ne detient pas de cles privees.
+- UX bancaire : simplicite, clartes des etats, preuves.
+- Stabilite : RLUSD comme unite stable, FX pour l'affichage.
 
-## Axes roadmap (haut niveau)
+## Axes roadmap (vision)
 
-### 1) Wallet “monnaies locales”
-- Clarifier la différence entre :
-  - **allocations off-chain** (implémenté aujourd’hui) vs
-  - mécanismes “on-chain” potentiels (trustlines, etc.) si un jour adoptés.
-- Renforcer les “statements” : catégories, rapprochement, export, cohérence UX.
+### 1) Wallet "monnaies locales"
+- Clarifier allocations off-chain vs mecanismes on-chain potentiels.
+- Renforcer les statements (categories, export, coherence UX).
 
 ### 2) Paiements
-- Parcours “pay” (QR code, demandes de paiement, historique).
-- Synchronisation et audit des paiements XRPL (source, statut, erreurs).
+- Parcours "pay" (QR, demande de paiement, historique).
+- Synchronisation et audit des paiements XRPL.
 
 ### 3) DEX / Trading
-- Améliorer l’expérience orderbook/trades (latence, fallback, UX low-liquidity/maintenance).
-- Clarifier les fees, sources de prix, et règles d’affichage (XRPL vs Pyth vs EOD).
+- UX low-liquidity/maintenance + staleness.
+- Clarifier sources de prix (XRPL vs Pyth vs EOD).
 
 ### 4) On-ramp / off-ramp
-- MoonPay : robustesse, disponibilité par pays, webhooks, UX de statuts.
-- Ajouter/clarifier d’autres rails (si prévu) sans mélanger dans la doc “AS‑IS”.
+- MoonPay : robustesse, statuts, disponibilite par pays.
+- Autres rails : a isoler dans la doc vision si besoin.
 
-## Annexes
+## TODO (actions priorisees)
 
-Cette roadmap remplace les anciennes notes “vision” supprimées.
+Legende : P0 = priorite immediate, P1 = prochain cycle, P2 = backlog.
+
+### Wallet
+- **WALLET-P0-1** Clarifier off-chain vs on-chain
+  - Livrable : wording + ecrans explicites sur allocations off-chain.
+  - Zones : `docs/00_product/PRODUCT.md`, `Xcannes-/src/components/wallet/**`, `Xcannes-/src/pages/**`.
+
+- **WALLET-P1-1** Statements : categories + coherence UX
+  - Livrable : categories (type, contrepartie, notes), affichage global/devise.
+  - Zones : `services/walletStatement.js`, `services/apiServer.js`, `Xcannes-/src/components/wallet/statements/**`.
+
+- **WALLET-P1-2** Export statements (CSV)
+  - Livrable : export CSV cote UI + format stable.
+  - Zones : `Xcannes-/src/components/wallet/statements/**` (optionnel backend).
+
+- **WALLET-P2-1** Rapprochement allocations vs RLUSD on-chain
+  - Livrable : warning UX quand invariant proche/violation.
+  - Zones : `services/walletCurrencyLines.js`, `services/apiServer.js`, `Xcannes-/src/components/wallet/**`.
+
+### Paiements
+- **PAY-P0-1** Demande de paiement (QR)
+  - Livrable : ecran pour generer une demande + QR/deeplink XUMM.
+  - Zones : `services/apiServer.js`, `Xcannes-/src/components/xumm/**`, `Xcannes-/src/components/wallet/**`.
+
+- **PAY-P1-1** Historique paiements : UI + pagination
+  - Livrable : affichage/filtres base sur le backend existant.
+  - Zones : `services/apiServer.js`, `services/xrplPaymentSyncWorker.js`, `Xcannes-/src/components/wallet/**`.
+
+- **PAY-P1-2** Audit sync XRPL payments
+  - Livrable : etat de sync visible, erreurs, retry.
+  - Zones : `services/xrplPaymentSyncWorker.js`, `services/xrplPayments.js`, `utils/mongoClient.js`.
+
+### DEX / Trading
+- **DEX-P0-1** Regles "source de prix" (XRPL vs Pyth vs EOD)
+  - Livrable : regles ecrites + badge source dans l'UI.
+  - Zones : `docs/20_backend/API.md`, `docs/00_product/PRODUCT.md`, `Xcannes-/src/components/dex/**`.
+
+- **DEX-P1-1** UX low-liquidity/maintenance + staleness
+  - Livrable : etats "stale/fallback" affiches.
+  - Zones : `services/websocketEnhanced.js`, `services/marketDataAPI.js`, `Xcannes-/src/components/dex/**`.
+
+- **DEX-P2-1** Observabilite (latence, cache hit rate)
+  - Livrable : metriques simples + health enrichi.
+  - Zones : `services/apiServer.js`, `services/websocketEnhanced.js`, `services/marketDataAPI.js`.
+
+### On-ramp / off-ramp
+- **MOON-P0-1** MoonPay : statuts utilisateur bout-en-bout
+  - Livrable : statuts clairs cote UI (pending/paid/failed).
+  - Zones : `moonpay-service/**`, `Xcannes-/src/components/wallet/modals/**`.
+
+- **MOON-P1-1** Disponibilite par pays + UX de gating
+  - Livrable : message "disponible/non disponible" selon pays/region.
+  - Zones : `moonpay-service/**`, `docs/40_integrations/moonpay/MOONPAY_INTEGRATION.md`, UI wallet MoonPay.
+
+- **MOON-P2-1** Autres rails (si prevu)
+  - Livrable : doc vision isolee + POC sans impacter la doc ACTIVE.
+  - Zones : `docs/00_product/ROADMAP.md`, `docs/40_integrations/**`.

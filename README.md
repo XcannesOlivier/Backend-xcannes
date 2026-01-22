@@ -1,31 +1,26 @@
-# XCANNES DEX — `xcannes-dex`
+# XCANNES DEX - `xcannes-dex`
 
-Backend/services XRPL (orderbooks, trades, candles, Market Data API, WebSocket), API REST, intégration XUMM et service MoonPay.
+Backend/services XRPL (orderbooks, trades, candles, Market Data API, WebSocket), API REST, integration XUMM/Xaman, et service MoonPay.
 
-## Démarrage rapide
-- Config : copier `.env.example` → `.env` puis compléter les variables.
-- Vérifs : `npm run check:env` et `npm run validate:config`
+## Demarrage rapide
+- Config : copier `.env.example` -> `.env` puis completer les variables.
+- Verifs : `npm run check:env` et `npm run validate:config`
 - Lancer via PM2 : `npm run start` (ou `pm2 start ecosystem.config.js`)
 
-## PM2 / “source de vérité”
-- La configuration des process gérés ici est dans `ecosystem.config.js`.
-- Le frontend Next.js est dans `Xcannes-/` (repo Git séparé, ignoré par ce repo).
-- Un process `xcs-market-maker` peut exister dans l’environnement mais ne provient pas de ce repo : documenter son origine/déploiement côté infra.
+## Structure et perimetre
+- Configuration des process : `ecosystem.config.js` (PM2).
+- Backend : `services/`, `utils/`, `scripts/`, `config/`.
+- Frontend Next.js : `Xcannes-/` (repo separe, ignore par ce repo).
+- MoonPay : `moonpay-service/` (service Express isole, son propre `package.json`).
 
 ## Documentation
-- Index docs : `docs/README.md`
-- Statuts docs : `docs/STATUS.md`
-- Produit (état actuel) : `docs/00_product/PRODUCT_OVERVIEW.md`
-- Fonctions (checklist) : `docs/00_product/FEATURES.md`
-- Roadmap / vision : `docs/00_product/ROADMAP.md`
-- Backend : `docs/20_backend/backend-overview.md`
-- Architecture : `docs/10_architecture/NOTES_FONCTIONNEMENT.md`, `docs/10_architecture/PROJECT_STRUCTURE.md`
-- Frontend (repo séparé) : `Xcannes-/docs/README.md`
-- MoonPay (AS‑IS) : `docs/40_integrations/moonpay/MOONPAY_INTEGRATION.md` (+ service : `moonpay-service/README.md`)
-- Operations : `docs/90_operations/EOD_SUMMARY_FORMAT.md`
+- Index : `docs/README.md`
+- Statuts : `docs/STATUS.md`
+- Produit (etat actuel) : `docs/00_product/PRODUCT.md`
+- Roadmap + TODO : `docs/00_product/ROADMAP.md`
+- Backend : `docs/20_backend/BACKEND.md`
+- APIs : `docs/20_backend/API.md`
+- Frontend (repo separe) : `Xcannes-/README.md`
 
-> Note : la documentation est centralisée dans `docs/`.
-
-## Notes “candidats”
-- `services/lightweightTickerService.js` : service optionnel/expérimental (non lancé par défaut dans `ecosystem.config.js`).
-- `services/newsFeedService.js` : collecte RSS (lancé par défaut dans `ecosystem.config.js`; désactiver si `/news` n’est pas utilisé).
+## Notes
+- `services/newsFeedService.js` : collecte RSS (lance par defaut dans `ecosystem.config.js`; desactiver si `/news` n'est pas utilise).

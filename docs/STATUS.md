@@ -1,12 +1,14 @@
 # Documentation status
 
 > **Status:** ACTIVE  
-> **Last Reviewed:** 2026-01-01
+> **Last Reviewed:** 2026-01-22
 
-Chaque document de `docs/` porte un statut en tête :
+Chaque document de `docs/` porte un statut en tete :
 
-- **ACTIVE** : à jour et utilisable comme référence.
-- **OUTDATED** : potentiellement partiellement vrai, mais à vérifier avant usage; contient un lien vers la référence actuelle.
-- **ARCHIVED** : conservé pour historique, ne doit pas guider le développement.
+- **ACTIVE** : a jour et utilisable comme reference.
+- **OUTDATED** : partiellement vrai, a verifier avant usage; contient un lien vers la reference actuelle.
+- **ARCHIVED** : conserve pour historique, ne doit pas guider le developpement.
 
-Règle : si un doc est **OUTDATED** ou **ARCHIVED**, il doit pointer vers le doc qui le remplace (souvent `docs/00_product/PRODUCT_OVERVIEW.md` ou un doc technique plus récent).
+Regles :
+- Un doc **OUTDATED** ou **ARCHIVED** pointe vers le doc qui le remplace (souvent `docs/00_product/PRODUCT.md` ou un doc technique plus recent).
+- Les libelles "AS-IS" / "AS‑IS" sont desormais remplaces par **ACTIVE**.

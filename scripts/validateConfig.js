@@ -184,6 +184,7 @@ function validatePorts(ecosystemConfig, backendDoc) {
   const frontendApp = findAppByName('xcannes-frontend');
 
   const docText = backendDoc || '';
+  const mentionsPort = (port) => new RegExp(`\\b${port}\\b`).test(docText);
 
   if (!apiApp) {
     addError('ecosystem.config.js: application "xcannes-api" manquante.');
@@ -197,9 +198,9 @@ function validatePorts(ecosystemConfig, backendDoc) {
       );
     }
 
-    if (docText.includes('port 3001') && apiPort !== '3001') {
+    if (mentionsPort(3001) && apiPort !== '3001') {
       addWarning(
-        'Doc backend-overview.md indique "port 3001" pour l\'API, mais ecosystem.config.js utilise un autre port.',
+        'Doc docs/20_backend/API.md mentionne 3001 pour l\'API, mais ecosystem.config.js utilise un autre port.',
       );
     }
   }
@@ -216,9 +217,9 @@ function validatePorts(ecosystemConfig, backendDoc) {
       );
     }
 
-    if (docText.includes('port 3002') && wsPort !== '3002') {
+    if (mentionsPort(3002) && wsPort !== '3002') {
       addWarning(
-        'Doc backend-overview.md indique "port 3002" pour le WebSocket, mais ecosystem.config.js utilise un autre port.',
+        'Doc docs/20_backend/API.md mentionne 3002 pour le WebSocket, mais ecosystem.config.js utilise un autre port.',
       );
     }
   }
@@ -235,9 +236,9 @@ function validatePorts(ecosystemConfig, backendDoc) {
       );
     }
 
-    if (docText.includes('port 3003') && mdPort !== '3003') {
+    if (mentionsPort(3003) && mdPort !== '3003') {
       addWarning(
-        'Doc backend-overview.md indique "port 3003" pour Market Data API, mais ecosystem.config.js utilise un autre port.',
+        'Doc docs/20_backend/API.md mentionne 3003 pour Market Data API, mais ecosystem.config.js utilise un autre port.',
       );
     }
   }
@@ -275,12 +276,12 @@ async function main() {
   const ecosystemConfig = loadEcosystemConfig();
 
   let backendDoc = '';
-  const docPath = path.join(projectRoot, 'docs', '20_backend', 'backend-overview.md');
+  const docPath = path.join(projectRoot, 'docs', '20_backend', 'API.md');
   if (fs.existsSync(docPath)) {
     backendDoc = fs.readFileSync(docPath, 'utf8');
   } else {
     addWarning(
-      'docs/20_backend/backend-overview.md introuvable – impossible de vérifier la cohérence avec la documentation.',
+      'docs/20_backend/API.md introuvable – impossible de verifier la coherence avec la documentation.',
     );
   }
 

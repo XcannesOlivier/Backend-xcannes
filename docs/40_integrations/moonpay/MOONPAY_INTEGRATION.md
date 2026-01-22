@@ -1,14 +1,14 @@
-# MoonPay (AS‑IS) — Intégration XCannes
+# MoonPay - Integration XCannes
 
-> **Status:** AS‑IS (source de vérité)  
-> **Last Reviewed:** 2026-01-13
+> **Status:** ACTIVE  
+> **Last Reviewed:** 2026-01-22
 
 ## Objectif
 
-MoonPay est utilisé dans XCannes comme **on‑ramp / off‑ramp** :
-- **Buy** : acheter des cryptos (ex: XRP) avec une carte/fiat via le widget MoonPay, livraison **directement** sur l’adresse XRPL de l’utilisateur (wallet XUMM).
-- **Sell** : vendre des cryptos via le widget MoonPay (selon disponibilité pays/devise).
-- **Non‑custodial** : XCannes ne détient pas les fonds.
+MoonPay est utilise dans XCannes comme **on-ramp / off-ramp** :
+- **Buy** : acheter des cryptos (ex: XRP) avec une carte/fiat via le widget MoonPay, livraison **directement** sur l'adresse XRPL de l'utilisateur (wallet XUMM).
+- **Sell** : vendre des cryptos via le widget MoonPay (selon disponibilite pays/devise).
+- **Non-custodial** : XCannes ne detient pas les fonds.
 
 ## Architecture (réelle)
 
@@ -41,11 +41,12 @@ Frontend Next.js (repo Xcannes-)
 - Point d’entrée : `moonpay-service/server.js`
 - Routes :
   - `GET /health`
-  - `POST /api/buy/generate-url`
-  - `POST /api/sell/generate-url`
-  - `GET /api/transactions/:walletAddress`
+  - `POST /api/buy/generate-url` (XUMM auth)
+  - `POST /api/sell/generate-url` (XUMM auth)
+  - `GET /api/fiat-currencies`
+  - `GET /api/transactions/:walletAddress` (XUMM auth)
   - `GET /api/transactions/details/:transactionId`
-  - `GET /api/transactions/stats/:walletAddress`
+  - `GET /api/transactions/stats/:walletAddress` (XUMM auth)
   - `GET /api/kyc/status/:walletAddress`
   - `POST /api/kyc/generate-url`
   - `POST /api/kyc/refresh/:walletAddress`
@@ -67,11 +68,11 @@ MOONPAY_SECRET_KEY=sk_test_...
 MOONPAY_ENVIRONMENT=sandbox # sandbox | production
 MOONPAY_WEBHOOK_SECRET=...
 
-# Utilisé par moonpay-service (mongoose) : DB par défaut dans l'URI
+# Utilise par moonpay-service (mongoose) : DB par defaut dans l'URI
 MONGODB_URI=mongodb://localhost:27017/xcannes
 # Recommandation: pointer vers la DB wallet si vous voulez regrouper les données "utilisateur".
 
-# Utilisé pour les redirects widget / CORS
+# Utilise pour les redirects widget / CORS
 NEXT_PUBLIC_APP_URL=http://localhost:2500
 LOG_LEVEL=info
 ```

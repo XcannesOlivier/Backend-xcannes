@@ -1,6 +1,6 @@
-# 🌙 `moonpay-service` — Service Express MoonPay (XCannes)
+# `moonpay-service` - Service Express MoonPay (XCannes)
 
-La doc “AS‑IS” MoonPay est centralisée dans le repo backend :
+La doc MoonPay (source de verite) est centralisee dans le repo backend :
 `docs/40_integrations/moonpay/MOONPAY_INTEGRATION.md`
 
 ## Démarrage
@@ -18,11 +18,12 @@ pm2 restart moonpay-service
 pm2 logs moonpay-service
 ```
 
-## Endpoints (résumé)
+## Endpoints (resume)
 
 - `GET /health`
 - `POST /api/buy/generate-url`
 - `POST /api/sell/generate-url`
+- `GET /api/fiat-currencies`
 - `GET /api/transactions/:walletAddress`
 - `GET /api/transactions/details/:transactionId`
 - `GET /api/transactions/stats/:walletAddress`
@@ -31,7 +32,9 @@ pm2 logs moonpay-service
 - `POST /api/kyc/refresh/:walletAddress`
 - `GET /api/kyc/history/:walletAddress`
 - `POST /api/webhook`
+- `GET /api/webhook/logs`
+- `POST /api/webhook/retry/:logId`
 
-## Variables d’environnement
+## Variables d'environnement
 
-Chargées depuis `../.env` (voir la doc AS‑IS ci‑dessus).
+Chargees depuis `../.env` (voir la doc ci-dessus).
