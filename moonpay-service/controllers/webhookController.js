@@ -1,6 +1,5 @@
 const moonpayClient = require('../services/moonpayClient');
 const MoonPayTransaction = require('../models/moonpayTransaction');
-const KycStatus = require('../models/kycStatus');
 const WebhookLog = require('../models/webhookLog');
 const {
   normalizeBuyTransaction,
@@ -33,7 +32,6 @@ function pickTransactionPayload(data = {}) {
     currencyCode: data.currencyCode || data.currency?.code,
     feeAmount: data.feeAmount,
     paymentMethod: data.paymentMethod,
-    kycStatus: data.kycStatus,
     externalCustomerId: data.externalCustomerId || data.walletAddress,
     depositWalletAddress: data.depositWalletAddress,
     cryptoTransactionId: data.cryptoTransactionId,
@@ -44,7 +42,6 @@ function pickCustomerPayload(data = {}) {
   return compactPayload({
     id: data.id,
     externalCustomerId: data.externalCustomerId || data.externalId,
-    kycStatus: data.kycStatus,
   });
 }
 
@@ -224,7 +221,6 @@ async function handleTransactionCreated(data) {
     cryptoCurrency: normalized.cryptoCurrency,
     cryptoAmount: normalized.cryptoAmount,
     paymentMethod: data.paymentMethod,
-    kycStatus: data.kycStatus,
     rawData: data,
   });
 
@@ -311,72 +307,14 @@ async function handleTransactionUpdated(data) {
  * Gérer la création d'un customer
  */
 async function handleCustomerCreated(data) {
-  logger.info(`Customer created: ${data.id}`);
-
-  // Créer ou mettre à jour le statut KYC
-  const walletAddress = data.externalId || data.externalCustomerId;
-
-  if (!walletAddress) {
-    logger.warn('Customer created without externalCustomerId');
-    return;
-  }
-
-  const kycStatus = moonpayClient.mapKycStatus(data.kycStatus);
-
-  await KycStatus.findOneAndUpdate(
-    { walletAddress },
-    {
-      walletAddress,
-      moonpayCustomerId: data.id,
-      status: kycStatus,
-      moonpayStatus: data.kycStatus,
-      rawData: data,
-      lastCheckedAt: new Date(),
-    },
-    { upsert: true, new: true }
-  );
-
-  logger.info(`KYC status saved for wallet: ${walletAddress}`);
+  logger.info(`Customer created: ${data?.id || 'unknown'}`);
 }
 
 /**
- * Gérer la mise à jour d'un customer (notamment le KYC)
+ * Gérer la mise à jour d'un customer
  */
 async function handleCustomerUpdated(data) {
-  logger.info(`Customer updated: ${data.id}, KYC status: ${data.kycStatus}`);
-
-  const walletAddress = data.externalId || data.externalCustomerId;
-
-  if (!walletAddress) {
-    logger.warn('Customer updated without externalCustomerId');
-    return;
-  }
-
-  const kycStatus = moonpayClient.mapKycStatus(data.kycStatus);
-
-  const updated = await KycStatus.findOneAndUpdate(
-    { walletAddress },
-    {
-      moonpayCustomerId: data.id,
-      status: kycStatus,
-      moonpayStatus: data.kycStatus,
-      rawData: data,
-      lastCheckedAt: new Date(),
-      ...(kycStatus === 'approved' && { approvedAt: new Date() }),
-      ...(kycStatus === 'failed' && { failedAt: new Date() }),
-    },
-    { upsert: true, new: true }
-  );
-
-  logger.info(`KYC status updated for wallet: ${walletAddress}, new status: ${kycStatus}`);
-
-  // TODO: Notifier l'utilisateur via WebSocket
-  // await notifyUser(walletAddress, {
-  //   type: 'kyc_updated',
-  //   status: kycStatus,
-  // });
-
-  return updated;
+  logger.info(`Customer updated: ${data?.id || 'unknown'}`);
 }
 
 /**

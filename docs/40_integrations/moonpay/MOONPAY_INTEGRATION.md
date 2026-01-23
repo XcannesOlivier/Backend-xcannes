@@ -17,10 +17,9 @@ Frontend Next.js (repo Xcannes-)
   └─ API routes proxy : /api/moonpay/*
        └─ moonpay-service (Express) : http://localhost:3010
             ├─ /api/buy/*, /api/sell/*, /api/transactions/*
-            ├─ /api/kyc/*
             └─ /api/webhook
                  ├─ MoonPay API (sandbox/prod)
-                 └─ MongoDB (transactions, logs webhooks, KYC cache)
+                 └─ MongoDB (transactions, logs webhooks)
 ```
 
 ## Implémentation côté frontend (repo `Xcannes-`)
@@ -30,7 +29,6 @@ Frontend Next.js (repo Xcannes-)
   - `POST /api/moonpay/generate-sell-url` → `moonpay-service /api/sell/generate-url`
   - `GET /api/moonpay/transactions?walletAddress=...` → `moonpay-service /api/transactions/:walletAddress`
   - `POST /api/moonpay/webhook` → `moonpay-service /api/webhook` (forward raw body + headers signature)
-  - `POST /api/moonpay/kyc-status` (body: `walletAddress`) + `POST /api/moonpay/generate-kyc-url` (exposés, non utilisés par l’UI actuellement)
 - UI wallet :
   - `Xcannes-/src/components/wallet/modals/MoonPayBuyModal.jsx`
   - `Xcannes-/src/components/wallet/modals/MoonPaySellModal.jsx`
@@ -47,10 +45,6 @@ Frontend Next.js (repo Xcannes-)
   - `GET /api/transactions/:walletAddress` (XUMM auth)
   - `GET /api/transactions/details/:transactionId`
   - `GET /api/transactions/stats/:walletAddress` (XUMM auth)
-  - `GET /api/kyc/status/:walletAddress`
-  - `POST /api/kyc/generate-url`
-  - `POST /api/kyc/refresh/:walletAddress`
-  - `GET /api/kyc/history/:walletAddress`
   - `POST /api/webhook` (+ endpoints admin: `GET /api/webhook/logs`, `POST /api/webhook/retry/:logId`)
 
 ## Configuration (variables d’environnement)

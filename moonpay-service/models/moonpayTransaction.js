@@ -60,12 +60,6 @@ const moonpayTransactionSchema = new mongoose.Schema(
       type: Number,
     },
 
-    // Informations KYC
-    kycStatus: {
-      type: String,
-      enum: ['not_started', 'pending', 'approved', 'failed'],
-    },
-
     // Informations paiement
     paymentMethod: {
       type: String,

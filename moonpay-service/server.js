@@ -10,7 +10,6 @@ const logger = require('./utils/logger');
 const { handleError } = require('./utils/errorHandler');
 
 // Import routes
-const kycRoutes = require('./routes/kyc.routes');
 const buyRoutes = require('./routes/buy.routes');
 const webhookRoutes = require('./routes/webhook.routes');
 
@@ -88,7 +87,6 @@ app.get('/', (req, res) => {
     description: 'Service dédié pour l\'intégration MoonPay avec XCannes',
     environment: config.moonpay.environment,
     endpoints: {
-      kyc: '/api/kyc/*',
       buy: '/api/buy/*',
       sell: '/api/sell/*',
       transactions: '/api/transactions/*',
@@ -98,7 +96,6 @@ app.get('/', (req, res) => {
 });
 
 // Routes MoonPay
-app.use('/api/kyc', kycRoutes);
 app.use('/api', buyRoutes); // /api/buy/* et /api/sell/* et /api/transactions/*
 app.use('/api/webhook', webhookRoutes);
 

@@ -13,7 +13,6 @@ const { createOriginPolicy, isOriginAllowed: isOriginAllowedByPolicy } = require
 const settings = require('../config/settings.json');
 const {
   formatPairKey,
-  findPair,
   resolveSymbol,
   externalFeedMap,
   externalFeeds

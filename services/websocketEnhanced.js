@@ -12,7 +12,12 @@ const {
   isOriginAllowed: isOriginAllowedByPolicy,
   DEFAULT_LOCAL_DEV_ORIGINS,
 } = require('../utils/originPolicy');
-const { buildPythFeeds } = require('./pythFeeds');
+const {
+  formatPairKey,
+  findPair,
+  externalFeedMap,
+  externalFeeds
+} = require('./marketDataHelpers');
 
 const WS_PORT = process.env.WS_PORT || 3002;
 const ENABLE_XRPL_BACKUP = process.env.WS_ENABLE_XRPL_BACKUP === 'true';
@@ -107,7 +112,6 @@ const marketCache = {
   lastUpdated: new Map()
 };
 
-const { feeds: externalFeeds, feedBySymbol: externalFeedMap } = buildPythFeeds({ includeInactive: true });
 console.log(`📋 Chargé ${externalFeeds.length} feeds Pyth (catégories unifiées)`);
 
 function toMillis(value) {
@@ -602,16 +606,6 @@ if (statusServerEnabled) {
   statusServer.listen(statusPort, '0.0.0.0', () => {
     console.log(`📈 Endpoint statut WebSocket sur http://0.0.0.0:${statusPort}/status`);
   });
-}
-
-// Helpers
-function formatPairKey(base, counter) {
-  return `${base}_${counter}`;
-}
-
-function findPair(pairStr) {
-  const [base, counter] = pairStr.split('_');
-  return settings.pairs.find(p => p.base === base && p.counter === counter);
 }
 
 // Diffuser aux clients abonnés à un canal spécifique
