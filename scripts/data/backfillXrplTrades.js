@@ -271,6 +271,8 @@ async function generateCandles(db, trades, pair) {
           { symbol, time: candle.time },
           {
             $set: {
+              time: candle.time,
+              timeDate: candle.timeDate,
               open: candle.open,
               high: candle.high,
               low: candle.low,
@@ -334,11 +336,15 @@ async function aggregateTradesToCandles(trades, interval, pair) {
   // Convertir en format candle
   const candles = [];
   for (const [bucketTs, data] of Object.entries(groups)) {
+    const bucketMs = parseInt(bucketTs, 10);
+    const time = Math.floor(bucketMs / 1000);
     candles.push({
       pair: `${pair.base}/${pair.counter}`,
       symbol: `${pair.base}_${pair.counter}`,
       interval,
-      timestamp: new Date(parseInt(bucketTs)),
+      time,
+      timeDate: new Date(bucketMs),
+      timestamp: new Date(bucketMs),
       open: data.open,
       high: data.high,
       low: data.low,

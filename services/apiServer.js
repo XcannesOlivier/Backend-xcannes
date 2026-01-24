@@ -65,9 +65,17 @@ function resolveIntEnv(name, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function resolveTtlEnv(name, fallback) {
+  const value = process.env[name];
+  if (value == null || value === '') return fallback;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
 const XUMM_SIGNATURE_MAX_AGE_SEC = resolveIntEnv('XUMM_SIGNATURE_MAX_AGE_SEC', 300);
 const XUMM_TICKET_TTL_MS = resolveIntEnv('XUMM_TICKET_TTL_MS', 10 * 60 * 1000);
 const xummTicketStore = new Map();
+const WALLET_SESSION_TTL_MS = resolveTtlEnv('WALLET_SESSION_TTL_MS', 60 * 60 * 1000);
 
 function cleanupXummTickets(now = Date.now()) {
   if (xummTicketStore.size === 0) return;
@@ -107,6 +115,25 @@ function resolveXummPayloadUuid(req) {
   const value = headerValue || bodyValue || queryValue;
   const trimmed = String(value || '').trim();
   return trimmed ? trimmed : null;
+}
+
+function createSessionToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function hashSessionToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function matchSessionToken(token, storedHash) {
+  if (!token || !storedHash) return false;
+  const computed = hashSessionToken(token);
+  if (computed.length !== storedHash.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(storedHash));
+  } catch {
+    return false;
+  }
 }
 
 function extractXummAccount(payload) {
@@ -630,8 +657,13 @@ app.post('/xumm/connect', rateLimiters.xummConnect, async (req, res) => {
   }
 
   try {
-    const { returnUrl, ticket } = req.body || {};
+    const { returnUrl, ticket, action } = req.body || {};
     const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
+    const normalizedAction = typeof action === 'string' ? action.trim() : '';
+    const metaBlob = {
+      purpose: 'Connect wallet to XCANNES DEX',
+      ...(normalizedAction ? { action: normalizedAction } : {}),
+    };
     const payload = await xumm.payload.create({
       txjson: { TransactionType: 'SignIn' },
       options: {
@@ -643,7 +675,7 @@ app.post('/xumm/connect', rateLimiters.xummConnect, async (req, res) => {
       },
       custom_meta: {
         identifier: `xcannes_connect_${Date.now()}`,
-        blob: { purpose: 'Connect wallet to XCANNES DEX' },
+        blob: metaBlob,
       },
     });
 
@@ -871,7 +903,7 @@ async function touchWalletAddress(walletDb, address) {
   }
 }
 
-async function setWalletActiveState(walletDb, address, isActive) {
+async function setWalletActiveState(walletDb, address, isActive, options = {}) {
   if (!walletDb || !address) return;
   const now = new Date();
   const patch = {
@@ -880,11 +912,15 @@ async function setWalletActiveState(walletDb, address, isActive) {
     lastSeenAt: now,
     ...(isActive ? { lastConnectedAt: now } : { lastDisconnectedAt: now }),
   };
-  await walletDb.collection(WALLET_ADDRESSES_COLLECTION).updateOne(
-    { address },
-    { $set: patch, $setOnInsert: { createdAt: now } },
-    { upsert: true }
-  );
+  const update = { $set: patch, $setOnInsert: { createdAt: now } };
+  if (options.sessionTokenHash) {
+    update.$set.sessionTokenHash = options.sessionTokenHash;
+    update.$set.sessionTokenCreatedAt = options.sessionTokenCreatedAt || now;
+  }
+  if (options.clearSessionToken) {
+    update.$unset = { sessionTokenHash: '', sessionTokenCreatedAt: '' };
+  }
+  await walletDb.collection(WALLET_ADDRESSES_COLLECTION).updateOne({ address }, update, { upsert: true });
 }
 
 function resolveFloatEnv(name, fallback) {
@@ -1332,14 +1368,32 @@ app.post('/wallet/session/connect', rateLimiters.walletCurrencyLines, async (req
     return res.status(400).json({ error: 'Invalid XRPL address format' });
   }
 
+  const signature = await requireXummSignature({
+    req,
+    res,
+    address,
+    expectedAction: 'wallet:session:connect',
+  });
+  if (!signature) return;
+
   try {
     const walletDb = await mongoClient.connectWallet();
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
 
-    await setWalletActiveState(walletDb, address, true);
-    res.json({ address, active: true });
+    const sessionToken = createSessionToken();
+    const sessionTokenHash = hashSessionToken(sessionToken);
+    await setWalletActiveState(walletDb, address, true, {
+      sessionTokenHash,
+      sessionTokenCreatedAt: new Date(),
+    });
+    res.json({
+      address,
+      active: true,
+      sessionToken,
+      sessionTtlMs: WALLET_SESSION_TTL_MS,
+    });
   } catch (error) {
     console.error('❌ wallet/session/connect failed', error);
     res.status(500).json({ error: 'Failed to update wallet session' });
@@ -1347,12 +1401,15 @@ app.post('/wallet/session/connect', rateLimiters.walletCurrencyLines, async (req
 });
 
 app.post('/wallet/session/disconnect', rateLimiters.walletCurrencyLines, async (req, res) => {
-  const { address } = req.body || {};
+  const { address, sessionToken } = req.body || {};
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
   }
   if (!isValidXrplAddress(address)) {
     return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+  if (!sessionToken) {
+    return res.status(400).json({ error: 'Missing sessionToken' });
   }
 
   try {
@@ -1361,7 +1418,24 @@ app.post('/wallet/session/disconnect', rateLimiters.walletCurrencyLines, async (
       return res.status(503).json({ error: 'Database unavailable' });
     }
 
-    await setWalletActiveState(walletDb, address, false);
+    const record = await walletDb.collection(WALLET_ADDRESSES_COLLECTION).findOne(
+      { address },
+      { projection: { sessionTokenHash: 1, sessionTokenCreatedAt: 1 } }
+    );
+    if (!record?.sessionTokenHash) {
+      return res.status(401).json({ error: 'Invalid session token' });
+    }
+    if (WALLET_SESSION_TTL_MS > 0 && record.sessionTokenCreatedAt) {
+      const createdAt = new Date(record.sessionTokenCreatedAt).getTime();
+      if (Number.isFinite(createdAt) && Date.now() - createdAt > WALLET_SESSION_TTL_MS) {
+        return res.status(401).json({ error: 'Session token expired' });
+      }
+    }
+    if (!matchSessionToken(sessionToken, record.sessionTokenHash)) {
+      return res.status(403).json({ error: 'Session token mismatch' });
+    }
+
+    await setWalletActiveState(walletDb, address, false, { clearSessionToken: true });
     res.json({ address, active: false });
   } catch (error) {
     console.error('❌ wallet/session/disconnect failed', error);

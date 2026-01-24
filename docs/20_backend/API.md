@@ -20,15 +20,16 @@ Proxy Market Data :
 - `GET /api/v1/*` proxifie vers `MARKET_DATA_BASE_URL`.
 
 XUMM / Xaman :
-- `POST /xumm/connect` `{ returnUrl? }`
+- `POST /xumm/connect` `{ returnUrl?, action?, ticket? }`
 - `GET /xumm/check?uuid=...`
 - `GET /xumm/resolve?ticket=...`
 - `POST /xumm/sign` `{ txjson, userToken?, returnUrl?, action? }`
 - `GET /xumm/balance?address=r...`
+  - Pour `wallet/session/connect`, utiliser `action=wallet:session:connect`.
 
 Wallet (allocations RLUSD / currency lines) :
-- `POST /wallet/session/connect` `{ address }`
-- `POST /wallet/session/disconnect` `{ address }`
+- `POST /wallet/session/connect` `{ address, xummUuid }` (signature XUMM requise, retourne `sessionToken`)
+- `POST /wallet/session/disconnect` `{ address, sessionToken }`
 - `GET /wallet/currency-lines?address=r...`
 - `POST /wallet/currency-lines`
 - `DELETE /wallet/currency-lines`
@@ -72,6 +73,7 @@ Notes :
 - Format de paire interne : `BASE_COUNTER` (ex: `XRP_RLUSD`).
 - Certaines paires externes (Pyth/FX) utilisent `BASE_QUOTE` cote symbol.
 - `pair` ou `symbol` sont acceptes en query.
+- Les sessions wallet expirent côté serveur via `WALLET_SESSION_TTL_MS` (0 = pas d'expiration).
 
 ## WebSocket (3002) - `services/websocketEnhanced.js`
 

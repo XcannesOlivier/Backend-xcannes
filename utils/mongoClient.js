@@ -119,31 +119,37 @@ class MongoDBClient {
       await candles1m.createIndex({ symbol: 1, time: -1 });
       await candles1m.createIndex({ time: -1 });
       await candles1m.createIndex({ time: 1 }, { expireAfterSeconds: 14 * 24 * 3600 });
+      await candles1m.createIndex({ timeDate: 1 }, { expireAfterSeconds: 14 * 24 * 3600 });
 
       // Collection: mongo_xrpl_candles_5m (TTL: 30 jours - intraday)
       const candles5m = marketDb.collection('mongo_xrpl_candles_5m');
       await candles5m.createIndex({ symbol: 1, time: -1 });
       await candles5m.createIndex({ time: 1 }, { expireAfterSeconds: 30 * 24 * 3600 });
+      await candles5m.createIndex({ timeDate: 1 }, { expireAfterSeconds: 30 * 24 * 3600 });
 
       // Collection: mongo_xrpl_candles_15m (TTL: 60 jours - swing trading)
       const candles15m = marketDb.collection('mongo_xrpl_candles_15m');
       await candles15m.createIndex({ symbol: 1, time: -1 });
       await candles15m.createIndex({ time: 1 }, { expireAfterSeconds: 60 * 24 * 3600 });
+      await candles15m.createIndex({ timeDate: 1 }, { expireAfterSeconds: 60 * 24 * 3600 });
 
       // Collection: mongo_xrpl_candles_1h (TTL: 180 jours - analyse tendances)
       const candles1h = marketDb.collection('mongo_xrpl_candles_1h');
       await candles1h.createIndex({ symbol: 1, time: -1 });
       await candles1h.createIndex({ time: 1 }, { expireAfterSeconds: 180 * 24 * 3600 });
+      await candles1h.createIndex({ timeDate: 1 }, { expireAfterSeconds: 180 * 24 * 3600 });
 
       // Collection: mongo_xrpl_candles_4h (TTL: 365 jours - cycles annuels)
       const candles4h = marketDb.collection('mongo_xrpl_candles_4h');
       await candles4h.createIndex({ symbol: 1, time: -1 });
       await candles4h.createIndex({ time: 1 }, { expireAfterSeconds: 365 * 24 * 3600 });
+      await candles4h.createIndex({ timeDate: 1 }, { expireAfterSeconds: 365 * 24 * 3600 });
 
       // Collection: mongo_xrpl_candles_1d (TTL: 730 jours - historique macro 2 ans)
       const candles1d = marketDb.collection('mongo_xrpl_candles_1d');
       await candles1d.createIndex({ symbol: 1, time: -1 });
       await candles1d.createIndex({ time: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
+      await candles1d.createIndex({ timeDate: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
 
       // Collection: orderbooks (TTL: 15 jours - snapshots haute fréquence)
       const orderbooks = marketDb.collection('orderbooks');
@@ -175,6 +181,7 @@ class MongoDBClient {
         await collection.createIndex({ symbol: 1, time: -1 });
         await collection.createIndex({ time: -1 });
         await collection.createIndex({ time: 1 }, { expireAfterSeconds: tf.ttlDays * 24 * 3600 });
+        await collection.createIndex({ timeDate: 1 }, { expireAfterSeconds: tf.ttlDays * 24 * 3600 });
       }
 
       // Collection: mongo_fawaz_prices_eod (TTL: 730 jours - historique EOD 2 ans)
@@ -296,20 +303,34 @@ class MongoDBClient {
       const db = this.getDb(this.marketDbName);
       if (!db) return null;
       const collection = db.collection(`mongo_xrpl_candles_${timeframe}`);
+      const rawTime = Number(candle.time);
+      const timeMs = Number.isFinite(rawTime)
+        ? rawTime > 1e12
+          ? rawTime
+          : rawTime * 1000
+        : null;
+      const timeDate = timeMs != null ? new Date(timeMs) : null;
+      const update = {
+        $set: {
+          open: candle.open,
+          high: candle.high,
+          low: candle.low,
+          close: candle.close,
+          volume: candle.volume,
+          updatedAt: new Date()
+        }
+      };
+      if (Number.isFinite(rawTime)) {
+        update.$set.time = rawTime;
+      }
+      if (timeDate && Number.isFinite(timeDate.getTime())) {
+        update.$set.timeDate = timeDate;
+      }
       
       // Upsert: update si existe, insert sinon
       await collection.updateOne(
         { symbol, time: candle.time },
-        {
-          $set: {
-            open: candle.open,
-            high: candle.high,
-            low: candle.low,
-            close: candle.close,
-            volume: candle.volume,
-            updatedAt: new Date()
-          }
-        },
+        update,
         { upsert: true }
       );
       

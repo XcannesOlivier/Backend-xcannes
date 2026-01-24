@@ -38,6 +38,7 @@ Redis (URI `REDIS_URL`) :
 ## Config cle
 
 - `.env` : variables runtime (ports, XRPL, Redis, Mongo, Pyth, Fawaz, XUMM)
+- `WALLET_SESSION_TTL_MS` : expiration des sessions wallet (ms, 0 = désactivé).
 - `config/settings.json` : paires XRPL actives
 - `config/pythFeeds.json` : mapping feeds Pyth (IDs via `PYTH_FEED_*`)
 - `ecosystem.config.js` : definition PM2
@@ -53,6 +54,7 @@ Data / backfills :
 - `scripts/data/backfillXrplTrades.js`
 - `scripts/data/backfillPythHistory.js`
 - `scripts/data/backfillFawazHistory.js`
+- `scripts/data/backfillCandleTimeDate.js`
 
 Monitoring :
 - `scripts/monitoring/checkApiHealth.js`

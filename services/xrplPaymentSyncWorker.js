@@ -26,6 +26,10 @@ const MAX_ADDRESSES_PER_RUN = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_MAX_
 const MAX_PAGES_PER_ADDRESS = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_MAX_PAGES || '10', 10);
 const PAGE_LIMIT = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_PAGE_LIMIT || '200', 10);
 const INITIAL_LIMIT = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_INITIAL_LIMIT || '200', 10);
+const WALLET_SESSION_TTL_MS = Number.parseInt(
+  process.env.WALLET_SESSION_TTL_MS || String(60 * 60 * 1000),
+  10
+);
 
 const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
 const WALLET_XRPL_PAYMENTS_COLLECTION = 'wallet_xrpl_payments';
@@ -53,10 +57,57 @@ function uniqStrings(values) {
   );
 }
 
+function resolveSessionCutoff(now = Date.now()) {
+  if (!Number.isFinite(WALLET_SESSION_TTL_MS) || WALLET_SESSION_TTL_MS <= 0) {
+    return null;
+  }
+  return new Date(now - WALLET_SESSION_TTL_MS);
+}
+
+async function expireStaleWalletSessions(walletDb, cutoffDate) {
+  if (!walletDb || !cutoffDate) return 0;
+  const result = await walletDb.collection(WALLET_ADDRESSES_COLLECTION).updateMany(
+    {
+      isActive: true,
+      $and: [
+        { $or: [{ lastSeenAt: { $lt: cutoffDate } }, { lastSeenAt: { $exists: false } }] },
+        { $or: [{ lastConnectedAt: { $lt: cutoffDate } }, { lastConnectedAt: { $exists: false } }] },
+      ],
+    },
+    {
+      $set: { isActive: false, lastDisconnectedAt: new Date() },
+      $unset: { sessionTokenHash: '', sessionTokenCreatedAt: '' },
+    }
+  );
+  return result?.modifiedCount || 0;
+}
+
 async function listTrackedAddresses(walletDb) {
+  const sessionCutoff = resolveSessionCutoff();
+  if (sessionCutoff) {
+    try {
+      const expiredCount = await expireStaleWalletSessions(walletDb, sessionCutoff);
+      if (expiredCount > 0) {
+        console.info(`Wallet sessions expired: ${expiredCount}`);
+      }
+    } catch (error) {
+      console.warn('Wallet session expiry failed', error?.message || error);
+    }
+  }
+
+  const activeFilter = sessionCutoff
+    ? {
+        isActive: true,
+        $or: [
+          { lastSeenAt: { $gte: sessionCutoff } },
+          { lastConnectedAt: { $gte: sessionCutoff } },
+        ],
+      }
+    : { isActive: true };
+
   const active = await walletDb
     .collection(WALLET_ADDRESSES_COLLECTION)
-    .find({ isActive: true })
+    .find(activeFilter)
     .project({ address: 1 })
     .sort({ lastConnectedAt: -1, lastSeenAt: -1 })
     .limit(Math.max(1, MAX_ADDRESSES_PER_RUN))

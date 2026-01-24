@@ -38,6 +38,7 @@ async function updateCandles(trade, db) {
 
     for (const [tfName, tfSeconds] of Object.entries(TIMEFRAMES)) {
       const candleTime = Math.floor(tradeTime / tfSeconds) * tfSeconds;
+      const candleDate = new Date(candleTime * 1000);
       
       await db.collection(`mongo_xrpl_candles_${tfName}`).updateOne(
         { 
@@ -54,7 +55,8 @@ async function updateCandles(trade, db) {
           $min: { low: trade.price },
           $set: { 
             close: trade.price,
-            lastUpdate: new Date()
+            lastUpdate: new Date(),
+            timeDate: candleDate
           },
           $inc: { volume: trade.amount || 0 }
         },

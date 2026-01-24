@@ -168,6 +168,7 @@ async function updateCandles(payload, db) {
   const timestampSec = Math.floor((payload.publishTime || Date.now()) / 1000);
   for (const [tfName, seconds] of Object.entries(TIMEFRAMES)) {
     const bucket = Math.floor(timestampSec / seconds) * seconds;
+    const bucketDate = new Date(bucket * 1000);
     try {
       await db.collection(`mongo_pyth_candles_${tfName}`).updateOne(
         { symbol: payload.symbol, time: bucket },
@@ -181,7 +182,8 @@ async function updateCandles(payload, db) {
           $min: { low: payload.midPrice },
           $set: {
             close: payload.midPrice,
-            lastUpdate: new Date(payload.publishTime || Date.now())
+            lastUpdate: new Date(payload.publishTime || Date.now()),
+            timeDate: bucketDate
           },
           $inc: { volume: 0 }
         },

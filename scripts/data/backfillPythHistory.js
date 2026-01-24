@@ -104,9 +104,12 @@ function formatCandles(pythData, symbol) {
   
   const candles = [];
   for (let i = 0; i < pythData.t.length; i++) {
+    const timeValue = pythData.t[i];
+    const timeMs = timeValue > 1e12 ? timeValue : timeValue * 1000;
     candles.push({
       symbol,
       time: pythData.t[i],
+      timeDate: new Date(timeMs),
       open: parseFloat(pythData.o[i]),
       high: parseFloat(pythData.h[i]),
       low: parseFloat(pythData.l[i]),
