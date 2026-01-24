@@ -823,6 +823,7 @@ const WALLET_MOVEMENTS_COLLECTION = 'wallet_movements';
 const WALLET_XRPL_PAYMENTS_COLLECTION = 'wallet_xrpl_payments';
 const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
 const WALLET_PENDING_ALLOCATIONS_COLLECTION = 'wallet_pending_allocations';
+const WALLET_FEE_TOTALS_COLLECTION = 'wallet_fee_totals';
 
 const { buildCurrencyStatement } = require('./walletStatement');
 
@@ -838,6 +839,21 @@ async function recordWalletMovement(walletDb, movement, { session } = {}) {
     await collection.insertOne(movement, session ? { session } : undefined);
   } catch (error) {
     console.warn('⚠️ wallet_movements insert failed', error?.message || error);
+  }
+}
+
+async function fetchTotalConversionFees(walletDb, address) {
+  if (!walletDb || !address) return 0;
+  try {
+    const record = await walletDb.collection(WALLET_FEE_TOTALS_COLLECTION).findOne(
+      { address },
+      { projection: { totalConversionFeesRlusd: 1 } }
+    );
+    const total = Number(record?.totalConversionFeesRlusd ?? 0);
+    return Number.isFinite(total) && total > 0 ? total : 0;
+  } catch (error) {
+    console.warn('⚠️ wallet_fee_totals lookup failed', error?.message || error);
+    return 0;
   }
 }
 
@@ -1353,6 +1369,48 @@ app.post('/wallet/session/disconnect', rateLimiters.walletCurrencyLines, async (
   }
 });
 
+app.get('/wallet/label', rateLimiters.walletCurrencyLines, async (req, res) => {
+  const { address } = req.query;
+  if (!address) {
+    return res.status(400).json({ error: 'Missing address parameter' });
+  }
+  if (!isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const record = await walletDb.collection(WALLET_ADDRESSES_COLLECTION).findOne(
+      { address },
+      {
+        projection: {
+          label: 1,
+          labelTxHash: 1,
+          labelLedgerIndex: 1,
+          labelUpdatedAt: 1,
+        },
+      }
+    );
+
+    res.json({
+      address,
+      label: record?.label || '',
+      labelTxHash: record?.labelTxHash || null,
+      labelLedgerIndex: Number.isFinite(Number(record?.labelLedgerIndex))
+        ? Number(record.labelLedgerIndex)
+        : null,
+      labelUpdatedAt: record?.labelUpdatedAt || null,
+    });
+  } catch (error) {
+    console.error('❌ wallet/label GET failed', error);
+    res.status(500).json({ error: 'Failed to fetch wallet label' });
+  }
+});
+
 app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address } = req.query;
   if (!address) {
@@ -1369,9 +1427,13 @@ app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, 
     }
     await touchWalletAddress(walletDb, address);
 
+    const includeInactive =
+      String(req.query.includeInactive || '').trim().toLowerCase() === 'true';
+    const filter = includeInactive ? { address } : { address, active: { $ne: false } };
+
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
     const lines = await collection
-      .find({ address })
+      .find(filter)
       .sort({ currencyCode: 1 })
       .toArray();
 
@@ -1385,7 +1447,12 @@ app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, 
       );
     }
 
-    const summary = computeCurrencyLineSummary({ rlusdOnChain, currencyLines: lines });
+    const feeTotal = await fetchTotalConversionFees(walletDb, address);
+    const summary = computeCurrencyLineSummary({
+      rlusdOnChain,
+      currencyLines: lines,
+      feeRlusd: feeTotal,
+    });
     res.json({
       address,
       ...summary,
@@ -1452,6 +1519,9 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
 
     const existing = await collection.findOne({ address, currencyCode: normalizedCurrency });
+    if (existing?.active === false) {
+      return res.status(409).json({ error: 'Currency line not active' });
+    }
 
     let accountLines = [];
     try {
@@ -1487,6 +1557,7 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
       issuer: RLUSD_ISSUER,
       currencyCode: 'RLUSD',
     });
+    const feeTotal = await fetchTotalConversionFees(walletDb, address);
 
     const allLines = await collection.find({ address }).project({ allocatedRlusd: 1 }).toArray();
     const currentTotal = allLines.reduce((sum, line) => {
@@ -1517,6 +1588,7 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
           fxRate: resolvedFxRate,
           fxSource: resolvedFxSource,
           currencyHex40: currencyCodeToHex40(normalizedCurrency),
+          active: true,
           updatedAt: now,
         },
         $setOnInsert: {
@@ -1551,7 +1623,11 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
       .sort({ currencyCode: 1 })
       .toArray();
 
-    const summary = computeCurrencyLineSummary({ rlusdOnChain, currencyLines: updatedLines });
+      const summary = computeCurrencyLineSummary({
+        rlusdOnChain,
+        currencyLines: updatedLines,
+        feeRlusd: feeTotal,
+      });
     res.json({
       success: true,
       address,
@@ -1654,6 +1730,7 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
       console.error('❌ wallet/convert: on-chain RLUSD balance unavailable', error);
       return res.status(503).json({ error: 'XRPL unavailable, cannot enforce allocation invariant' });
     }
+    const feeTotal = await fetchTotalConversionFees(walletDb, address);
 
     if (!mongoClient.client) {
       return res.status(503).json({ error: 'Database session unavailable' });
@@ -1670,19 +1747,24 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
 
           const epsilon = 1e-9;
           const allLines = await collection
-            .find({ address }, { projection: { allocatedRlusd: 1, currencyCode: 1 }, session })
+            .find({ address }, { projection: { allocatedRlusd: 1, currencyCode: 1, active: 1 }, session })
             .toArray();
           const currentTotal = allLines.reduce((sum, line) => {
             const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
             return sum + (Number.isFinite(value) ? value : 0);
           }, 0);
 
-          if (Number.isFinite(rlusdOnChain) && currentTotal > rlusdOnChain + epsilon) {
+          const effectiveOnChain = Number.isFinite(rlusdOnChain) ? rlusdOnChain - feeTotal : rlusdOnChain;
+          if (Number.isFinite(effectiveOnChain) && currentTotal > effectiveOnChain + epsilon) {
             const error = new Error('Allocation invariant violated (totalAllocatedRlusd > rlusdOnChain)');
             error.status = 409;
             error.payload = {
               error: 'Allocation invariant violated (totalAllocatedRlusd > rlusdOnChain)',
-              ...computeCurrencyLineSummary({ rlusdOnChain, currencyLines: allLines }),
+              ...computeCurrencyLineSummary({
+                rlusdOnChain,
+                currencyLines: allLines,
+                feeRlusd: feeTotal,
+              }),
             };
             throw error;
           }
@@ -1691,15 +1773,36 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
 
           const isFromPool = fromCurrency === 'RLUSD';
           const isToPool = toCurrency === 'RLUSD';
+          const lineByCurrency = new Map(
+            allLines.map((line) => [String(line?.currencyCode || '').toUpperCase(), line])
+          );
           if (isFromPool && isToPool) {
             const error = new Error('Cannot convert RLUSD pool to itself');
             error.status = 400;
             error.payload = { error: 'Cannot convert RLUSD pool to itself' };
             throw error;
           }
+          if (!isFromPool) {
+            const line = lineByCurrency.get(fromCurrency);
+            if (!line || line.active === false) {
+              const error = new Error('Source currency line is not active');
+              error.status = 409;
+              error.payload = { error: 'Source currency line is not active' };
+              throw error;
+            }
+          }
+          if (!isToPool) {
+            const line = lineByCurrency.get(toCurrency);
+            if (!line || line.active === false) {
+              const error = new Error('Target currency line is not active');
+              error.status = 409;
+              error.payload = { error: 'Target currency line is not active' };
+              throw error;
+            }
+          }
 
           if (isFromPool) {
-            const unallocated = Math.max(0, Number(rlusdOnChain) - Number(currentTotal));
+            const unallocated = Math.max(0, Number(rlusdOnChain) - Number(currentTotal) - feeTotal);
             if (amount > unallocated + epsilon) {
               const error = new Error('Insufficient unallocated RLUSD to allocate');
               error.status = 409;
@@ -1708,6 +1811,7 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
                 rlusdOnChain,
                 totalAllocatedRlusd: currentTotal,
                 unallocatedRlusd: unallocated,
+                totalFeesRlusd: feeTotal,
                 requestedAmountRlusd: amount,
                 excessRequestedRlusd: amount - unallocated,
               };
@@ -1864,7 +1968,11 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
             { session }
           );
 
-          const summary = computeCurrencyLineSummary({ rlusdOnChain, currencyLines: updatedLines });
+          const summary = computeCurrencyLineSummary({
+            rlusdOnChain,
+            currencyLines: updatedLines,
+            feeRlusd: feeTotal,
+          });
           responsePayload = {
             success: true,
             address,
@@ -2223,7 +2331,12 @@ app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (re
       .sort({ currencyCode: 1 })
       .toArray();
 
-    const summary = computeCurrencyLineSummary({ rlusdOnChain, currencyLines: lines });
+    const feeTotal = await fetchTotalConversionFees(walletDb, address);
+    const summary = computeCurrencyLineSummary({
+      rlusdOnChain,
+      currencyLines: lines,
+      feeRlusd: feeTotal,
+    });
 
     res.json({
       success: true,
@@ -2387,7 +2500,7 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
     const linesCollection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
     const existingLine = await linesCollection.findOne(
       { address, currencyCode: normalizedCurrency },
-      { projection: { _id: 1 } }
+      { projection: { _id: 1, active: 1 } }
     );
 
     let accountLines = [];
@@ -2405,7 +2518,8 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
     if (!hasTrustline(accountLines, { issuer: RLUSD_ISSUER, currencyCode: 'RLUSD' })) {
       return res.status(409).json({ error: 'RLUSD not activated' });
     }
-    if (!existingLine) {
+    const lineIsActive = existingLine && existingLine.active !== false;
+    if (!lineIsActive) {
       const validation = validateActivationFeePayment(signature.payload, {
         address,
         destination: XCANNES_ACTIVATION_WALLET_ADDRESS,
@@ -2437,13 +2551,14 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
     }, 0);
 
     const epsilon = 1e-9;
-    if (Number.isFinite(rlusdOnChain) && currentTotal + totalAmountRlusd > rlusdOnChain + epsilon) {
+    const effectiveOnChain = Number.isFinite(rlusdOnChain) ? rlusdOnChain - feeTotal : rlusdOnChain;
+    if (Number.isFinite(effectiveOnChain) && currentTotal + totalAmountRlusd > effectiveOnChain + epsilon) {
       return res.status(409).json({
         error: 'Pending allocation exceeds RLUSD on-chain balance',
         rlusdOnChain,
         totalAllocatedRlusd: currentTotal,
         pendingAmountRlusd: totalAmountRlusd,
-        excessPendingRlusd: currentTotal + totalAmountRlusd - rlusdOnChain,
+        excessPendingRlusd: currentTotal + totalAmountRlusd - effectiveOnChain,
       });
     }
 
@@ -2486,6 +2601,7 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
             address,
             currencyCode: normalizedCurrency,
             currencyHex40: currencyCodeToHex40(normalizedCurrency),
+            active: true,
             ...(latestPending?.fxRate != null ? { fxRate: latestPending.fxRate } : {}),
             ...(latestPending?.fxSource != null ? { fxSource: latestPending.fxSource } : {}),
             updatedAt: now,
@@ -2539,7 +2655,11 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
       .find({ address })
       .sort({ currencyCode: 1 })
       .toArray();
-    const summary = computeCurrencyLineSummary({ rlusdOnChain, currencyLines: updatedLines });
+    const summary = computeCurrencyLineSummary({
+      rlusdOnChain,
+      currencyLines: updatedLines,
+      feeRlusd: feeTotal,
+    });
 
     res.json({
       success: true,

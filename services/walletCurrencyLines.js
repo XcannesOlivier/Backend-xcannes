@@ -32,12 +32,14 @@ function extractRlusdBalanceFromAccountLines(lines, { issuer, currencyCode = 'RL
   return 0;
 }
 
-function computeCurrencyLineSummary({ rlusdOnChain, currencyLines } = {}) {
+function computeCurrencyLineSummary({ rlusdOnChain, currencyLines, feeRlusd = 0 } = {}) {
   const safeLines = Array.isArray(currencyLines) ? currencyLines : [];
   const totalAllocatedRlusd = safeLines.reduce((sum, line) => {
     const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
     return sum + (Number.isFinite(value) ? value : 0);
   }, 0);
+  const feeTotal = Number(feeRlusd);
+  const safeFee = Number.isFinite(feeTotal) && feeTotal > 0 ? feeTotal : 0;
 
   if (!Number.isFinite(rlusdOnChain)) {
     return {
@@ -46,6 +48,7 @@ function computeCurrencyLineSummary({ rlusdOnChain, currencyLines } = {}) {
       unallocatedRlusd: null,
       invariantOk: null,
       excessAllocatedRlusd: null,
+      totalFeesRlusd: safeFee,
     };
   }
 
@@ -58,6 +61,7 @@ function computeCurrencyLineSummary({ rlusdOnChain, currencyLines } = {}) {
     unallocatedRlusd,
     invariantOk: excessAllocatedRlusd === 0,
     excessAllocatedRlusd,
+    totalFeesRlusd: safeFee,
   };
 }
 
@@ -67,4 +71,3 @@ module.exports = {
   extractRlusdBalanceFromAccountLines,
   computeCurrencyLineSummary,
 };
-

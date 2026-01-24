@@ -10,8 +10,9 @@ const ORDERBOOK_PERSIST_INTERVAL = parseInt(
   process.env.ORDERBOOK_PERSIST_INTERVAL_MS || String(UPDATE_INTERVAL),
   10
 );
-const ORDERBOOK_CACHE_TTL = parseInt(process.env.CACHE_ORDERBOOK_TTL || '10', 10);
-const TICKER_CACHE_TTL = parseInt(process.env.CACHE_TICKER_TTL || '5', 10);
+const DEFAULT_CACHE_TTL = Math.max(10, Math.ceil(UPDATE_INTERVAL / 1000) * 2);
+const ORDERBOOK_CACHE_TTL = parseInt(process.env.CACHE_ORDERBOOK_TTL || String(DEFAULT_CACHE_TTL), 10);
+const TICKER_CACHE_TTL = parseInt(process.env.CACHE_TICKER_TTL || String(DEFAULT_CACHE_TTL), 10);
 const STALE_THRESHOLD_MS = parseInt(
   process.env.ORDERBOOK_STALE_THRESHOLD_MS || String(UPDATE_INTERVAL * 2),
   10

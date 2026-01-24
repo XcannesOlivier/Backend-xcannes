@@ -56,6 +56,30 @@ const TIMEFRAMES = {
   '1d': 86400
 };
 
+const ORDERBOOK_UPDATE_INTERVAL_MS = parseInt(process.env.ORDERBOOK_UPDATE_INTERVAL_MS || '30000', 10);
+const ORDERBOOK_STALE_THRESHOLD_MS = parseInt(
+  process.env.ORDERBOOK_STALE_THRESHOLD_MS || String(ORDERBOOK_UPDATE_INTERVAL_MS * 2),
+  10
+);
+const TICKER_STALE_THRESHOLD_MS = parseInt(
+  process.env.TICKER_STALE_THRESHOLD_MS || String(ORDERBOOK_STALE_THRESHOLD_MS),
+  10
+);
+const PYTH_STALE_THRESHOLD_MS = (() => {
+  const explicit = parseInt(process.env.PYTH_STALE_THRESHOLD_MS || '', 10);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const ttlSeconds = parseInt(process.env.PYTH_PRICE_TTL || '10', 10);
+  return Math.max(5000, ttlSeconds * 1000);
+})();
+const FX_CURRENCIES_CACHE_TTL_MS = parseInt(
+  process.env.FX_CURRENCIES_CACHE_TTL_MS || String(60 * 60 * 1000),
+  10
+);
+const fxCurrenciesCache = {
+  data: null,
+  timestamp: 0
+};
+
 const MARKET_ORIGIN_POLICY = createOriginPolicy({
   envValue: RAW_ALLOWED_ORIGINS,
   allowAllByDefault: true,
@@ -102,6 +126,58 @@ function normalizeExternalPrice(feed, payload) {
   };
 }
 
+function normalizeTimestampMs(value) {
+  if (!value && value !== 0) return null;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    return value > 1e12 ? value : value * 1000;
+  }
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function buildStaleMeta(timestampMs, thresholdMs) {
+  const ts = normalizeTimestampMs(timestampMs);
+  if (!ts) {
+    return { ageMs: null, stale: false };
+  }
+  const ageMs = Math.max(0, Date.now() - ts);
+  return { ageMs, stale: ageMs > thresholdMs };
+}
+
+async function getLatestExternalPriceFromMongo(symbol) {
+  try {
+    if (!mongoClient.isConnected) {
+      const db = await mongoClient.connect();
+      if (!db) return null;
+    }
+    if (!mongoClient.db) return null;
+
+    const doc = await mongoClient.db
+      .collection('mongo_pyth_prices')
+      .find({ symbol })
+      .sort({ publishTime: -1, receivedAt: -1 })
+      .limit(1)
+      .next();
+
+    if (!doc) return null;
+
+    return {
+      symbol: doc.symbol || symbol,
+      midPrice: doc.midPrice ?? doc.price ?? doc.value ?? doc.mid ?? doc.lastPrice,
+      conf: doc.conf ?? null,
+      expo: doc.expo ?? null,
+      publishTime: normalizeTimestampMs(doc.publishTime) || Date.now(),
+      receivedAt: normalizeTimestampMs(doc.receivedAt) || normalizeTimestampMs(doc.publishTime) || Date.now(),
+      source: doc.source || 'pyth-mongo'
+    };
+  } catch (err) {
+    console.warn(`⚠️ Pyth Mongo fallback échoué (${symbol}):`, err.message);
+    return null;
+  }
+}
+
 async function getExternalPrice(feed) {
   const cacheKey = `pyth:${feed.symbol}`;
   const cached = cache.external.get(cacheKey);
@@ -111,7 +187,16 @@ async function getExternalPrice(feed) {
 
   const shared = await getJSON(`pyth:price:${feed.symbol}`);
   if (!shared) {
-    throw { status: 503, message: `${feed.displayName} indisponible` };
+    const fallback = await getLatestExternalPriceFromMongo(feed.symbol);
+    if (!fallback) {
+      throw { status: 503, message: `${feed.displayName} indisponible` };
+    }
+    const normalizedFallback = normalizeExternalPrice(feed, fallback);
+    if (!normalizedFallback) {
+      throw { status: 503, message: `${feed.displayName} données invalides` };
+    }
+    cache.external.set(cacheKey, { data: normalizedFallback, timestamp: Date.now() });
+    return normalizedFallback;
   }
 
   const normalized = normalizeExternalPrice(feed, shared);
@@ -394,8 +479,19 @@ async function getFawazEodSeries(base, quote, days = 365) {
  * Retourne un tableau [{ code, name, symbol }]
  */
 async function listFawazCurrencies() {
+  const now = Date.now();
+  if (
+    fxCurrenciesCache.data &&
+    now - fxCurrenciesCache.timestamp < FX_CURRENCIES_CACHE_TTL_MS
+  ) {
+    return fxCurrenciesCache.data;
+  }
+
   if (!mongoClient.isConnected) {
-    throw { status: 503, message: 'MongoDB requis pour les données EOD Fawaz' };
+    const db = await mongoClient.connect();
+    if (!db) {
+      throw { status: 503, message: 'MongoDB requis pour les données EOD Fawaz' };
+    }
   }
 
   const coll = mongoClient.db.collection('mongo_fawaz_prices_eod');
@@ -418,6 +514,8 @@ async function listFawazCurrencies() {
 
   // Trier alphabétiquement par code
   results.sort((a, b) => a.code.localeCompare(b.code));
+  fxCurrenciesCache.data = results;
+  fxCurrenciesCache.timestamp = Date.now();
   return results;
 }
 
@@ -575,6 +673,8 @@ const routes = {
           ? Math.min(...metrics.sparkline, mid)
           : mid;
 
+      const timestamp = price.publishTime || Date.now();
+      const { ageMs, stale } = buildStaleMeta(price.receivedAt || timestamp, PYTH_STALE_THRESHOLD_MS);
       const ticker = {
         symbol: cacheKey,
         lastPrice: mid.toFixed(8),
@@ -588,7 +688,9 @@ const routes = {
         change24h: changeValue.toFixed(8),
         changePercent24h: changePercent.toFixed(2),
         tradeCount24h: 0,
-        timestamp: price.publishTime || Date.now(),
+        timestamp,
+        ageMs,
+        stale,
         source: price.source || 'pyth',
         sparkline24h: metrics.sparkline
       };
@@ -609,6 +711,8 @@ const routes = {
 
       const stats24h = await computeXrplStats24h(cacheKey, lastPrice);
       
+      const timestamp = cachedShared.timestamp || Date.now();
+      const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
       const tickerFromCache = {
         symbol: cacheKey,
         lastPrice: lastPrice.toFixed(8),
@@ -622,7 +726,9 @@ const routes = {
         change24h: stats24h.change.toFixed(8),
         changePercent24h: stats24h.changePercent.toFixed(2),
         tradeCount24h: stats24h.tradeCount,
-        timestamp: cachedShared.timestamp || Date.now(),
+        timestamp,
+        ageMs,
+        stale,
         source: cachedShared.source || 'cache',
         sparkline24h: cachedShared.sparkline24h || []
       };
@@ -666,6 +772,8 @@ const routes = {
     
     const sparklineMetrics = await getSparklineMetrics(cacheKey, 'xrpl');
 
+    const timestamp = Date.now();
+    const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
     const ticker = {
       symbol: cacheKey,
       lastPrice: lastPrice.toFixed(8),
@@ -679,7 +787,9 @@ const routes = {
       change24h: stats24h.change.toFixed(8),
       changePercent24h: stats24h.changePercent.toFixed(2),
       tradeCount24h: stats24h.tradeCount,
-      timestamp: Date.now(),
+      timestamp,
+      ageMs,
+      stale,
       source: 'xrpl',
       sparkline24h: sparklineMetrics.sparkline
     };
@@ -706,6 +816,9 @@ const routes = {
 
     const cachedOrderbook = await getJSON(`orderbook:${cacheKey}`);
     if (cachedOrderbook) {
+      const timestamp = cachedOrderbook.timestamp || Date.now();
+      const { ageMs, stale } = buildStaleMeta(timestamp, ORDERBOOK_STALE_THRESHOLD_MS);
+      const resolvedStale = Boolean(cachedOrderbook.stale) || stale;
       return {
         success: true,
         data: {
@@ -720,7 +833,11 @@ const routes = {
             amount: parseFloat(entry.amount).toFixed(8),
             total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
           })),
-          timestamp: cachedOrderbook.timestamp || Date.now(),
+          timestamp,
+          ageMs,
+          stale: resolvedStale,
+          staleSince: cachedOrderbook.staleSince || null,
+          staleReason: cachedOrderbook.staleReason || null,
           source: cachedOrderbook.source || 'cache'
         }
       };
@@ -762,13 +879,16 @@ const routes = {
       };
     });
 
+    const timestamp = Date.now();
     return {
       success: true,
       data: {
         symbol: cacheKey,
         bids,
         asks,
-        timestamp: Date.now(),
+        timestamp,
+        ageMs: 0,
+        stale: false,
         source: 'xrpl'
       }
     };

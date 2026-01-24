@@ -7,10 +7,19 @@ const {
   parsePaymentForAddress,
   shouldTrackPayment,
 } = require('./xrplPayments');
+const { normalizeCurrencyCode, currencyCodeToHex40 } = require('./walletCurrencyLines');
 
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 const XCS_ISSUER = (process.env.XCS_ISSUER || '').trim() || null;
+const DEFAULT_XCANNES_ACTIVATION_WALLET_ADDRESS = 'rGt44i8APV6KMLCCkuaJpY19RVkj2JhnHC';
+const XCANNES_ACTIVATION_WALLET_ADDRESS = (
+  process.env.XCANNES_ACTIVATION_WALLET_ADDRESS ||
+  process.env.NEXT_PUBLIC_XCANNES_ACTIVATION_WALLET_ADDRESS ||
+  process.env.XCANNES_SPREAD_WALLET_ADDRESS ||
+  process.env.NEXT_PUBLIC_XCANNES_SPREAD_WALLET_ADDRESS ||
+  DEFAULT_XCANNES_ACTIVATION_WALLET_ADDRESS
+).trim();
 
 const SYNC_INTERVAL_MS = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_INTERVAL_MS || '4000', 10);
 const MAX_ADDRESSES_PER_RUN = Number.parseInt(process.env.XRPL_PAYMENT_SYNC_MAX_ADDRESSES || '50', 10);
@@ -24,6 +33,10 @@ const WALLET_XRPL_SYNC_STATE_COLLECTION = 'wallet_xrpl_sync_state';
 const WALLET_CURRENCY_LINES_COLLECTION = 'wallet_currency_lines';
 const WALLET_MOVEMENTS_COLLECTION = 'wallet_movements';
 const WALLET_PENDING_ALLOCATIONS_COLLECTION = 'wallet_pending_allocations';
+const WALLET_LABEL_EVENTS_COLLECTION = 'wallet_label_events';
+const WALLET_CURRENCY_LINE_EVENTS_COLLECTION = 'wallet_currency_line_events';
+const WALLET_CONVERSION_EVENTS_COLLECTION = 'wallet_conversion_events';
+const WALLET_FEE_TOTALS_COLLECTION = 'wallet_fee_totals';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -103,71 +116,166 @@ function decodeMemoDataHex(hex) {
   }
 }
 
-function extractXcannesPaymentMeta(memos) {
+function resolveXcannesMemoType(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const markerRaw = payload?.xcannes ?? payload?.xc ?? payload?.kind ?? '';
+  const marker = String(markerRaw || '').trim().toLowerCase();
+  const schema = String(payload?.schema || '').trim().toLowerCase();
+
+  if (marker === 'wallet_label' || schema.includes('wallet-label')) return 'wallet_label';
+  if (marker === 'currency_line' || schema.includes('currency-line')) return 'currency_line';
+  if (marker === 'conversion' || marker === 'convert' || schema.includes('convert')) return 'conversion';
+  if (marker === 'payreq' || schema.includes('payreq')) return 'payreq';
+  if (payload?.targetCurrency || payload?.targetCurrencyCode) return 'payreq';
+
+  return null;
+}
+
+function extractXcannesMemoEntries(memos) {
   const list = Array.isArray(memos) ? memos : [];
+  const entries = [];
+
   for (const entry of list) {
     const memo = entry?.Memo || entry?.memo || null;
-    if (!memo) continue;
+    if (!memo?.MemoData) continue;
     const text = decodeMemoDataHex(memo.MemoData) || '';
     if (!text) continue;
-
     const trimmed = text.trim();
-    if (!trimmed) continue;
-
-    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (!parsed) continue;
-        const markerRaw = parsed?.xcannes ?? parsed?.xc ?? parsed?.schema ?? parsed?.kind ?? '';
-        const marker = String(markerRaw).toLowerCase();
-        const isXcannesPayReq =
-          marker.includes('xcannes') || marker.includes('payreq') || Boolean(parsed?.targetCurrency) || Boolean(parsed?.targetCurrencyCode);
-        if (!isXcannesPayReq) continue;
-
-        const targetCurrencyCode = String(
-          parsed?.targetCurrencyCode ||
-            parsed?.targetCurrency ||
-            parsed?.currency ||
-            parsed?.t ||
-            ''
-        )
-          .trim()
-          .toUpperCase();
-        if (!targetCurrencyCode) continue;
-
-        const fxRate = parsed?.fxRate != null ? Number(parsed.fxRate) : null;
-        const fxSource = parsed?.fxSource != null ? String(parsed.fxSource) : null;
-        const note = parsed?.note != null ? String(parsed.note) : null;
-        const displayAmountRaw =
-          parsed?.displayAmount ??
-          parsed?.display_amount ??
-          parsed?.display ??
-          parsed?.amount ??
-          null;
-        const displayAmount = displayAmountRaw != null ? Number(displayAmountRaw) : null;
-        const displayCurrencyCode = String(
-          parsed?.displayCurrencyCode ||
-            parsed?.displayCurrency ||
-            parsed?.display_currency ||
-            targetCurrencyCode ||
-            ''
-        )
-          .trim()
-          .toUpperCase();
-        return {
-          targetCurrencyCode,
-          fxRate,
-          fxSource,
-          note,
-          displayAmount,
-          displayCurrencyCode,
-        };
-      } catch {
-        continue;
-      }
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) continue;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!parsed) continue;
+      const type = resolveXcannesMemoType(parsed);
+      if (!type) continue;
+      entries.push({ type, payload: parsed });
+    } catch {
+      continue;
     }
   }
-  return null;
+
+  return entries;
+}
+
+function findXcannesMemoByType(memos, desiredType) {
+  if (!desiredType) return null;
+  const entries = extractXcannesMemoEntries(memos);
+  return entries.find((entry) => entry.type === desiredType) || null;
+}
+
+function extractXcannesPaymentMeta(memos) {
+  const entry = findXcannesMemoByType(memos, 'payreq');
+  if (!entry) return null;
+
+  const parsed = entry.payload || {};
+  const targetCurrencyCode = normalizeCurrencyCode(
+    parsed?.targetCurrencyCode || parsed?.targetCurrency || parsed?.currency || parsed?.t || ''
+  );
+  if (!targetCurrencyCode) return null;
+
+  const displayAmountRaw =
+    parsed?.displayAmount ?? parsed?.display_amount ?? parsed?.display ?? parsed?.amount ?? null;
+  const displayAmount = displayAmountRaw != null ? Number(displayAmountRaw) : null;
+  const displayCurrencyCode = normalizeCurrencyCode(
+    parsed?.displayCurrencyCode || parsed?.displayCurrency || parsed?.display_currency || targetCurrencyCode || ''
+  );
+
+  return {
+    targetCurrencyCode,
+    fxRate: parsed?.fxRate != null ? Number(parsed.fxRate) : null,
+    fxSource: parsed?.fxSource != null ? String(parsed.fxSource) : null,
+    note: parsed?.note != null ? String(parsed.note) : null,
+    displayAmount,
+    displayCurrencyCode,
+  };
+}
+
+function extractWalletLabelMeta(memos) {
+  const entry = findXcannesMemoByType(memos, 'wallet_label');
+  if (!entry) return null;
+  const label = String(entry.payload?.label || '').trim();
+  if (!label) return null;
+  const words = label.split(/\s+/).filter(Boolean);
+  if (words.length < 1 || words.length > 2) return null;
+  return { label };
+}
+
+function extractCurrencyLineMeta(memos) {
+  const entry = findXcannesMemoByType(memos, 'currency_line');
+  if (!entry) return null;
+  const actionRaw = String(entry.payload?.action || '').trim().toLowerCase();
+  const action = actionRaw === 'activate'
+    ? 'activate'
+    : actionRaw === 'delete' || actionRaw === 'remove' || actionRaw === 'deactivate'
+    ? 'delete'
+    : null;
+  if (!action) return null;
+  const currencyCode = normalizeCurrencyCode(
+    entry.payload?.currencyCode || entry.payload?.currency || entry.payload?.code || ''
+  );
+  if (!currencyCode || currencyCode.length < 2 || currencyCode.length > 12) return null;
+  return { action, currencyCode };
+}
+
+function extractConversionMeta(memos) {
+  const entry = findXcannesMemoByType(memos, 'conversion');
+  if (!entry) return null;
+  const payload = entry.payload || {};
+  const base = normalizeCurrencyCode(
+    payload?.base || payload?.baseCurrency || payload?.from || payload?.fromCurrency || ''
+  );
+  const quote = normalizeCurrencyCode(
+    payload?.quote || payload?.quoteCurrency || payload?.to || payload?.toCurrency || ''
+  );
+  if (!base || !quote || base === quote) return null;
+
+  const parseNum = (value) => {
+    if (value == null || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+  };
+
+  const fxSource = payload?.fxSource != null ? String(payload.fxSource).trim().toUpperCase() : null;
+  const spreadTier = payload?.spreadTier != null ? String(payload.spreadTier).trim().toUpperCase() : null;
+
+  return {
+    base,
+    quote,
+    amountRlusd: parseNum(payload?.amountRlusd ?? payload?.rlusd ?? null),
+    amountRlusdGross: parseNum(payload?.amountRlusdGross ?? payload?.grossRlusd ?? payload?.amountGross ?? null),
+    amountBase: parseNum(payload?.amountBase ?? payload?.amount ?? null),
+    amountQuote: parseNum(payload?.amountQuote ?? payload?.received ?? null),
+    fxRate: parseNum(payload?.fxRate ?? payload?.rate ?? null),
+    fxSource: fxSource || null,
+    spreadRlusd: parseNum(payload?.spreadRlusd ?? payload?.spread ?? null),
+    spreadTier: spreadTier || null,
+  };
+}
+
+function isRlusdPaymentToActivationWallet(payment) {
+  if (!payment) return false;
+  if (payment.direction !== 'send') return false;
+  if (normalizeCurrencyCode(payment.currencyCode) !== 'RLUSD') return false;
+  if (RLUSD_ISSUER && String(payment.issuer || '').trim() !== RLUSD_ISSUER) return false;
+  const destination = String(payment.destination || '').trim();
+  if (!destination) return false;
+  return destination === XCANNES_ACTIVATION_WALLET_ADDRESS;
+}
+
+function isActiveLine(line) {
+  return Boolean(line) && line.active !== false;
+}
+
+function isNewerEvent({ currentLedgerIndex, currentAt }, { nextLedgerIndex, nextAt }) {
+  const currentLedger = Number.isFinite(Number(currentLedgerIndex)) ? Number(currentLedgerIndex) : null;
+  const nextLedger = Number.isFinite(Number(nextLedgerIndex)) ? Number(nextLedgerIndex) : null;
+  if (nextLedger != null && currentLedger != null) {
+    return nextLedger > currentLedger;
+  }
+  if (nextLedger != null && currentLedger == null) return true;
+  if (nextLedger == null && currentLedger != null) return false;
+  const currentTime = currentAt ? new Date(currentAt).getTime() : 0;
+  const nextTime = nextAt ? new Date(nextAt).getTime() : 0;
+  return nextTime > currentTime;
 }
 
 async function recordPendingAllocation({
@@ -232,6 +340,380 @@ async function recordPendingAllocation({
   }
 }
 
+async function applyWalletLabelFromMemo({ walletDb, payment }) {
+  if (!walletDb || !payment) return;
+  if (!isRlusdPaymentToActivationWallet(payment)) return;
+
+  const meta = extractWalletLabelMeta(payment?.memos);
+  if (!meta?.label) return;
+
+  const createdAt = payment?.createdAt ? new Date(payment.createdAt) : new Date();
+  const safeCreatedAt = Number.isFinite(createdAt?.getTime?.()) ? createdAt : new Date();
+  const ledgerIndex = Number.isFinite(Number(payment.ledgerIndex)) ? Number(payment.ledgerIndex) : null;
+  const eventId = `WALLET_LABEL:${payment.txHash}`;
+  const now = new Date();
+
+  const eventsCollection = walletDb.collection(WALLET_LABEL_EVENTS_COLLECTION);
+  await eventsCollection.updateOne(
+    { eventId },
+    {
+      $setOnInsert: {
+        eventId,
+        address: payment.address,
+        label: meta.label,
+        txHash: payment.txHash,
+        ledgerIndex,
+        createdAt: safeCreatedAt,
+        amountRlusd: payment.value,
+      },
+      $set: { updatedAt: now },
+    },
+    { upsert: true }
+  );
+
+  const addressesCollection = walletDb.collection(WALLET_ADDRESSES_COLLECTION);
+  const current = await addressesCollection.findOne(
+    { address: payment.address },
+    { projection: { labelLedgerIndex: 1, labelUpdatedAt: 1 } }
+  );
+
+  const shouldUpdate = isNewerEvent(
+    { currentLedgerIndex: current?.labelLedgerIndex, currentAt: current?.labelUpdatedAt },
+    { nextLedgerIndex: ledgerIndex, nextAt: safeCreatedAt }
+  );
+  if (!shouldUpdate) return;
+
+  await addressesCollection.updateOne(
+    { address: payment.address },
+    {
+      $set: {
+        address: payment.address,
+        label: meta.label,
+        labelTxHash: payment.txHash,
+        labelLedgerIndex: ledgerIndex,
+        labelUpdatedAt: safeCreatedAt,
+        updatedAt: now,
+      },
+      $setOnInsert: { createdAt: now },
+    },
+    { upsert: true }
+  );
+}
+
+async function applyCurrencyLineFromMemo({ walletDb, payment }) {
+  if (!walletDb || !payment) return;
+  if (!isRlusdPaymentToActivationWallet(payment)) return;
+
+  const meta = extractCurrencyLineMeta(payment?.memos);
+  if (!meta?.currencyCode || !meta?.action) return;
+
+  const currencyCode = meta.currencyCode;
+  if (currencyCode === 'RLUSD' || currencyCode === 'XRP' || currencyCode === 'XCS') return;
+
+  const createdAt = payment?.createdAt ? new Date(payment.createdAt) : new Date();
+  const safeCreatedAt = Number.isFinite(createdAt?.getTime?.()) ? createdAt : new Date();
+  const ledgerIndex = Number.isFinite(Number(payment.ledgerIndex)) ? Number(payment.ledgerIndex) : null;
+  const eventId = `CURRLINE:${payment.txHash}:${currencyCode}`;
+  const now = new Date();
+
+  const eventsCollection = walletDb.collection(WALLET_CURRENCY_LINE_EVENTS_COLLECTION);
+  const existingEvent = await eventsCollection.findOne({ eventId });
+  if (existingEvent?.applied) return;
+
+  await eventsCollection.updateOne(
+    { eventId },
+    {
+      $setOnInsert: {
+        eventId,
+        address: payment.address,
+        currencyCode,
+        action: meta.action,
+        txHash: payment.txHash,
+        ledgerIndex,
+        createdAt: safeCreatedAt,
+        amountRlusd: payment.value,
+      },
+      $set: { updatedAt: now },
+    },
+    { upsert: true }
+  );
+
+  const linesCollection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
+  const existingLine = await linesCollection.findOne(
+    { address: payment.address, currencyCode },
+    { projection: { allocatedRlusd: 1, active: 1, lastActionLedgerIndex: 1, lastActionAt: 1 } }
+  );
+
+  const shouldApply = isNewerEvent(
+    { currentLedgerIndex: existingLine?.lastActionLedgerIndex, currentAt: existingLine?.lastActionAt },
+    { nextLedgerIndex: ledgerIndex, nextAt: safeCreatedAt }
+  );
+  if (!shouldApply) {
+    await eventsCollection.updateOne(
+      { eventId },
+      { $set: { applied: false, rejectedReason: 'stale', updatedAt: now } }
+    );
+    return;
+  }
+
+  if (meta.action === 'delete') {
+    const currentAllocated = Number.parseFloat(existingLine?.allocatedRlusd ?? 0);
+    if (Number.isFinite(currentAllocated) && currentAllocated > 0) {
+      await eventsCollection.updateOne(
+        { eventId },
+        { $set: { applied: false, rejectedReason: 'non_zero_balance', updatedAt: now } }
+      );
+      return;
+    }
+  }
+
+  const patch = {
+    address: payment.address,
+    currencyCode,
+    active: meta.action === 'activate',
+    lastAction: meta.action,
+    lastActionTxHash: payment.txHash,
+    lastActionLedgerIndex: ledgerIndex,
+    lastActionAt: safeCreatedAt,
+    updatedAt: now,
+  };
+
+  await linesCollection.updateOne(
+    { address: payment.address, currencyCode },
+    {
+      $set: patch,
+      $setOnInsert: {
+        createdAt: now,
+        allocatedRlusd: 0,
+        currencyHex40: currencyCodeToHex40(currencyCode),
+      },
+    },
+    { upsert: true }
+  );
+
+  await eventsCollection.updateOne(
+    { eventId },
+    { $set: { applied: true, updatedAt: now } }
+  );
+}
+
+async function applyConversionFromMemo({ walletDb, payment }) {
+  if (!walletDb || !payment) return;
+  if (!isRlusdPaymentToActivationWallet(payment)) return;
+
+  const meta = extractConversionMeta(payment?.memos);
+  if (!meta) return;
+
+  const base = meta.base;
+  const quote = meta.quote;
+  if (!base || !quote || base === quote) return;
+  if (base.length < 2 || base.length > 12 || quote.length < 2 || quote.length > 12) return;
+
+  const creditRlusd = Number.isFinite(meta.amountRlusd) && meta.amountRlusd > 0
+    ? meta.amountRlusd
+    : Number(payment?.value ?? 0);
+  if (!Number.isFinite(creditRlusd) || creditRlusd <= 0) return;
+
+  let baseDebitRlusd = creditRlusd;
+  if (
+    Number.isFinite(meta.amountBase) &&
+    meta.amountBase > 0 &&
+    Number.isFinite(meta.fxRate) &&
+    meta.fxRate > 0
+  ) {
+    baseDebitRlusd = meta.amountBase * meta.fxRate;
+  } else if (Number.isFinite(meta.amountRlusdGross) && meta.amountRlusdGross > 0) {
+    baseDebitRlusd = meta.amountRlusdGross;
+  }
+
+  if (!Number.isFinite(baseDebitRlusd) || baseDebitRlusd <= 0) return;
+
+  const createdAt = payment?.createdAt ? new Date(payment.createdAt) : new Date();
+  const safeCreatedAt = Number.isFinite(createdAt?.getTime?.()) ? createdAt : new Date();
+  const ledgerIndex = Number.isFinite(Number(payment.ledgerIndex)) ? Number(payment.ledgerIndex) : null;
+  const eventId = `CONVERT:${payment.txHash}:${base}:${quote}`;
+  const now = new Date();
+  const movementId = `CONVERT:${payment.txHash}:${base}:${quote}`;
+
+  const eventsCollection = walletDb.collection(WALLET_CONVERSION_EVENTS_COLLECTION);
+  const existingEvent = await eventsCollection.findOne({ eventId });
+  if (existingEvent?.applied) return;
+
+  const movementsCollection = walletDb.collection(WALLET_MOVEMENTS_COLLECTION);
+  if (existingEvent && !existingEvent.applied) {
+    const existingMovement = await movementsCollection.findOne({ movementId });
+    if (existingMovement) {
+      let feeApplied = false;
+      const feeRlusd = Number(meta?.spreadRlusd ?? 0);
+      if (Number.isFinite(feeRlusd) && feeRlusd > 0 && !existingEvent?.feeApplied) {
+        await walletDb.collection(WALLET_FEE_TOTALS_COLLECTION).updateOne(
+          { address: payment.address },
+          {
+            $inc: { totalConversionFeesRlusd: feeRlusd },
+            $set: { updatedAt: now },
+            $setOnInsert: { address: payment.address, createdAt: now },
+          },
+          { upsert: true }
+        );
+        feeApplied = true;
+      }
+      await eventsCollection.updateOne(
+        { eventId },
+        { $set: { applied: true, ...(feeApplied ? { feeApplied: true } : {}), updatedAt: now } }
+      );
+      return;
+    }
+  }
+
+  await eventsCollection.updateOne(
+    { eventId },
+    {
+      $setOnInsert: {
+        eventId,
+        address: payment.address,
+        base,
+        quote,
+        amountRlusd: creditRlusd,
+        amountRlusdGross: baseDebitRlusd,
+        amountBase: meta.amountBase,
+        amountQuote: meta.amountQuote,
+        fxRate: meta.fxRate,
+        fxSource: meta.fxSource,
+        spreadRlusd: meta.spreadRlusd,
+        spreadTier: meta.spreadTier,
+        txHash: payment.txHash,
+        ledgerIndex,
+        createdAt: safeCreatedAt,
+        feeApplied: false,
+      },
+      $set: { updatedAt: now },
+    },
+    { upsert: true }
+  );
+
+  const linesCollection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
+  const baseLine = base === 'RLUSD'
+    ? null
+    : await linesCollection.findOne(
+        { address: payment.address, currencyCode: base },
+        { projection: { allocatedRlusd: 1, active: 1 } }
+      );
+  const quoteLine = quote === 'RLUSD'
+    ? null
+    : await linesCollection.findOne(
+        { address: payment.address, currencyCode: quote },
+        { projection: { allocatedRlusd: 1, active: 1 } }
+      );
+
+  if (base !== 'RLUSD' && !isActiveLine(baseLine)) {
+    await eventsCollection.updateOne(
+      { eventId },
+      { $set: { applied: false, rejectedReason: 'base_line_inactive', updatedAt: now } }
+    );
+    return;
+  }
+  if (quote !== 'RLUSD' && !isActiveLine(quoteLine)) {
+    await eventsCollection.updateOne(
+      { eventId },
+      { $set: { applied: false, rejectedReason: 'quote_line_inactive', updatedAt: now } }
+    );
+    return;
+  }
+
+  if (base !== 'RLUSD') {
+    const available = Number.parseFloat(baseLine?.allocatedRlusd ?? 0);
+    if (!Number.isFinite(available) || available + 1e-9 < baseDebitRlusd) {
+      await eventsCollection.updateOne(
+        { eventId },
+        { $set: { applied: false, rejectedReason: 'insufficient_allocation', updatedAt: now } }
+      );
+      return;
+    }
+  }
+
+  if (base !== 'RLUSD') {
+    const baseResult = await linesCollection.updateOne(
+      {
+        address: payment.address,
+        currencyCode: base,
+        allocatedRlusd: { $gte: baseDebitRlusd },
+      },
+      {
+        $inc: { allocatedRlusd: -baseDebitRlusd },
+        $set: { updatedAt: now },
+      }
+    );
+    if (!baseResult?.matchedCount) {
+      await eventsCollection.updateOne(
+        { eventId },
+        { $set: { applied: false, rejectedReason: 'base_update_failed', updatedAt: now } }
+      );
+      return;
+    }
+  }
+
+  if (quote !== 'RLUSD') {
+    await linesCollection.updateOne(
+      { address: payment.address, currencyCode: quote },
+      {
+        $inc: { allocatedRlusd: creditRlusd },
+        $set: {
+          address: payment.address,
+          currencyCode: quote,
+          active: true,
+          updatedAt: now,
+        },
+        $setOnInsert: {
+          createdAt: now,
+          currencyHex40: currencyCodeToHex40(quote),
+        },
+      },
+      { upsert: true }
+    );
+  }
+
+  try {
+    await movementsCollection.insertOne({
+      movementId,
+      address: payment.address,
+      kind: 'CONVERSION',
+      fromCurrencyCode: base,
+      toCurrencyCode: quote,
+      currencyCodes: Array.from(new Set([base, quote])),
+      amountRlusd: creditRlusd,
+      fxRate: meta.fxRate,
+      fxSource: meta.fxSource,
+      note: null,
+      txHash: payment.txHash,
+      createdAt: safeCreatedAt,
+    });
+  } catch (error) {
+    if (error?.code !== 11000) {
+      console.warn('⚠️ XRPL conversion movement insert failed', error?.message || error);
+    }
+  }
+
+  let feeApplied = false;
+  const feeRlusd = Number(meta?.spreadRlusd ?? 0);
+  if (Number.isFinite(feeRlusd) && feeRlusd > 0 && !existingEvent?.feeApplied) {
+    await walletDb.collection(WALLET_FEE_TOTALS_COLLECTION).updateOne(
+      { address: payment.address },
+      {
+        $inc: { totalConversionFeesRlusd: feeRlusd },
+        $set: { updatedAt: now },
+        $setOnInsert: { address: payment.address, createdAt: now },
+      },
+      { upsert: true }
+    );
+    feeApplied = true;
+  }
+
+  await eventsCollection.updateOne(
+    { eventId },
+    { $set: { applied: true, ...(feeApplied ? { feeApplied: true } : {}), updatedAt: now } }
+  );
+}
+
 async function applyIncomingRlusdAllocation({ walletDb, payment }) {
   if (!walletDb || !payment) return;
   if (payment.direction !== 'receive') return;
@@ -241,16 +723,16 @@ async function applyIncomingRlusdAllocation({ walletDb, payment }) {
   if (!Number.isFinite(value) || value <= 0) return;
 
   const meta = extractXcannesPaymentMeta(payment?.memos);
-  const targetCurrencyCode = String(meta?.targetCurrencyCode || '').trim().toUpperCase();
+  const targetCurrencyCode = normalizeCurrencyCode(meta?.targetCurrencyCode || '');
   if (!targetCurrencyCode) return;
   if (targetCurrencyCode === 'RLUSD' || targetCurrencyCode === 'XRP' || targetCurrencyCode === 'XCS') return;
 
   const linesCollection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
   const existingLine = await linesCollection.findOne(
     { address: payment.address, currencyCode: targetCurrencyCode },
-    { projection: { allocatedRlusd: 1 } }
+    { projection: { allocatedRlusd: 1, active: 1 } }
   );
-  if (!existingLine) {
+  if (!isActiveLine(existingLine)) {
     await recordPendingAllocation({
       walletDb,
       payment,
@@ -312,6 +794,7 @@ async function applyOutgoingRlusdDebit({ walletDb, payment }) {
   if (!walletDb || !payment) return;
   if (payment.direction !== 'send') return;
   if (String(payment.currencyCode || '').toUpperCase() !== 'RLUSD') return;
+  if (findXcannesMemoByType(payment?.memos, 'conversion')) return;
 
   const value = Number(payment?.value ?? 0);
   if (!Number.isFinite(value) || value <= 0) return;
@@ -330,18 +813,18 @@ async function applyOutgoingRlusdDebit({ walletDb, payment }) {
   let chosen = null;
   if (targetCurrencyCode) {
     const line = await linesCollection.findOne(
-      { address: payment.address, currencyCode: targetCurrencyCode },
-      { projection: { allocatedRlusd: 1, currencyCode: 1 } }
+      { address: payment.address, currencyCode: targetCurrencyCode, active: { $ne: false } },
+      { projection: { allocatedRlusd: 1, currencyCode: 1, active: 1 } }
     );
     const allocated = Number.parseFloat(line?.allocatedRlusd ?? 0);
-    if (line && Number.isFinite(allocated) && allocated > 0) {
+    if (isActiveLine(line) && Number.isFinite(allocated) && allocated > 0) {
       chosen = { currencyCode: targetCurrencyCode, allocatedRlusd: allocated };
     }
   }
 
   if (!chosen) {
     const largest = await linesCollection
-      .find({ address: payment.address, allocatedRlusd: { $gt: 0 } })
+      .find({ address: payment.address, allocatedRlusd: { $gt: 0 }, active: { $ne: false } })
       .project({ currencyCode: 1, allocatedRlusd: 1 })
       .sort({ allocatedRlusd: -1, currencyCode: 1 })
       .limit(1)
@@ -450,13 +933,19 @@ async function syncAddressPayments({ walletDb, address }) {
         const paymentRecord = {
           address,
           txHash: parsed.txHash,
+          ledgerIndex: parsed.ledgerIndex,
           createdAt: parsed.createdAt || new Date(),
           direction: parsed.direction,
+          account: parsed.account,
+          destination: parsed.destination,
           currencyCode: parsed.currencyCode,
           issuer: parsed.issuer,
           value: parsed.value,
           memos: parsed.memos,
         };
+        await applyWalletLabelFromMemo({ walletDb, payment: paymentRecord });
+        await applyCurrencyLineFromMemo({ walletDb, payment: paymentRecord });
+        await applyConversionFromMemo({ walletDb, payment: paymentRecord });
         await applyIncomingRlusdAllocation({ walletDb, payment: paymentRecord });
         await applyOutgoingRlusdDebit({ walletDb, payment: paymentRecord });
       }
@@ -521,13 +1010,19 @@ async function syncAddressPayments({ walletDb, address }) {
         const paymentRecord = {
           address,
           txHash: parsed.txHash,
+          ledgerIndex: parsed.ledgerIndex,
           createdAt: parsed.createdAt || new Date(),
           direction: parsed.direction,
+          account: parsed.account,
+          destination: parsed.destination,
           currencyCode: parsed.currencyCode,
           issuer: parsed.issuer,
           value: parsed.value,
           memos: parsed.memos,
         };
+        await applyWalletLabelFromMemo({ walletDb, payment: paymentRecord });
+        await applyCurrencyLineFromMemo({ walletDb, payment: paymentRecord });
+        await applyConversionFromMemo({ walletDb, payment: paymentRecord });
         await applyIncomingRlusdAllocation({ walletDb, payment: paymentRecord });
         await applyOutgoingRlusdDebit({ walletDb, payment: paymentRecord });
       }

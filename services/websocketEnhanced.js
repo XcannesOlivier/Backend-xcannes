@@ -54,6 +54,16 @@ const ORDERBOOK_STALE_THRESHOLD_MS = parseInt(
     String((parseInt(process.env.ORDERBOOK_UPDATE_INTERVAL_MS || '30000', 10) || 30000) * 2),
   10
 );
+const TICKER_STALE_THRESHOLD_MS = parseInt(
+  process.env.TICKER_STALE_THRESHOLD_MS || String(ORDERBOOK_STALE_THRESHOLD_MS),
+  10
+);
+const PYTH_STALE_THRESHOLD_MS = (() => {
+  const explicit = parseInt(process.env.PYTH_STALE_THRESHOLD_MS || '', 10);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const ttlSeconds = parseInt(process.env.PYTH_PRICE_TTL || '10', 10);
+  return Math.max(5000, ttlSeconds * 1000);
+})();
 const PYTH_PRICE_CHANNEL = process.env.PYTH_REDIS_CHANNEL || 'pyth:price:update';
 
 // Serveur WebSocket
@@ -126,10 +136,33 @@ function toMillis(value) {
   return Number.isNaN(parsed) ? Date.now() : parsed;
 }
 
+function normalizeTimestampMs(value) {
+  if (!value && value !== 0) return null;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    return value > 1e12 ? value : value * 1000;
+  }
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function buildStaleMeta(timestampMs, thresholdMs) {
+  const ts = normalizeTimestampMs(timestampMs);
+  if (!ts) {
+    return { ageMs: null, stale: false };
+  }
+  const ageMs = Math.max(0, Date.now() - ts);
+  return { ageMs, stale: ageMs > thresholdMs };
+}
+
 function formatExternalPayload(feed, payload) {
   if (!feed || !payload) return null;
   const mid = Number(payload.midPrice ?? payload.price ?? payload.value ?? payload.mid ?? 0);
   if (!Number.isFinite(mid)) return null;
+  const publishTime = payload.publishTime || payload.timestamp || Date.now();
+  const receivedAt = payload.receivedAt || payload.updatedAt || Date.now();
+  const { ageMs, stale } = buildStaleMeta(receivedAt || publishTime, PYTH_STALE_THRESHOLD_MS);
   return {
     symbol: feed.symbol,
     displayName: payload.displayName || feed.displayName,
@@ -139,8 +172,10 @@ function formatExternalPayload(feed, payload) {
     midPrice: mid,
     conf: payload.conf != null ? Number(payload.conf) : null,
     expo: payload.expo ?? null,
-    publishTime: payload.publishTime || payload.timestamp || Date.now(),
-    receivedAt: payload.receivedAt || payload.updatedAt || Date.now(),
+    publishTime,
+    receivedAt,
+    ageMs,
+    stale,
     source: payload.source || 'pyth'
   };
 }
@@ -413,12 +448,16 @@ function subscribeToCacheUpdates() {
     if (!payload || !payload.symbol) return;
     const pairKey = payload.symbol;
     const now = Date.now();
+    const timestamp = payload.timestamp || now;
+    const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
     const formattedTicker = {
       symbol: pairKey,
       lastPrice: Number(payload.lastPrice || payload.askPrice || payload.bidPrice || 0).toFixed(8),
       bidPrice: Number(payload.bidPrice || 0).toFixed(8),
       askPrice: Number(payload.askPrice || 0).toFixed(8),
-      timestamp: payload.timestamp || now,
+      timestamp,
+      ageMs,
+      stale,
       source: payload.source || 'cache'
     };
 
@@ -443,6 +482,9 @@ function subscribeToCacheUpdates() {
     if (!payload || !payload.symbol) return;
     const pairKey = payload.symbol;
     const now = Date.now();
+    const timestamp = payload.timestamp || now;
+    const { ageMs, stale } = buildStaleMeta(timestamp, ORDERBOOK_STALE_THRESHOLD_MS);
+    const resolvedStale = Boolean(payload.stale) || stale;
     const formattedOrderbook = {
       symbol: pairKey,
       bids: (payload.bids || []).map(entry => ({
@@ -455,10 +497,11 @@ function subscribeToCacheUpdates() {
         amount: parseFloat(entry.amount).toFixed(8),
         total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
       })),
-      timestamp: payload.timestamp || now,
+      timestamp,
+      ageMs,
       source: payload.source || 'cache',
       origin: payload.origin || null,
-      stale: Boolean(payload.stale),
+      stale: resolvedStale,
       staleSince: payload.staleSince || null,
       staleReason: payload.staleReason || null,
       emittedAt: payload.emittedAt || null,
@@ -840,12 +883,16 @@ async function updateTicker(pairStr) {
 
       const mid = Number(payload.midPrice || 0);
       const stats24h = await computeExternalStats24h(symbol, mid);
+      const timestamp = payload.receivedAt || payload.publishTime || Date.now();
+      const { ageMs, stale } = buildStaleMeta(timestamp, PYTH_STALE_THRESHOLD_MS);
       const formattedTicker = {
         symbol,
         lastPrice: mid.toFixed(8),
         bidPrice: mid.toFixed(8),
         askPrice: mid.toFixed(8),
-        timestamp: payload.receivedAt || payload.publishTime || Date.now(), // ✅ receivedAt en priorité
+        timestamp, // ✅ receivedAt en priorité
+        ageMs,
+        stale,
         source: payload.source || 'pyth',
         change24h: stats24h ? stats24h.change.toFixed(8) : '0',
         changePercent24h: stats24h ? stats24h.changePercent.toFixed(2) : '0.00',
@@ -880,12 +927,16 @@ async function updateTicker(pairStr) {
     const cachedShared = await getJSON(`ticker:${symbol}`);
     if (cachedShared) {
       const now = Date.now();
+      const timestamp = cachedShared.timestamp || now;
+      const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
       const formattedTicker = {
         symbol,
         lastPrice: Number(cachedShared.lastPrice || cachedShared.askPrice || cachedShared.bidPrice || 0).toFixed(8),
         bidPrice: Number(cachedShared.bidPrice || 0).toFixed(8),
         askPrice: Number(cachedShared.askPrice || 0).toFixed(8),
-        timestamp: cachedShared.timestamp || now,
+        timestamp,
+        ageMs,
+        stale,
         source: cachedShared.source || 'cache'
       };
 
@@ -929,12 +980,16 @@ async function updateTicker(pairStr) {
     const bidPrice = bestBid ? 1 / calculatePrice(bestBid) : 0;
     const lastPrice = askPrice > 0 ? askPrice : bidPrice;
 
+    const timestamp = Date.now();
+    const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
     const ticker = {
       symbol,
       lastPrice: lastPrice.toFixed(8),
       bidPrice: bidPrice.toFixed(8),
       askPrice: askPrice.toFixed(8),
-      timestamp: Date.now(),
+      timestamp,
+      ageMs,
+      stale,
       source: 'xrpl'
     };
 
@@ -977,6 +1032,9 @@ async function updateOrderbook(pairStr, limit = 20) {
     const cachedShared = await getJSON(`orderbook:${pairStr}`);
     if (cachedShared) {
       const now = Date.now();
+      const timestamp = cachedShared.timestamp || now;
+      const { ageMs, stale } = buildStaleMeta(timestamp, ORDERBOOK_STALE_THRESHOLD_MS);
+      const resolvedStale = Boolean(cachedShared.stale) || stale;
       const formattedOrderbook = {
         symbol: pairStr,
         bids: (cachedShared.bids || []).map(entry => ({
@@ -989,10 +1047,11 @@ async function updateOrderbook(pairStr, limit = 20) {
           amount: parseFloat(entry.amount).toFixed(8),
           total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
         })),
-        timestamp: cachedShared.timestamp || now,
+        timestamp,
+        ageMs,
         source: cachedShared.source || 'cache',
         origin: cachedShared.origin || null,
-        stale: Boolean(cachedShared.stale),
+        stale: resolvedStale,
         staleSince: cachedShared.staleSince || null,
         staleReason: cachedShared.staleReason || null,
         emittedAt: cachedShared.emittedAt || null,
@@ -1054,6 +1113,7 @@ async function updateOrderbook(pairStr, limit = 20) {
       timestamp: nowTimestamp,
       source: 'xrpl',
       origin: 'websocket-enhanced',
+      ageMs: 0,
       stale: false,
       staleSince: null,
       emittedAt: nowTimestamp,

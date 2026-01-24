@@ -226,6 +226,22 @@ class MongoDBClient {
         await walletPendingAllocations.createIndex({ address: 1, currencyCode: 1, createdAt: -1 });
         await walletPendingAllocations.createIndex({ address: 1, createdAt: -1 });
 
+        const walletLabelEvents = walletDb.collection('wallet_label_events');
+        await walletLabelEvents.createIndex({ eventId: 1 }, { unique: true });
+        await walletLabelEvents.createIndex({ address: 1, createdAt: -1 });
+
+        const walletCurrencyLineEvents = walletDb.collection('wallet_currency_line_events');
+        await walletCurrencyLineEvents.createIndex({ eventId: 1 }, { unique: true });
+        await walletCurrencyLineEvents.createIndex({ address: 1, currencyCode: 1, createdAt: -1 });
+
+        const walletConversionEvents = walletDb.collection('wallet_conversion_events');
+        await walletConversionEvents.createIndex({ eventId: 1 }, { unique: true });
+        await walletConversionEvents.createIndex({ address: 1, createdAt: -1 });
+
+        const walletFeeTotals = walletDb.collection('wallet_fee_totals');
+        await walletFeeTotals.createIndex({ address: 1 }, { unique: true });
+        await walletFeeTotals.createIndex({ updatedAt: -1 });
+
         const walletDexOrders = walletDb.collection('wallet_dex_orders');
         await walletDexOrders.createIndex({ orderId: 1 }, { unique: true });
         await walletDexOrders.createIndex({ address: 1, createdAt: -1 });
