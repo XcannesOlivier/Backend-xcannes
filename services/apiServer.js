@@ -891,7 +891,7 @@ function parseIssuedAmount(amount) {
   return { currencyCode, issuer, value };
 }
 
-function validateActivationFeePayment(payload, { address, destination, minAmount, issuer }) {
+function validateActivationFeePayment(payload, { address, destination, minAmount, issuer, currencyCode }) {
   const txjson = extractXummTxjson(payload);
   if (!txjson || String(txjson.TransactionType || '') !== 'Payment') {
     return { ok: false, error: 'Activation fee payment required' };
@@ -911,11 +911,11 @@ function validateActivationFeePayment(payload, { address, destination, minAmount
 
   const amount = parseIssuedAmount(txjson.Amount);
   if (!amount) {
-    return { ok: false, error: 'Activation fee must be paid in XCS' };
+    return { ok: false, error: `Activation fee must be paid in ${currencyCode || 'RLUSD'}` };
   }
 
-  if (amount.currencyCode !== 'XCS') {
-    return { ok: false, error: 'Activation fee must be paid in XCS' };
+  if (currencyCode && amount.currencyCode !== currencyCode) {
+    return { ok: false, error: `Activation fee must be paid in ${currencyCode}` };
   }
 
   if (issuer && amount.issuer !== issuer) {
@@ -933,14 +933,15 @@ function validateActivationFeePayment(payload, { address, destination, minAmount
   return { ok: true };
 }
 
-const DEFAULT_ACTIVATION_FEE_XCS = 0.2;
-const ACTIVATION_FEE_XCS = resolveFloatEnv(
-  'WALLET_ACTIVATION_FEE_XCS',
-  DEFAULT_ACTIVATION_FEE_XCS
+const DEFAULT_ACTIVATION_FEE_RLUSD = 1;
+const ACTIVATION_FEE_RLUSD = resolveFloatEnv(
+  'WALLET_ACTIVATION_FEE_RLUSD',
+  DEFAULT_ACTIVATION_FEE_RLUSD
 );
+const DEFAULT_WALLET_LINE_MIN_LOCKED_XCS = resolveFloatEnv('WALLET_ACTIVATION_FEE_XCS', 0.2);
 const WALLET_LINE_MIN_LOCKED_XCS = resolveFloatEnv(
   'WALLET_LINE_MIN_LOCKED_XCS',
-  ACTIVATION_FEE_XCS
+  DEFAULT_WALLET_LINE_MIN_LOCKED_XCS
 );
 const WALLET_LINE_DEFAULT_LOCKED_XCS = resolveFloatEnv(
   'WALLET_LINE_DEFAULT_LOCKED_XCS',
@@ -1467,16 +1468,13 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
     if (!hasTrustline(accountLines, { issuer: RLUSD_ISSUER, currencyCode: 'RLUSD' })) {
       return res.status(409).json({ error: 'RLUSD not activated' });
     }
-    if (!hasTrustline(accountLines, { issuer: XCS_ISSUER, currencyCode: 'XCS' })) {
-      return res.status(409).json({ error: 'XCS not activated' });
-    }
-
     if (!existing) {
       const validation = validateActivationFeePayment(signature.payload, {
         address,
         destination: XCANNES_ACTIVATION_WALLET_ADDRESS,
-        minAmount: ACTIVATION_FEE_XCS,
-        issuer: XCS_ISSUER,
+        minAmount: ACTIVATION_FEE_RLUSD,
+        issuer: RLUSD_ISSUER,
+        currencyCode: 'RLUSD',
       });
       if (!validation.ok) {
         return res.status(402).json({ error: validation.error });
@@ -2407,16 +2405,13 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
     if (!hasTrustline(accountLines, { issuer: RLUSD_ISSUER, currencyCode: 'RLUSD' })) {
       return res.status(409).json({ error: 'RLUSD not activated' });
     }
-    if (!hasTrustline(accountLines, { issuer: XCS_ISSUER, currencyCode: 'XCS' })) {
-      return res.status(409).json({ error: 'XCS not activated' });
-    }
-
     if (!existingLine) {
       const validation = validateActivationFeePayment(signature.payload, {
         address,
         destination: XCANNES_ACTIVATION_WALLET_ADDRESS,
-        minAmount: ACTIVATION_FEE_XCS,
-        issuer: XCS_ISSUER,
+        minAmount: ACTIVATION_FEE_RLUSD,
+        issuer: RLUSD_ISSUER,
+        currencyCode: 'RLUSD',
       });
       if (!validation.ok) {
         return res.status(402).json({ error: validation.error });

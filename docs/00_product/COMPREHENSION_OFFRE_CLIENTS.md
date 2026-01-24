@@ -121,7 +121,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - "Convertir des actifs" en mode demo avec onglets "Convertir" et "Lignes de devises".
 - Convertir: choix devise de base et devise de cotation, affichage des soldes, saisie du montant, estimation du montant recu, bouton "Convertir".
 - Lignes de devises: liste des devises disponibles avec recherche, activation d une devise via "Activer la ligne de devise".
-- Frais d activation indiques: paiement unique en XCS (exemple affiche: 0.20 XCS).
+- Frais d activation indiques: paiement unique en RLUSD (exemple affiche: 1 RLUSD).
 - Gestion des lignes actives: liste des devises actives avec action "Supprimer" et confirmation.
 
 ### Wallet - passerelle fiat
