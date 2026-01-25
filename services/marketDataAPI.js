@@ -5,7 +5,6 @@ const { connectXRPL, xrplRequest } = require('./xrplClient');
 const { calculatePrice } = require('../utils/xrplHelpers');
 const { toCurrency } = require('../utils/currency');
 const { CandlestickGenerator } = require('../utils/candlestickGenerator'); // ⚠️ LEGACY - Utilisé comme fallback uniquement
-const { TechnicalIndicators } = require('../utils/technicalIndicators');
 const { tradeTracker } = require('../utils/tradeTracker');
 const { mongoClient } = require('../utils/mongoClient');
 const { getJSON } = require('../utils/cacheClient');
@@ -960,67 +959,6 @@ const routes = {
   },
 
 
-  // GET /api/v1/indicators/:pair - Indicateurs techniques
-  '/api/v1/indicators': async (params) => {
-    const pairStr = params.pair || params.symbol;
-    const interval = params.interval || '1h';
-    const indicators = (params.indicators || 'sma,ema,rsi').split(',');
-    
-    if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
-
-    const resolution = resolveSymbol(pairStr);
-    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
-
-    const candlesData = await routes['/api/v1/klines']({ pair: pairStr, interval, limit: 200 });
-    const candles = candlesData.data.candles;
-
-    const result = {
-      symbol: candlesData.data.symbol,
-      interval,
-      indicators: {}
-    };
-
-    // Calculer les indicateurs demandés
-    if (indicators.includes('sma20')) {
-      result.indicators.sma20 = TechnicalIndicators.SMA(candles, 20);
-    }
-    if (indicators.includes('sma50')) {
-      result.indicators.sma50 = TechnicalIndicators.SMA(candles, 50);
-    }
-    if (indicators.includes('sma200')) {
-      result.indicators.sma200 = TechnicalIndicators.SMA(candles, 200);
-    }
-    if (indicators.includes('ema12')) {
-      result.indicators.ema12 = TechnicalIndicators.EMA(candles, 12);
-    }
-    if (indicators.includes('ema26')) {
-      result.indicators.ema26 = TechnicalIndicators.EMA(candles, 26);
-    }
-    if (indicators.includes('ema50')) {
-      result.indicators.ema50 = TechnicalIndicators.EMA(candles, 50);
-    }
-    if (indicators.includes('rsi')) {
-      result.indicators.rsi = TechnicalIndicators.RSI(candles, 14);
-    }
-    if (indicators.includes('bollinger')) {
-      result.indicators.bollinger = TechnicalIndicators.BollingerBands(candles, 20, 2);
-    }
-    if (indicators.includes('macd')) {
-      result.indicators.macd = TechnicalIndicators.MACD(candles, 12, 26, 9);
-    }
-    if (indicators.includes('volume')) {
-      result.indicators.volume = TechnicalIndicators.ColoredVolume(candles);
-    }
-    if (indicators.includes('atr')) {
-      result.indicators.atr = TechnicalIndicators.ATR(candles, 14);
-    }
-    if (indicators.includes('vwap')) {
-      result.indicators.vwap = TechnicalIndicators.VWAP(candles);
-    }
-
-    return { success: true, data: result };
-  },
-
   // GET /api/v1/klines/history - NOUVEAU: Historique long terme depuis MongoDB
   '/api/v1/klines/history': async (params) => {
     const pairStr = params.pair || params.symbol;
@@ -1202,7 +1140,6 @@ if (require.main === module) {
     console.log(`   GET /api/v1/ticker?pair=XCS_XRP`);
     console.log(`   GET /api/v1/trades?pair=XCS_XRP&limit=50`);
     console.log(`   GET /api/v1/klines?pair=XCS_XRP&interval=1h&limit=100`);
-    console.log(`   GET /api/v1/indicators?pair=XCS_XRP&indicators=sma20,ema12,rsi`);
     console.log(`📦 Endpoints MongoDB (nouveaux) :`);
     console.log(`   GET /api/v1/klines/history?pair=XCS_XRP&interval=1h&limit=1000`);
     console.log(`   GET /api/v1/trades/history?pair=XCS_XRP&limit=1000`);

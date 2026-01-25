@@ -149,7 +149,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 ### Marche / DEX
 - Page marche avec graphique de prix, carnet d ordres et transactions recentes.
 - Paires affichees en haut (ex. EUR/USD, XRP/RLUSD) avec variation.
-- Controles du graphique (periode, indicateurs) et donnees de marche en temps reel.
+- Controles du graphique (periode) et donnees de marche en temps reel.
 - Mode "En direct" avec bouton "Ajouter" pour gerer les paires suivies.
 - Selection de paires par categories (XRPL: XRP, XCS; Devises par region: Europe, Americas, Asia-Pacific, Other).
 - Ajout de devises via formulaire: choix base/contrepartie (ex. EUR/USD), recherche par code/nom, favoris, liste par regions (Europe, Asia, Oceania, Africa).

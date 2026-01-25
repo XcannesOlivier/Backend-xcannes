@@ -49,20 +49,6 @@ module.exports = {
       }
     },
     {
-      "name": "news-feed",
-      "script": rootPath("services", "newsFeedService.js"),
-      "cwd": ROOT,
-      "instances": 1,
-      "autorestart": true,
-      "watch": false,
-      "max_memory_restart": "300M",
-      "error_file": "./logs/news-feed-error.log",
-      "out_file": "./logs/news-feed-out.log",
-      "env": {
-        "NODE_ENV": "production"
-      }
-    },
-    {
       "name": "xcannes-websocket",
       "script": rootPath("services", "websocketEnhanced.js"),
       "cwd": ROOT,

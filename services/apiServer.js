@@ -17,7 +17,6 @@ const {
   isOriginAllowed: isOriginAllowedByPolicy,
   DEFAULT_LOCAL_DEV_ORIGINS,
 } = require('../utils/originPolicy');
-const { getArticles } = require('./newsFeedService');
 const settings = require('../config/settings.json');
 
 const PORT = Number(process.env.API_PORT || 3001);
@@ -701,26 +700,6 @@ app.get('/pairs', async (_req, res) => {
   });
 });
 
-// News feed endpoint
-app.get('/news', async (req, res) => {
-  try {
-    // Accepter soit 'country' (nouveau) soit 'locale' (ancien) pour compatibilité
-    const country = req.query.country || req.query.locale || 'United Kingdom';
-    const limit = Math.min(parseInt(req.query.limit) || 20, 100);
-    
-    const articles = await getArticles(country, limit);
-    
-    res.json({
-      country,
-      count: articles.length,
-      articles
-    });
-  } catch (error) {
-    console.error('[API] Error fetching news:', error);
-    res.status(500).json({ error: 'Failed to fetch news' });
-  }
-});
-
 // ===================================================================
 // ❌ ENDPOINTS /stable-swap/* SUPPRIMÉS (Code mort - 0 utilisation frontend)
 // Aucun composant Swap dans le frontend
@@ -995,13 +974,61 @@ async function isWalletSessionTokenValid(walletDb, address, sessionToken) {
   return matchSessionToken(sessionToken, record.sessionTokenHash);
 }
 
+function extractWalletAddressFromRequest(req) {
+  const candidate =
+    normalizeSessionTokenValue(req?.body?.address) ||
+    normalizeSessionTokenValue(req?.query?.address) ||
+    normalizeSessionTokenValue(req?.params?.address) ||
+    normalizeSessionTokenValue(req?.body?.walletAddress) ||
+    normalizeSessionTokenValue(req?.query?.walletAddress);
+  const trimmed = String(candidate || '').trim();
+  return trimmed ? trimmed : null;
+}
+
+async function requireWalletSession(req, res, next) {
+  const address = extractWalletAddressFromRequest(req);
+  if (!address) {
+    return res.status(400).json({ error: 'Missing address parameter' });
+  }
+  if (!isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  const sessionToken = extractSessionTokenFromRequest(req);
+  if (!sessionToken) {
+    return res.status(401).json({ error: 'Missing session token' });
+  }
+
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const isValid = await isWalletSessionTokenValid(walletDb, address, sessionToken);
+    if (!isValid) {
+      return res.status(401).json({ error: 'Invalid session token' });
+    }
+
+    req.walletSession = { address, sessionToken };
+    return next();
+  } catch (error) {
+    console.warn('⚠️ wallet session validation failed', error?.message || error);
+    return res.status(500).json({ error: 'Failed to validate session token' });
+  }
+}
+
 async function touchWalletAddressIfAuthenticated(req, walletDb, address) {
+  if (req?.walletSession?.address === address) {
+    await touchWalletAddress(walletDb, address);
+    return true;
+  }
   const sessionToken = extractSessionTokenFromRequest(req);
   if (!sessionToken) return false;
   try {
     const isValid = await isWalletSessionTokenValid(walletDb, address, sessionToken);
     if (!isValid) return false;
-    await touchWalletAddressIfAuthenticated(req, walletDb, address);
+    await touchWalletAddress(walletDb, address);
     return true;
   } catch (error) {
     console.warn('⚠️ wallet_addresses touch skipped (session check failed)', error?.message || error);
@@ -1509,7 +1536,7 @@ app.post('/wallet/session/disconnect', rateLimiters.walletCurrencyLines, async (
   }
 });
 
-app.get('/wallet/label', rateLimiters.walletCurrencyLines, async (req, res) => {
+app.get('/wallet/label', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
   const { address } = req.query;
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -1551,7 +1578,7 @@ app.get('/wallet/label', rateLimiters.walletCurrencyLines, async (req, res) => {
   }
 });
 
-app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, res) => {
+app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
   const { address } = req.query;
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -1604,7 +1631,7 @@ app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, 
   }
 });
 
-app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, res) => {
+app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
   const { address, currencyCode, allocatedRlusd, fxRate, fxSource } = req.body || {};
 
   if (!address || !currencyCode) {
@@ -1781,7 +1808,7 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
   }
 });
 
-app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) => {
+app.post('/wallet/convert', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
   const {
     address,
     fromCurrencyCode,
@@ -2208,7 +2235,7 @@ app.get('/wallet/convert/quote', rateLimiters.walletCurrencyLines, async (req, r
   });
 });
 
-app.get('/wallet/statement', rateLimiters.walletCurrencyLines, async (req, res) => {
+app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
   const { address, currencyCode, limit, cursor, balanceAfterRlusd } = req.query || {};
 
   if (!address) {
@@ -2315,7 +2342,7 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, async (req, res) 
   }
 });
 
-app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, res) => {
+app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
   const { address, currencyCode, direction, limit, cursor, days, since } = req.query || {};
 
   if (!address) {
@@ -2423,7 +2450,7 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, r
   }
 });
 
-app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, res) => {
+app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
   const { address, currencyCode } = req.body || {};
 
   if (!address || !currencyCode) {
@@ -2496,7 +2523,7 @@ app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (re
 // Wallet pending allocations (payments received before activation)
 // -------------------------------------------------------------------
 
-app.get('/wallet/pending-allocations', rateLimiters.walletCurrencyLines, async (req, res) => {
+app.get('/wallet/pending-allocations', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
   const { address } = req.query;
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -2592,7 +2619,7 @@ app.get('/wallet/pending-allocations', rateLimiters.walletCurrencyLines, async (
   }
 });
 
-app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLines, async (req, res) => {
+app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
   const { address, currencyCode } = req.body || {};
   if (!address || !currencyCode) {
     return res.status(400).json({ error: 'Missing address or currencyCode' });
@@ -2690,6 +2717,7 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
       return sum + (Number.isFinite(value) ? value : 0);
     }, 0);
 
+    const feeTotal = await fetchTotalConversionFees(walletDb, address);
     const epsilon = 1e-9;
     const effectiveOnChain = Number.isFinite(rlusdOnChain) ? rlusdOnChain - feeTotal : rlusdOnChain;
     if (Number.isFinite(effectiveOnChain) && currentTotal + totalAmountRlusd > effectiveOnChain + epsilon) {
@@ -2820,10 +2848,13 @@ app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLine
 // Wallet lines (composition interne des lignes de devises par wallet)
 // -------------------------------------------------------------------
 
-app.get('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
+app.get('/wallet/lines', rateLimiters.walletLines, requireWalletSession, async (req, res) => {
   const { address } = req.query;
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
+  }
+  if (!isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
   }
 
   try {
@@ -2854,7 +2885,7 @@ app.get('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
   }
 });
 
-app.post('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
+app.post('/wallet/lines', rateLimiters.walletLines, requireWalletSession, async (req, res) => {
   const { address, currencyCode, lockedXcs } = req.body || {};
 
   if (!address || !currencyCode) {
@@ -2919,7 +2950,7 @@ app.post('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
   }
 });
 
-app.delete('/wallet/lines', rateLimiters.walletLines, async (req, res) => {
+app.delete('/wallet/lines', rateLimiters.walletLines, requireWalletSession, async (req, res) => {
   const { address, currencyCode } = req.body || {};
 
   if (!address || !currencyCode) {
@@ -3079,7 +3110,7 @@ app.post('/dex/orders', rateLimiters.dexOrders, async (req, res) => {
       return res.status(500).json({ error: 'Failed to build OfferCreate transaction' });
     }
 
-    const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
+    const resolvedReturnUrl = resolveReturnUrl(returnUrl);
     const payload = await xumm.payload.create({
       txjson,
       options: {
@@ -3264,7 +3295,7 @@ app.post('/dex/orders/cancel', rateLimiters.dexOrders, async (req, res) => {
       OfferSequence: resolvedOfferSequence,
     };
 
-    const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
+    const resolvedReturnUrl = resolveReturnUrl(returnUrl);
     const payload = await xumm.payload.create({
       txjson,
       options: {
