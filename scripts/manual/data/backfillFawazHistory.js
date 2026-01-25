@@ -1,7 +1,7 @@
-require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
+require('dotenv').config({ path: require('path').resolve(__dirname, '../../../.env') });
 
 const axios = require('axios');
-const { mongoClient } = require('../../utils/mongoClient');
+const { mongoClient } = require('../../../utils/mongoClient');
 
 // Configuration
 const PRIMARY_BASE_URL = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1';

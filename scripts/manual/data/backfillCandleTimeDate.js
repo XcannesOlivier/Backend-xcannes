@@ -4,11 +4,11 @@
  * Backfill timeDate for candle collections so TTL can work.
  *
  * Usage:
- *   node scripts/data/backfillCandleTimeDate.js [--dry-run]
+ *   node scripts/manual/data/backfillCandleTimeDate.js [--dry-run]
  */
 
-require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
-const { mongoClient } = require('../../utils/mongoClient');
+require('dotenv').config({ path: require('path').resolve(__dirname, '../../../.env') });
+const { mongoClient } = require('../../../utils/mongoClient');
 
 const COLLECTIONS = [
   'mongo_xrpl_candles_1m',

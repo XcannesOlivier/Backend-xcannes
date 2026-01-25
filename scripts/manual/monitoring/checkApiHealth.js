@@ -6,13 +6,13 @@
  * - Vérifie /health et /pairs sur l'API 3001
  * - Vérifie /health et /api/v1/markets sur Market Data 3003
  *
- * Usage: node scripts/monitoring/checkApiHealth.js
+ * Usage: node scripts/manual/monitoring/checkApiHealth.js
  */
 
 const path = require('path');
 const dotenv = require('dotenv');
 
-const projectRoot = path.resolve(__dirname, '..', '..');
+const projectRoot = path.resolve(__dirname, '..', '..', '..');
 dotenv.config({ path: path.join(projectRoot, '.env') });
 
 if (typeof fetch !== 'function') {

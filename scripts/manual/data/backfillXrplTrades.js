@@ -6,7 +6,7 @@
  * Récupère l'historique des trades XRPL et remplit MongoDB
  * 
  * Usage:
- *   node scripts/backfillXrplTrades.js [options]
+ *   node scripts/manual/data/backfillXrplTrades.js [options]
  * 
  * Options:
  *   --pair XRP_RLUSD            Paire à backfill (format: BASE_COUNTER)
@@ -14,14 +14,14 @@
  *   --all                       Backfill toutes les paires actives
  * 
  * Exemples:
- *   node scripts/backfillXrplTrades.js --pair XRP_RLUSD --hours 48
- *   node scripts/backfillXrplTrades.js --all --hours 12
+ *   node scripts/manual/data/backfillXrplTrades.js --pair XRP_RLUSD --hours 48
+ *   node scripts/manual/data/backfillXrplTrades.js --all --hours 12
  */
 
-require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
+require('dotenv').config({ path: require('path').resolve(__dirname, '../../../.env') });
 const axios = require('axios');
-const { mongoClient } = require('../../utils/mongoClient');
-const settings = require('../../config/settings.json');
+const { mongoClient } = require('../../../utils/mongoClient');
+const settings = require('../../../config/settings.json');
 
 // Configuration
 const XRPSCAN_API = 'https://api.xrpscan.com/api/v1';
@@ -419,8 +419,8 @@ async function main() {
   // Validation arguments
   if (!backfillAll && !targetPair) {
     console.error('❌ Erreur: Spécifier --pair XRP_RLUSD ou --all\n');
-    console.log('Usage: node scripts/backfillXrplTrades.js --pair XRP_RLUSD --hours 24');
-    console.log('   ou: node scripts/backfillXrplTrades.js --all --hours 12\n');
+    console.log('Usage: node scripts/manual/data/backfillXrplTrades.js --pair XRP_RLUSD --hours 24');
+    console.log('   ou: node scripts/manual/data/backfillXrplTrades.js --all --hours 12\n');
     process.exit(1);
   }
 

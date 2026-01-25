@@ -9,7 +9,7 @@
 const path = require('path');
 const dotenv = require('dotenv');
 
-const projectRoot = path.resolve(__dirname, '..', '..');
+const projectRoot = path.resolve(__dirname, '..', '..', '..');
 dotenv.config({ path: path.join(projectRoot, '.env') });
 
 // eslint-disable-next-line global-require, import/no-dynamic-require
