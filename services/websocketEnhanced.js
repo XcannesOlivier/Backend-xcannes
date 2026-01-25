@@ -66,20 +66,13 @@ const wss = new WebSocket.Server({
   port: WS_PORT,
   verifyClient: (info) => {
     const origin = info.origin || info.req.headers.origin;
-    const remoteAddress = info.req?.socket?.remoteAddress || '';
-    const isLocalClient =
-      remoteAddress === '127.0.0.1' ||
-      remoteAddress === '::1' ||
-      remoteAddress.startsWith('::ffff:127.0.0.1');
 
-    // Autoriser les clients locaux (tests/monitoring) même sans header Origin.
     if (!origin) {
-      if (isLocalClient) return true;
-      console.warn('❌ Connexion WS refusée - Origin absent (client non local)');
+      console.warn('❌ Connexion WS refusée - Origin absent');
       return false;
     }
 
-    if (!origin || !isOriginAllowed(origin)) {
+    if (!isOriginAllowed(origin)) {
       console.warn(`❌ Connexion WS refusée - Origin invalide: ${origin || 'absent'}`);
       return false;
     }

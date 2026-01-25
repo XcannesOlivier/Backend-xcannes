@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Services XRPL pour XCANNES DEX - Capture orderbooks et trades en temps réel",
   "main": "ecosystem.config.js",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "pm2 start ecosystem.config.js",
     "stop": "pm2 stop ecosystem.config.js",

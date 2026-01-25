@@ -37,6 +37,61 @@ const ORIGIN_POLICY = createOriginPolicy({
 });
 
 const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLICY);
+const RETURN_URL_ALLOWLIST = [
+  'https://xcannes.com',
+  'https://app.xcannes.com',
+  'http://localhost:2500',
+];
+
+function normalizeReturnUrlOrigin(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(String(value).trim());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return `${url.protocol}//${url.host}`;
+  } catch {
+    return null;
+  }
+}
+
+function buildReturnUrlAllowlist(envValue, fallbackList) {
+  const raw = String(envValue || '').trim();
+  const tokens = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const sources = tokens.length > 0 ? tokens : fallbackList;
+  let origins = new Set(sources.map(normalizeReturnUrlOrigin).filter(Boolean));
+  if (origins.size === 0 && tokens.length > 0) {
+    origins = new Set(fallbackList.map(normalizeReturnUrlOrigin).filter(Boolean));
+  }
+  return origins;
+}
+
+const RETURN_URL_ALLOWED_ORIGINS = buildReturnUrlAllowlist(
+  process.env.XUMM_RETURN_URL_ALLOWLIST,
+  RETURN_URL_ALLOWLIST
+);
+
+function ensureReturnUrlAllowed(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(String(value).trim());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (!RETURN_URL_ALLOWED_ORIGINS.has(url.origin)) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function resolveReturnUrl(candidate) {
+  const fallback = process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
+  const safeFallback =
+    ensureReturnUrlAllowed(fallback) ||
+    Array.from(RETURN_URL_ALLOWED_ORIGINS.values())[0];
+  return ensureReturnUrlAllowed(candidate) || safeFallback;
+}
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
 const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
@@ -134,6 +189,32 @@ function matchSessionToken(token, storedHash) {
   } catch {
     return false;
   }
+}
+
+function normalizeSessionTokenValue(value) {
+  if (Array.isArray(value)) {
+    return value.length > 0 ? value[0] : null;
+  }
+  return value;
+}
+
+function extractSessionTokenFromRequest(req) {
+  const headerToken =
+    normalizeSessionTokenValue(req?.headers?.['x-wallet-session']) ||
+    normalizeSessionTokenValue(req?.headers?.['x-session-token']);
+  const authHeader = normalizeSessionTokenValue(req?.headers?.authorization);
+  if (authHeader) {
+    const raw = String(authHeader).trim();
+    if (raw.toLowerCase().startsWith('bearer ')) {
+      const token = raw.slice(7).trim();
+      if (token) return token;
+    }
+  }
+  const queryToken = normalizeSessionTokenValue(req?.query?.sessionToken);
+  const bodyToken = normalizeSessionTokenValue(req?.body?.sessionToken);
+  const candidate = headerToken || queryToken || bodyToken;
+  const trimmed = String(candidate || '').trim();
+  return trimmed ? trimmed : null;
 }
 
 function extractXummAccount(payload) {
@@ -653,7 +734,7 @@ app.post('/xumm/connect', rateLimiters.xummConnect, async (req, res) => {
 
   try {
     const { returnUrl, ticket, action } = req.body || {};
-    const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
+    const resolvedReturnUrl = resolveReturnUrl(returnUrl);
     const normalizedAction = typeof action === 'string' ? action.trim() : '';
     const metaBlob = {
       purpose: 'Connect wallet to XCANNES DEX',
@@ -748,7 +829,7 @@ app.post('/xumm/sign', rateLimiters.xummSign, async (req, res) => {
     try {
       const isSignIn = txjson?.TransactionType === 'SignIn';
       const normalizedAction = typeof action === 'string' ? action.trim() : '';
-      const resolvedReturnUrl = returnUrl || process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
+      const resolvedReturnUrl = resolveReturnUrl(returnUrl);
       const metaBlob = {
         purpose: 'Sign transaction on XCANNES DEX',
         ...(normalizedAction ? { action: normalizedAction } : {}),
@@ -814,7 +895,7 @@ app.get('/xumm/balance', rateLimiters.balance, async (req, res) => {
 
     try {
       const walletDb = await mongoClient.connectWallet();
-      await touchWalletAddress(walletDb, address);
+      await touchWalletAddressIfAuthenticated(req, walletDb, address);
     } catch (error) {
       console.warn('⚠️ wallet_addresses touch failed', error?.message || error);
     }
@@ -895,6 +976,36 @@ async function touchWalletAddress(walletDb, address) {
     );
   } catch (error) {
     console.warn('⚠️ wallet_addresses up hookup failed', error?.message || error);
+  }
+}
+
+async function isWalletSessionTokenValid(walletDb, address, sessionToken) {
+  if (!walletDb || !address || !sessionToken) return false;
+  const record = await walletDb.collection(WALLET_ADDRESSES_COLLECTION).findOne(
+    { address },
+    { projection: { sessionTokenHash: 1, sessionTokenCreatedAt: 1 } }
+  );
+  if (!record?.sessionTokenHash) return false;
+  if (WALLET_SESSION_TTL_MS > 0 && record.sessionTokenCreatedAt) {
+    const createdAt = new Date(record.sessionTokenCreatedAt).getTime();
+    if (Number.isFinite(createdAt) && Date.now() - createdAt > WALLET_SESSION_TTL_MS) {
+      return false;
+    }
+  }
+  return matchSessionToken(sessionToken, record.sessionTokenHash);
+}
+
+async function touchWalletAddressIfAuthenticated(req, walletDb, address) {
+  const sessionToken = extractSessionTokenFromRequest(req);
+  if (!sessionToken) return false;
+  try {
+    const isValid = await isWalletSessionTokenValid(walletDb, address, sessionToken);
+    if (!isValid) return false;
+    await touchWalletAddressIfAuthenticated(req, walletDb, address);
+    return true;
+  } catch (error) {
+    console.warn('⚠️ wallet_addresses touch skipped (session check failed)', error?.message || error);
+    return false;
   }
 }
 
@@ -1454,7 +1565,7 @@ app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, 
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
+    await touchWalletAddressIfAuthenticated(req, walletDb, address);
 
     const includeInactive =
       String(req.query.includeInactive || '').trim().toLowerCase() === 'true';
@@ -1543,7 +1654,7 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
+    await touchWalletAddressIfAuthenticated(req, walletDb, address);
 
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
 
@@ -1750,7 +1861,7 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
+    await touchWalletAddressIfAuthenticated(req, walletDb, address);
 
     let rlusdOnChain;
     try {
@@ -2120,7 +2231,7 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, async (req, res) 
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
+    await touchWalletAddressIfAuthenticated(req, walletDb, address);
 
     const movementsCollection = walletDb.collection(WALLET_MOVEMENTS_COLLECTION);
 
@@ -2264,7 +2375,7 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, r
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
+    await touchWalletAddressIfAuthenticated(req, walletDb, address);
 
     const collection = walletDb.collection(WALLET_XRPL_PAYMENTS_COLLECTION);
 
@@ -2340,7 +2451,7 @@ app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (re
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
+    await touchWalletAddressIfAuthenticated(req, walletDb, address);
 
     const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
     const result = await collection.deleteOne({ address, currencyCode: normalizedCurrency });
@@ -2399,7 +2510,7 @@ app.get('/wallet/pending-allocations', rateLimiters.walletCurrencyLines, async (
     if (!walletDb) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    await touchWalletAddress(walletDb, address);
+    await touchWalletAddressIfAuthenticated(req, walletDb, address);
 
     const collection = walletDb.collection(WALLET_PENDING_ALLOCATIONS_COLLECTION);
     const raw = await collection.find({ address }).sort({ createdAt: -1 }).toArray();

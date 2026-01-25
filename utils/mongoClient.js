@@ -1,5 +1,10 @@
 const { MongoClient } = require('mongodb');
 
+function redactMongoUri(uri) {
+  if (!uri) return uri;
+  return uri.replace(/\/\/[^@]*@/, '//***@');
+}
+
 class MongoDBClient {
   constructor() {
     this.client = null;
@@ -21,7 +26,7 @@ class MongoDBClient {
     if (this.isConnected && this.client) return;
 
     try {
-      console.log(`🔌 Connexion à MongoDB (${this.uri})...`);
+      console.log(`🔌 Connexion à MongoDB (${redactMongoUri(this.uri)})...`);
       
       this.client = new MongoClient(this.uri, {
         maxPoolSize: 10,

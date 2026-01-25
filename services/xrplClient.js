@@ -7,6 +7,7 @@ let lastRequestTimestamp = 0;
 let isProcessingQueue = false;
 const requestQueue = [];
 let throttledWarning = false;
+let queueFullWarning = false;
 let currentServerUrl = null;
 
 const clientPool = new Map();
@@ -42,6 +43,8 @@ const MIN_REQUEST_INTERVAL_MS = parseInt(process.env.XRPL_REQUEST_INTERVAL_MS ||
 const MAX_RETRIES = parseInt(process.env.XRPL_REQUEST_MAX_RETRIES || '3', 10);
 const BACKOFF_BASE_MS = parseInt(process.env.XRPL_REQUEST_BACKOFF_MS || '500', 10);
 const MAX_BACKOFF_MS = parseInt(process.env.XRPL_REQUEST_MAX_BACKOFF_MS || '5000', 10);
+const MAX_QUEUE_SIZE = parseInt(process.env.XRPL_REQUEST_QUEUE_MAX || '1000', 10);
+const EFFECTIVE_MAX_QUEUE_SIZE = Number.isFinite(MAX_QUEUE_SIZE) && MAX_QUEUE_SIZE > 0 ? MAX_QUEUE_SIZE : 1000;
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -234,10 +237,24 @@ async function drainQueue() {
   }
 
   isProcessingQueue = false;
+  if (requestQueue.length < EFFECTIVE_MAX_QUEUE_SIZE) {
+    queueFullWarning = false;
+  }
 }
 
 function enqueueRequest(command) {
   return new Promise((resolve, reject) => {
+    if (requestQueue.length >= EFFECTIVE_MAX_QUEUE_SIZE) {
+      if (!queueFullWarning) {
+        queueFullWarning = true;
+        console.warn(`⚠️ XRPL request queue full (${EFFECTIVE_MAX_QUEUE_SIZE})`);
+      }
+      const error = new Error('XRPL request queue is full');
+      error.code = 'XRPL_QUEUE_FULL';
+      error.status = 503;
+      reject(error);
+      return;
+    }
     requestQueue.push({ command, resolve, reject, attempt: 0 });
 
     if (requestQueue.length > 25 && !throttledWarning) {

@@ -52,37 +52,45 @@ async function fetchBestPrices(pair) {
 }
 
 async function updateTickers() {
+  if (updateTickers.isRunning) {
+    return;
+  }
+  updateTickers.isRunning = true;
   const totals = { success: 0, failed: 0 };
 
-  for (const pair of tradingPairs) {
-    const pairKey = `${pair.base}_${pair.counter}`;
+  try {
+    for (const pair of tradingPairs) {
+      const pairKey = `${pair.base}_${pair.counter}`;
 
-    try {
-      const { askPrice, bidPrice } = await fetchBestPrices(pair);
-      if (!askPrice && !bidPrice) {
+      try {
+        const { askPrice, bidPrice } = await fetchBestPrices(pair);
+        if (!askPrice && !bidPrice) {
+          totals.failed += 1;
+          continue;
+        }
+
+        const lastPrice = askPrice > 0 ? askPrice : bidPrice;
+        const timestamp = Date.now();
+        const payload = {
+          symbol: pairKey,
+          askPrice,
+          bidPrice,
+          lastPrice,
+          timestamp,
+          source: 'xrpl',
+        };
+
+        await setJSON(`ticker:${pairKey}`, payload, TICKER_CACHE_TTL);
+        await publish(`ticker:update:${pairKey}`, payload);
+
+        totals.success += 1;
+      } catch (error) {
         totals.failed += 1;
-        continue;
+        console.error(`Erreur ticker ${pairKey}:`, error?.message || error);
       }
-
-      const lastPrice = askPrice > 0 ? askPrice : bidPrice;
-      const timestamp = Date.now();
-      const payload = {
-        symbol: pairKey,
-        askPrice,
-        bidPrice,
-        lastPrice,
-        timestamp,
-        source: 'xrpl',
-      };
-
-      await setJSON(`ticker:${pairKey}`, payload, TICKER_CACHE_TTL);
-      await publish(`ticker:update:${pairKey}`, payload);
-
-      totals.success += 1;
-    } catch (error) {
-      totals.failed += 1;
-      console.error(`Erreur ticker ${pairKey}:`, error?.message || error);
     }
+  } finally {
+    updateTickers.isRunning = false;
   }
 
   console.log(`TickerReader : ${totals.success} paires mises a jour, ${totals.failed} en echec`);
