@@ -83,7 +83,7 @@ start_service "apiServer" "node \"$ROOT/services/apiServer.js\""
 start_service "websocketEnhanced" "node \"$ROOT/services/websocketEnhanced.js\""
 start_service "pythPriceFeed" "node \"$ROOT/services/pythPriceFeed.js\""
 start_service "fawazForexFeed" "node \"$ROOT/services/fawazForexFeed.js\""
-start_service "orderbookReader" "node \"$ROOT/services/orderbookReader.js\""
+start_service "tickerReader" "node \"$ROOT/services/tickerReader.js\""
 start_service "tradeHistoryReader" "node \"$ROOT/services/tradeHistoryReader.js\""
 
 echo "[stack] waiting for ports…"

@@ -2,7 +2,7 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 const http = require('http');
 const WebSocket = require('ws');
 const { connectXRPL, xrplRequest } = require('./xrplClient');
-const { parseAmount, calculatePrice } = require('../utils/xrplHelpers');
+const { calculatePrice } = require('../utils/xrplHelpers');
 const { mongoClient } = require('../utils/mongoClient');
 const settings = require('../config/settings.json');
 const { getJSON, createSubscriber } = require('../utils/cacheClient');
@@ -49,13 +49,8 @@ const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLIC
 
 // ✅ EOD Summary interval (déclaré ici avant utilisation)
 let eodSummaryInterval = null;
-const ORDERBOOK_STALE_THRESHOLD_MS = parseInt(
-  process.env.ORDERBOOK_STALE_THRESHOLD_MS ||
-    String((parseInt(process.env.ORDERBOOK_UPDATE_INTERVAL_MS || '30000', 10) || 30000) * 2),
-  10
-);
 const TICKER_STALE_THRESHOLD_MS = parseInt(
-  process.env.TICKER_STALE_THRESHOLD_MS || String(ORDERBOOK_STALE_THRESHOLD_MS),
+  process.env.TICKER_STALE_THRESHOLD_MS || '60000',
   10
 );
 const PYTH_STALE_THRESHOLD_MS = (() => {
@@ -116,7 +111,6 @@ function broadcastToAll(payload) {
 // Cache des données de marché
 const marketCache = {
   tickers: new Map(),
-  orderbooks: new Map(),
   trades: new Map(),
   external: new Map(),
   lastUpdated: new Map()
@@ -298,11 +292,6 @@ async function ensureTradesCache(pairKey, limit = 50) {
   return loadTradesFromMongo(pairKey, limit);
 }
 
-// État du fallback MongoDB
-let fallbackMode = false;
-let fallbackCount = 0;
-let lastFallbackReset = Date.now();
-
 // Monitoring
 let xrplRequestCount = 0;
 let xrplErrorCount = 0;
@@ -328,33 +317,6 @@ async function hydrateCacheFromRedis() {
         marketCache.lastUpdated.set(`ticker:${pairKey}`, now);
       }
 
-      const orderbook = await getJSON(`orderbook:${pairKey}`);
-      if (orderbook) {
-        const now = Date.now();
-        const formattedOrderbook = {
-          symbol: pairKey,
-          bids: (orderbook.bids || []).map(entry => ({
-            price: parseFloat(entry.price).toFixed(8),
-            amount: parseFloat(entry.amount).toFixed(8),
-            total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
-          })),
-          asks: (orderbook.asks || []).map(entry => ({
-            price: parseFloat(entry.price).toFixed(8),
-            amount: parseFloat(entry.amount).toFixed(8),
-            total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
-          })),
-          timestamp: orderbook.timestamp || now,
-          source: orderbook.source || 'cache',
-          origin: orderbook.origin || null,
-          stale: Boolean(orderbook.stale),
-          staleSince: orderbook.staleSince || null,
-          staleReason: orderbook.staleReason || null,
-          emittedAt: orderbook.emittedAt || null,
-          receivedAt: now
-        };
-        marketCache.orderbooks.set(pairKey, formattedOrderbook);
-        marketCache.lastUpdated.set(pairKey, now);
-      }
     } catch (err) {
       console.warn(`⚠️ Impossible d'hydrater ${pairKey} depuis Redis:`, err.message);
     }
@@ -441,7 +403,6 @@ function createResilientSubscriber(channels, handler, options = {}) {
 function subscribeToCacheUpdates() {
   const pairs = settings.pairs.map(pair => `${pair.base}_${pair.counter}`);
   const tickerChannels = pairs.map(pairKey => `ticker:update:${pairKey}`);
-  const orderbookChannels = pairs.map(pairKey => `orderbook:update:${pairKey}`);
   const tradeChannels = pairs.map(pairKey => `trade:update:${pairKey}`);
 
   redisSubscriberControllers.push(createResilientSubscriber(tickerChannels, (payload, channel) => {
@@ -477,46 +438,6 @@ function subscribeToCacheUpdates() {
       data: formattedTicker
     });
   }, { label: 'ticker-subscriber' }));
-
-  redisSubscriberControllers.push(createResilientSubscriber(orderbookChannels, (payload, channel) => {
-    if (!payload || !payload.symbol) return;
-    const pairKey = payload.symbol;
-    const now = Date.now();
-    const timestamp = payload.timestamp || now;
-    const { ageMs, stale } = buildStaleMeta(timestamp, ORDERBOOK_STALE_THRESHOLD_MS);
-    const resolvedStale = Boolean(payload.stale) || stale;
-    const formattedOrderbook = {
-      symbol: pairKey,
-      bids: (payload.bids || []).map(entry => ({
-        price: parseFloat(entry.price).toFixed(8),
-        amount: parseFloat(entry.amount).toFixed(8),
-        total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
-      })),
-      asks: (payload.asks || []).map(entry => ({
-        price: parseFloat(entry.price).toFixed(8),
-        amount: parseFloat(entry.amount).toFixed(8),
-        total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
-      })),
-      timestamp,
-      ageMs,
-      source: payload.source || 'cache',
-      origin: payload.origin || null,
-      stale: resolvedStale,
-      staleSince: payload.staleSince || null,
-      staleReason: payload.staleReason || null,
-      emittedAt: payload.emittedAt || null,
-      receivedAt: now
-    };
-
-    marketCache.orderbooks.set(pairKey, formattedOrderbook);
-    marketCache.lastUpdated.set(pairKey, now);
-
-    broadcastToChannel(`orderbook:${pairKey}`, {
-      type: 'orderbook',
-      channel: `orderbook:${pairKey}`,
-      data: formattedOrderbook
-    });
-  }, { label: 'orderbook-subscriber' }));
 
   redisSubscriberControllers.push(createResilientSubscriber(tradeChannels, (payload, channel) => {
     if (!payload || !payload.symbol) return;
@@ -593,28 +514,6 @@ function getSubscriptionStats() {
   };
 }
 
-function getOrderbookFreshnessSnapshot() {
-  const now = Date.now();
-  const entries = [];
-
-  marketCache.orderbooks.forEach((value, key) => {
-    const age = value ? now - (value.timestamp || 0) : null;
-    const staleFlag = Boolean(value?.stale) || (age !== null && age > ORDERBOOK_STALE_THRESHOLD_MS);
-    entries.push({
-      pair: key,
-      stale: staleFlag,
-      ageMs: age,
-      lastTimestamp: value?.timestamp || null,
-      staleSince: value?.staleSince || null,
-      staleReason: value?.staleReason || null,
-      source: value?.source || null,
-      origin: value?.origin || null
-    });
-  });
-
-  return entries;
-}
-
 const statusServerEnabled = process.env.WS_STATUS_ENABLED !== 'false';
 const statusPort = parseInt(process.env.WS_STATUS_PORT || String(Number(WS_PORT) + 100), 10);
 
@@ -622,19 +521,11 @@ if (statusServerEnabled) {
   statusServer = http.createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/status') {
       const stats = getSubscriptionStats();
-      const freshness = getOrderbookFreshnessSnapshot();
-      const staleEntries = freshness.filter(entry => entry.stale);
       const payload = {
         status: 'ok',
         ...stats,
         uptimeMs: Date.now() - serverStartedAt,
         redisReconnects: redisReconnectionCounters,
-        orderbooks: {
-          total: freshness.length,
-          staleThresholdMs: ORDERBOOK_STALE_THRESHOLD_MS,
-          staleCount: staleEntries.length,
-          stalePairs: staleEntries,
-        },
         timestamp: new Date().toISOString(),
       };
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1006,169 +897,9 @@ async function updateTicker(pairStr) {
     xrplErrorCount++;
     console.error(`❌ Erreur update ticker ${pairStr}:`, error.message);
     
-    // Activer fallback si erreur XRPL rate-limiting
     if (error.message.includes('too much load') || error.message.includes('slowDown')) {
-      fallbackMode = true;
-      fallbackCount++;
-      console.warn(`⚠️ Fallback MongoDB activé (ticker ${pairStr}) - Erreur: ${error.message}`);
+      console.warn(`⚠️ XRPL throttle (ticker ${pairStr}) - Erreur: ${error.message}`);
     }
-  }
-}
-
-// Mettre à jour l'orderbook
-async function updateOrderbook(pairStr, limit = 20) {
-  try {
-    const pair = findPair(pairStr);
-    if (!pair) return;
-
-    // Cache intelligent : vérifier si les données sont encore fraîches (<5s)
-    const cachedLocal = marketCache.orderbooks.get(pairStr);
-    const lastUpdateLocal = marketCache.lastUpdated.get(pairStr);
-    if (cachedLocal && lastUpdateLocal && Date.now() - lastUpdateLocal < 5000) {
-      wsDebugLog(`💾 Cache local orderbook ${pairStr}`);
-      return;
-    }
-
-    const cachedShared = await getJSON(`orderbook:${pairStr}`);
-    if (cachedShared) {
-      const now = Date.now();
-      const timestamp = cachedShared.timestamp || now;
-      const { ageMs, stale } = buildStaleMeta(timestamp, ORDERBOOK_STALE_THRESHOLD_MS);
-      const resolvedStale = Boolean(cachedShared.stale) || stale;
-      const formattedOrderbook = {
-        symbol: pairStr,
-        bids: (cachedShared.bids || []).map(entry => ({
-          price: parseFloat(entry.price).toFixed(8),
-          amount: parseFloat(entry.amount).toFixed(8),
-          total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
-        })),
-        asks: (cachedShared.asks || []).map(entry => ({
-          price: parseFloat(entry.price).toFixed(8),
-          amount: parseFloat(entry.amount).toFixed(8),
-          total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
-        })),
-        timestamp,
-        ageMs,
-        source: cachedShared.source || 'cache',
-        origin: cachedShared.origin || null,
-        stale: resolvedStale,
-        staleSince: cachedShared.staleSince || null,
-        staleReason: cachedShared.staleReason || null,
-        emittedAt: cachedShared.emittedAt || null,
-        receivedAt: now
-      };
-
-      marketCache.orderbooks.set(pairStr, formattedOrderbook);
-      marketCache.lastUpdated.set(pairStr, now);
-
-      broadcastToChannel(`orderbook:${pairStr}`, {
-        type: 'orderbook',
-        channel: `orderbook:${pairStr}`,
-        data: formattedOrderbook
-      });
-      return;
-    }
-
-    const takerGets = toCurrency(pair.base, pair.issuer);
-    const takerPays = toCurrency(pair.counter, pair.counterIssuer);
-
-    xrplRequestCount += 2; // 2 requêtes book_offers (orderbook)
-
-    const [askBook, bidBook] = await Promise.all([
-      xrplRequest({
-        command: 'book_offers',
-        taker_gets: takerGets,
-        taker_pays: takerPays,
-        limit,
-        ledger_index: 'validated'
-      }),
-      xrplRequest({
-        command: 'book_offers',
-        taker_gets: takerPays,
-        taker_pays: takerGets,
-        limit,
-        ledger_index: 'validated'
-      })
-    ]);
-
-    const asks = (askBook.result.offers || []).map(offer => ({
-      price: calculatePrice(offer).toFixed(8),
-      amount: parseAmount(offer.TakerGets).toFixed(8)
-    }));
-
-    const bids = (bidBook.result.offers || []).map(offer => {
-      const price = 1 / calculatePrice(offer);
-      const amount = parseAmount(offer.TakerPays);
-      return {
-        price: price.toFixed(8),
-        amount: amount.toFixed(8)
-      };
-    });
-
-    const nowTimestamp = Date.now();
-    const orderbook = {
-      symbol: pairStr,
-      bids,
-      asks,
-      timestamp: nowTimestamp,
-      source: 'xrpl',
-      origin: 'websocket-enhanced',
-      ageMs: 0,
-      stale: false,
-      staleSince: null,
-      emittedAt: nowTimestamp,
-      receivedAt: nowTimestamp
-    };
-    marketCache.orderbooks.set(pairStr, orderbook);
-    marketCache.lastUpdated.set(pairStr, nowTimestamp);
-
-    broadcastToChannel(`orderbook:${pairStr}`, {
-      type: 'orderbook',
-      channel: `orderbook:${pairStr}`,
-      data: orderbook
-    });
-
-  } catch (error) {
-    xrplErrorCount++;
-    console.error(`❌ Erreur update orderbook ${pairStr}:`, error.message);
-    
-    // Activer fallback si erreur XRPL rate-limiting
-    if (error.message.includes('too much load') || error.message.includes('slowDown')) {
-      fallbackMode = true;
-      fallbackCount++;
-      console.warn(`⚠️ Fallback MongoDB activé (orderbook ${pairStr}) - Erreur: ${error.message}`);
-      
-      // Tenter de lire depuis MongoDB
-      try {
-        const db = await mongoClient.connect();
-        const orderbookFromDB = await db.collection('orderbooks')
-          .findOne({ symbol: pairStr }, { sort: { timestamp: -1 } });
-        
-        if (orderbookFromDB) {
-          console.log(`💾 Orderbook ${pairStr} récupéré depuis MongoDB (fallback)`);
-          const fallbackTimestamp = Date.now();
-          const fallbackOrderbook = {
-            ...orderbookFromDB,
-            fallback: true,
-            stale: true,
-            staleReason: 'xrpl_fallback',
-            staleSince: orderbookFromDB.timestamp || fallbackTimestamp,
-            receivedAt: fallbackTimestamp
-          };
-          marketCache.orderbooks.set(pairStr, fallbackOrderbook);
-          marketCache.lastUpdated.set(pairStr, fallbackTimestamp);
-
-          broadcastToChannel(`orderbook:${pairStr}`, {
-            type: 'orderbook',
-            channel: `orderbook:${pairStr}`,
-            data: fallbackOrderbook
-          });
-        }
-      } catch (dbError) {
-        console.error(`❌ Erreur fallback MongoDB ${pairStr}:`, dbError.message);
-      }
-    }
-    return;
   }
 }
 
@@ -1187,7 +918,7 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({
     type: 'connected',
     message: 'WebSocket Enhanced XCANNES DEX',
-    availableChannels: ['ticker', 'orderbook', 'trades', 'pyth', 'eod-summary'],
+    availableChannels: ['ticker', 'trades', 'pyth', 'eod-summary'],
     totalPairs: settings.pairs.length,
     activePairs: settings.pairs.length,
     externalMarkets: externalFeeds.length,
@@ -1241,7 +972,7 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'error', message: `Paire ${requestedPair} inconnue` }));
             return;
           }
-        } else if (channel === 'orderbook' || channel === 'trades') {
+        } else if (channel === 'trades') {
           if (!isXrplSymbol) {
             ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} indisponible pour ${requestedPair}` }));
             return;
@@ -1249,12 +980,15 @@ wss.on('connection', (ws, req) => {
         } else if (channel === 'pyth' && !isExternalSymbol) {
           ws.send(JSON.stringify({ type: 'error', message: `Flux externe ${requestedPair} inconnu` }));
           return;
+        } else if (channel !== 'pyth') {
+          ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
+          return;
         }
 
         const channelKey = `${channel}:${requestedPair}`;
 
         // Rate-limit simple pour éviter le spam côté client,
-        // mais laisser suffisamment de marge pour le DEX (chart + orderbook + PriceTicker).
+        // mais laisser suffisamment de marge pour le DEX (chart + PriceTicker).
         const MAX_NEW_SUBS_PER_WINDOW = 150; // nombre de souscriptions neuves autorisées
         const WINDOW_MS = 5000; // fenêtre de temps (5s)
 
@@ -1308,14 +1042,6 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'ticker', channel: channelKey, data: cached }));
           } else {
             await updateTicker(requestedPair);
-          }
-        } else if (channel === 'orderbook') {
-          const cached = marketCache.orderbooks.get(requestedPair);
-          const cacheTimestamp = marketCache.lastUpdated.get(requestedPair);
-          if (cached && cacheTimestamp && Date.now() - cacheTimestamp < 5000) {
-            ws.send(JSON.stringify({ type: 'orderbook', channel: channelKey, data: cached }));
-          } else {
-            await updateOrderbook(requestedPair);
           }
         } else if (channel === 'trades') {
           let cached = marketCache.trades.get(requestedPair);
@@ -1456,13 +1182,7 @@ async function subscribeToXRPLStream() {
 
       for (const pairStr of pairsToUpdate) {
         try {
-          // Si fallback actif, augmenter le délai
-          if (fallbackMode) {
-            await new Promise(resolve => setTimeout(resolve, 10000)); // 10s entre chaque update
-          }
-          
           await updateTicker(pairStr);
-          await updateOrderbook(pairStr);
           await new Promise(resolve => setTimeout(resolve, 500));
         } catch (error) {
           if (!error.message.includes('too much load')) {
@@ -1567,7 +1287,6 @@ setInterval(() => {
     timestamp: new Date().toISOString(),
     clients: clientCount,
     subscriptions,
-    fallbackMode,
     xrplRequestCount,
     xrplErrorCount,
     redisReconnects: redisReconnectionCounters,
@@ -1578,26 +1297,11 @@ setInterval(() => {
   const elapsedMinutes = (now - lastMonitoringReset) / 60000;
   if (elapsedMinutes >= 1) {
     const reqPerMin = Math.round(xrplRequestCount / elapsedMinutes);
-    console.log(`📊 Monitoring XRPL: ${reqPerMin} req/min, ${xrplErrorCount} erreurs, ${fallbackCount} fallbacks`);
-    
-    // Alerte si fallback trop fréquent
-    if (fallbackCount > 10) {
-      console.warn(`🚨 ALERTE: Fallback MongoDB activé ${fallbackCount} fois en 1 minute - Problème XRPL critique`);
-    }
+    console.log(`📊 Monitoring XRPL: ${reqPerMin} req/min, ${xrplErrorCount} erreurs`);
     
     xrplRequestCount = 0;
     xrplErrorCount = 0;
     lastMonitoringReset = now;
-  }
-  
-  // Reset fallback mode toutes les minutes si aucune nouvelle erreur
-  if (fallbackMode && now - lastFallbackReset > 60000) {
-    if (fallbackCount === 0) {
-      fallbackMode = false;
-      console.log(`✅ Fallback MongoDB désactivé (retour normal XRPL)`);
-    }
-    fallbackCount = 0;
-    lastFallbackReset = now;
   }
 }, 60000);
 

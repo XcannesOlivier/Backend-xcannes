@@ -4,7 +4,6 @@
  * Monitoring: checkLedgerPairsRLUSDXCS
  *
  * - Vérifie que les comptes issuer RLUSD/XCS existent sur le ledger (account_info)
- * - Vérifie que les books XRPL pour XRP/RLUSD, XCS/XRP, XCS/RLUSD sont accessibles
  */
 
 const path = require('path');
@@ -17,11 +16,7 @@ dotenv.config({ path: path.join(projectRoot, '.env') });
 const settings = require(path.join(projectRoot, 'config', 'settings.json') || {});
 // eslint-disable-next-line global-require, import/no-dynamic-require
 const xrplClientModule = require(path.join(projectRoot, 'services', 'xrplClient.js'));
-// eslint-disable-next-line global-require, import/no-dynamic-require
-const xrplHelpers = require(path.join(projectRoot, 'utils', 'xrplHelpers.js'));
-
 const { xrplRequest } = xrplClientModule;
-const { fetchOrderbook } = xrplHelpers;
 
 async function run() {
   const pairs = Array.isArray(settings.pairs) ? settings.pairs : [];
@@ -80,34 +75,9 @@ async function run() {
     }
   }
 
-  // Vérifier les books XRPL via fetchOrderbook
-  for (const pair of targetPairs) {
-    const label = `${pair.base}/${pair.counter}`;
-    const symbol = `${pair.base}_${pair.counter}`;
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      const orderbook = await fetchOrderbook(pair, 5);
-      if (!orderbook || !Array.isArray(orderbook.asks) || !Array.isArray(orderbook.bids)) {
-        // eslint-disable-next-line no-console
-        console.error(`❌ fetchOrderbook ne retourne pas un carnet valide pour ${label}.`);
-        ok = false;
-      } else {
-        const totalLevels = orderbook.asks.length + orderbook.bids.length;
-        // eslint-disable-next-line no-console
-        console.log(
-          `✅ Book XRPL OK pour ${label} (${symbol}) – niveaux=${totalLevels}, source=${orderbook.source}.`,
-        );
-      }
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error(`❌ Erreur fetchOrderbook pour ${label}: ${err.message}`);
-      ok = false;
-    }
-  }
-
   if (!ok) {
     // eslint-disable-next-line no-console
-    console.error('❌ checkLedgerPairsRLUSDXCS: échec sur au moins un issuer ou une paire RLUSD/XCS.');
+    console.error('❌ checkLedgerPairsRLUSDXCS: echec sur au moins un issuer RLUSD/XCS.');
     process.exitCode = 1;
     return;
   }
@@ -124,4 +94,3 @@ run().catch((err) => {
   );
   process.exitCode = 1;
 });
-

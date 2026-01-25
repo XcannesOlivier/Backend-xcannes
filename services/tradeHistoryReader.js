@@ -266,43 +266,21 @@ async function processTransaction(tx, db) {
 }
 
 async function subscribeToBookTrades() {
-  const client = await connectXRPL();
   const db = await mongoClient.connect();
-  
-  if (!client.isConnected()) { 
-    console.warn("🔌 Client XRPL déconnecté. Reconnexion..."); 
-    await client.connect(); 
-  }
 
-  const books = [];
-  tradingPairs.forEach(pair => {
-    const toCurrency = (code, issuer) => {
-      if (code === 'XRP') return { currency: 'XRP' };
-      const hex = Buffer.from(code, 'ascii').toString('hex').toUpperCase();
-      const paddedHex = hex.padEnd(40, '0');
-      return { currency: paddedHex, issuer };
-    };
+  const toCurrency = (code, issuer) => {
+    if (code === 'XRP') return { currency: 'XRP' };
+    const hex = Buffer.from(code, 'ascii').toString('hex').toUpperCase();
+    const paddedHex = hex.padEnd(40, '0');
+    return { currency: paddedHex, issuer };
+  };
 
-    books.push({
-      taker_gets: toCurrency(pair.base, pair.issuer),
-      taker_pays: toCurrency(pair.counter, pair.counterIssuer),
-      snapshot: true,
-      both: true
-    });
-  });
-
-  try {
-    await client.request({
-      command: 'subscribe',
-      books: books,
-      streams: ['transactions']
-    });
-    console.log(`📡 Subscription BOOKS + TRANSACTIONS activée pour ${tradingPairs.length} paires`);
-    console.log(`🎯 Paires: ${tradingPairs.map(p => `${p.base}/${p.counter}`).join(', ')}`);
-  } catch (error) {
-    console.error("❌ Erreur subscription books:", error.message);
-    return;
-  }
+  const books = tradingPairs.map(pair => ({
+    taker_gets: toCurrency(pair.base, pair.issuer),
+    taker_pays: toCurrency(pair.counter, pair.counterIssuer),
+    snapshot: true,
+    both: true
+  }));
 
   const MAX_QUEUE_SIZE = parseInt(process.env.TRADE_QUEUE_MAX || '1500', 10);
   const PROCESS_BATCH_SIZE = parseInt(process.env.TRADE_QUEUE_BATCH_SIZE || '100', 10);
@@ -375,15 +353,96 @@ async function subscribeToBookTrades() {
     processingQueue = false;
   }
 
-  client.on('transaction', (tx) => {
-    enqueueTransaction(tx);
-  });
+  const RECONNECT_BASE_DELAY_MS = parseInt(process.env.TRADE_RECONNECT_BASE_MS || '1000', 10);
+  const RECONNECT_MAX_DELAY_MS = parseInt(process.env.TRADE_RECONNECT_MAX_MS || '30000', 10);
+  const RECONNECT_JITTER_MS = parseInt(process.env.TRADE_RECONNECT_JITTER_MS || '250', 10);
 
-  client.on('disconnected', (code) => {
-    console.warn('⚠️ WebSocket XRPL déconnecté:', code);
-    console.log('🔄 Reconnexion automatique...');
-  });
-  
+  let activeClient = null;
+  let reconnectTimer = null;
+  let reconnectAttempts = 0;
+  let isSubscribing = false;
+
+  const handleTransaction = (tx) => {
+    enqueueTransaction(tx);
+  };
+
+  function scheduleReconnect(reason) {
+    if (reconnectTimer) return;
+    reconnectAttempts += 1;
+    const backoff = Math.min(
+      RECONNECT_MAX_DELAY_MS,
+      RECONNECT_BASE_DELAY_MS * Math.pow(2, reconnectAttempts - 1)
+    );
+    const jitter = Math.floor(Math.random() * RECONNECT_JITTER_MS);
+    const delay = backoff + jitter;
+    console.warn(`[tradeHistoryReader] reconnect scheduled in ${delay}ms (${reason || 'unknown'})`);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      ensureSubscription('reconnect');
+    }, delay);
+  }
+
+  function handleDisconnect(code) {
+    console.warn(`[tradeHistoryReader] XRPL websocket disconnected: ${code}`);
+    scheduleReconnect('disconnected');
+  }
+
+  function handleError(err) {
+    console.error('[tradeHistoryReader] XRPL client error:', err?.message || err);
+    scheduleReconnect('error');
+  }
+
+  function attachClient(nextClient) {
+    if (activeClient && activeClient !== nextClient) {
+      activeClient.off('transaction', handleTransaction);
+      activeClient.off('disconnected', handleDisconnect);
+      activeClient.off('error', handleError);
+    }
+
+    nextClient.off('transaction', handleTransaction);
+    nextClient.off('disconnected', handleDisconnect);
+    nextClient.off('error', handleError);
+    nextClient.on('transaction', handleTransaction);
+    nextClient.on('disconnected', handleDisconnect);
+    nextClient.on('error', handleError);
+    activeClient = nextClient;
+  }
+
+  async function ensureSubscription(reason) {
+    if (isSubscribing) return;
+    isSubscribing = true;
+
+    try {
+      const client = await connectXRPL();
+      attachClient(client);
+
+      await client.request({
+        command: 'subscribe',
+        books: books,
+        streams: ['transactions']
+      });
+
+      reconnectAttempts = 0;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+
+      console.log(`📡 Subscription BOOKS + TRANSACTIONS activée pour ${tradingPairs.length} paires`);
+      console.log(`🎯 Paires: ${tradingPairs.map(p => `${p.base}/${p.counter}`).join(', ')}`);
+      if (reason) {
+        console.log(`[tradeHistoryReader] subscription active (${reason})`);
+      }
+    } catch (error) {
+      console.error('[tradeHistoryReader] subscription error:', error.message);
+      scheduleReconnect('subscribe_error');
+    } finally {
+      isSubscribing = false;
+    }
+  }
+
+  await ensureSubscription('startup');
+
   console.log('✅ Service tradeHistoryReader v4.0 (books sub + queue adaptative + candles) démarré');
 }
 

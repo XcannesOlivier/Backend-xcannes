@@ -9,8 +9,8 @@ const { ObjectId } = require('mongodb');
 const { xrplRequest, xrplRequestOnServer } = require('./xrplClient');
 const { normalizeXrplCurrency } = require('./xrplPayments');
 const { mongoClient } = require('../utils/mongoClient');
-const { toAmount } = require('../utils/currency');
-const { fetchOrderbook } = require('../utils/xrplHelpers');
+const { toAmount, toCurrency } = require('../utils/currency');
+const { calculatePrice } = require('../utils/xrplHelpers');
 const {
   buildDefaultAllowedOrigins,
   createOriginPolicy,
@@ -641,11 +641,6 @@ app.get('/news', async (req, res) => {
 });
 
 // ===================================================================
-// ❌ ENDPOINT /orderbook SUPPRIMÉ (Code mort - 0 utilisation frontend)
-// Frontend utilise WebSocket (port 3002) pour les orderbooks LIVE
-// ===================================================================
-
-// ===================================================================
 // ❌ ENDPOINTS /stable-swap/* SUPPRIMÉS (Code mort - 0 utilisation frontend)
 // Aucun composant Swap dans le frontend
 // ===================================================================
@@ -1054,7 +1049,6 @@ function clamp(value, min, max) {
   return v;
 }
 
-const DEX_ORDERBOOK_LIMIT = resolveIntEnv('DEX_ORDERBOOK_LIMIT', 30);
 const DEX_ORDER_DEFAULT_SLIPPAGE_BPS = resolveIntEnv('DEX_ORDER_SLIPPAGE_BPS', 100);
 const DEX_ORDER_MAX_SLIPPAGE_BPS = resolveIntEnv('DEX_ORDER_MAX_SLIPPAGE_BPS', 500);
 const DEX_ORDERS_COLLECTION = 'wallet_dex_orders';
@@ -1111,71 +1105,37 @@ function formatIouValue(value) {
   return num.toFixed(8).replace(/\.?0+$/, '');
 }
 
-function computeMarketFill(levels, baseAmount) {
-  let remaining = baseAmount;
-  let filledBase = 0;
-  let quoteTotal = 0;
-  let worstPrice = null;
+async function fetchDexBestPrices(pair) {
+  const takerGets = toCurrency(pair.base, pair.issuer);
+  const takerPays = toCurrency(pair.counter, pair.counterIssuer);
 
-  for (const level of levels || []) {
-    const price = Number(level?.price ?? level);
-    const amount = Number(level?.amount ?? 0);
-    if (!Number.isFinite(price) || price <= 0) continue;
-    if (!Number.isFinite(amount) || amount <= 0) continue;
+  const [askBook, bidBook] = await Promise.all([
+    xrplRequest({
+      command: 'book_offers',
+      taker_gets: takerGets,
+      taker_pays: takerPays,
+      limit: 1,
+      ledger_index: 'validated',
+    }),
+    xrplRequest({
+      command: 'book_offers',
+      taker_gets: takerPays,
+      taker_pays: takerGets,
+      limit: 1,
+      ledger_index: 'validated',
+    }),
+  ]);
 
-    const take = Math.min(remaining, amount);
-    if (take <= 0) continue;
-    quoteTotal += take * price;
-    filledBase += take;
-    remaining -= take;
-    worstPrice = price;
-    if (remaining <= 1e-9) break;
-  }
-
-  return {
-    filledBase,
-    unfilledBase: Math.max(0, baseAmount - filledBase),
-    quoteTotal,
-    worstPrice,
-  };
-}
-
-function computeMarketFillByQuote(levels, quoteBudget) {
-  let remainingQuote = quoteBudget;
-  let filledBase = 0;
-  let quoteTotal = 0;
-  let worstPrice = null;
-
-  for (const level of levels || []) {
-    const price = Number(level?.price ?? level);
-    const amount = Number(level?.amount ?? 0);
-    if (!Number.isFinite(price) || price <= 0) continue;
-    if (!Number.isFinite(amount) || amount <= 0) continue;
-
-    const levelCost = amount * price;
-    if (levelCost <= remainingQuote + 1e-9) {
-      filledBase += amount;
-      quoteTotal += levelCost;
-      remainingQuote -= levelCost;
-      worstPrice = price;
-      if (remainingQuote <= 1e-9) break;
-      continue;
-    }
-
-    const take = remainingQuote / price;
-    if (take <= 0) break;
-    filledBase += take;
-    quoteTotal += take * price;
-    remainingQuote = 0;
-    worstPrice = price;
-    break;
-  }
+  const bestAsk = askBook?.result?.offers?.[0];
+  const bestBid = bidBook?.result?.offers?.[0];
+  const askPrice = bestAsk ? calculatePrice(bestAsk) : 0;
+  const bidBasePrice = bestBid ? calculatePrice(bestBid) : 0;
+  const bidPrice = bidBasePrice > 0 ? 1 / bidBasePrice : 0;
 
   return {
-    filledBase,
-    unfilledQuote: Math.max(0, quoteBudget - quoteTotal),
-    quoteTotal,
-    worstPrice,
+    askPrice,
+    bidPrice,
+    timestamp: Date.now(),
   };
 }
 
@@ -1187,17 +1147,13 @@ async function buildDexPreview({
   slippageBps,
   amountType = 'base',
 }) {
-  const orderbook = await fetchOrderbook(pair, DEX_ORDERBOOK_LIMIT);
-  const levels = side === 'buy' ? orderbook.asks : orderbook.bids;
   const useQuote = amountType === 'quote';
-  const fill = useQuote
-    ? computeMarketFillByQuote(levels, quoteAmount)
-    : computeMarketFill(levels, baseAmount);
-
+  const { askPrice, bidPrice, timestamp } = await fetchDexBestPrices(pair);
+  const referencePrice = side === 'buy' ? (askPrice || bidPrice) : (bidPrice || askPrice);
   const avgPrice =
-    fill.filledBase > 0 ? fill.quoteTotal / fill.filledBase : null;
+    Number.isFinite(referencePrice) && referencePrice > 0 ? referencePrice : null;
   const slippage = slippageBps / 10000;
-  const worstPrice = fill.worstPrice;
+  const worstPrice = avgPrice;
   const priceLimit =
     worstPrice != null
       ? side === 'buy'
@@ -1206,46 +1162,45 @@ async function buildDexPreview({
       : null;
 
   if (useQuote) {
-    const safeBudget = Number(quoteAmount);
+    const safeBudget = Number.isFinite(Number(quoteAmount)) ? Number(quoteAmount) : 0;
     const baseAmountAtLimit =
-      priceLimit != null && Number.isFinite(safeBudget) && safeBudget > 0
-        ? safeBudget / priceLimit
-        : fill.filledBase;
+      priceLimit != null && safeBudget > 0 ? safeBudget / priceLimit : 0;
 
     return {
       amountType: 'quote',
       inputAmount: safeBudget,
       baseAmount: baseAmountAtLimit,
-      filledBase: fill.filledBase,
-      unfilledBase: Math.max(0, baseAmountAtLimit - fill.filledBase),
-      quoteAmount: fill.quoteTotal,
+      filledBase: baseAmountAtLimit,
+      unfilledBase: 0,
+      quoteAmount: safeBudget,
       quoteBudget: safeBudget,
-      unfilledQuote: fill.unfilledQuote,
+      unfilledQuote: 0,
       avgPrice,
       worstPrice,
       priceLimit,
       quoteLimit: safeBudget,
-      liquidityOk: fill.filledBase > 0 && baseAmountAtLimit > 0,
-      orderbookTimestamp: orderbook.timestamp || Date.now(),
+      liquidityOk: baseAmountAtLimit > 0,
+      priceTimestamp: timestamp,
     };
   }
 
+  const safeBase = Number.isFinite(Number(baseAmount)) ? Number(baseAmount) : 0;
   const quoteLimit =
-    priceLimit != null ? priceLimit * baseAmount : null;
+    priceLimit != null ? priceLimit * safeBase : null;
 
   return {
     amountType: 'base',
-    inputAmount: baseAmount,
-    baseAmount,
-    filledBase: fill.filledBase,
-    unfilledBase: fill.unfilledBase,
-    quoteAmount: fill.quoteTotal,
+    inputAmount: safeBase,
+    baseAmount: safeBase,
+    filledBase: safeBase,
+    unfilledBase: 0,
+    quoteAmount: avgPrice != null ? safeBase * avgPrice : 0,
     avgPrice,
     worstPrice,
     priceLimit,
     quoteLimit,
-    liquidityOk: fill.filledBase > 0,
-    orderbookTimestamp: orderbook.timestamp || Date.now(),
+    liquidityOk: safeBase > 0 && avgPrice != null,
+    priceTimestamp: timestamp,
   };
 }
 
@@ -3415,7 +3370,6 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`📡 Routes disponibles :`);
   console.log(`   GET /health`);
   console.log(`   GET /pairs`);
-  console.log(`   GET /orderbook?base=XCS&counter=XRP`);
   console.log(`   POST /xumm/connect`);
   console.log(`   GET /xumm/check?uuid=...`);
   console.log(`   POST /xumm/sign`);

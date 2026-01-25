@@ -12,7 +12,7 @@ Ports par defaut :
 - MoonPay service : `MOONPAY_SERVICE_PORT=3010` (`moonpay-service/server.js`)
 
 Workers (sans port) :
-- `services/orderbookReader.js` : orderbooks + ticker XRPL
+- `services/tickerReader.js` : tickers XRPL
 - `services/tradeHistoryReader.js` : trades + bougies XRPL
 - `services/pythPriceFeed.js` : Pyth Hermes -> Mongo + Redis
 - `services/fawazForexFeed.js` : FX EOD -> Mongo
@@ -23,7 +23,7 @@ Workers (sans port) :
 
 MongoDB (URI `MONGODB_URI`) :
 - Market DB `MONGODB_DB_NAME` (defaut `xcannes_dex`) :
-  - `mongo_xrpl_trades`, `mongo_xrpl_candles_*`, `orderbooks`
+  - `mongo_xrpl_trades`, `mongo_xrpl_candles_*`
   - `mongo_pyth_prices`, `mongo_pyth_candles_*`
   - `mongo_fawaz_prices_eod`, `news_articles`
 - Wallet DB `MONGODB_WALLET_DB_NAME` (defaut `xcannes_wallet`) :
@@ -32,8 +32,8 @@ MongoDB (URI `MONGODB_URI`) :
   - `wallet_addresses`, `wallet_dex_orders`
 
 Redis (URI `REDIS_URL`) :
-- Cache : `orderbook:*`, `ticker:*`, `pyth:price:*`
-- Pub/sub : `orderbook:update:*`, `ticker:update:*`, `trade:update:*`, `pyth:price:update`
+- Cache : `ticker:*`, `pyth:price:*`
+- Pub/sub : `ticker:update:*`, `trade:update:*`, `pyth:price:update`
 
 ## Config cle
 

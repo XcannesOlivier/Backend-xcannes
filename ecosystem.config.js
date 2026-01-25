@@ -6,15 +6,15 @@ const rootPath = (...parts) => path.join(ROOT, ...parts);
 module.exports = {
   apps: [
     {
-      "name": "xcannes-orderbook",
-      "script": rootPath("services", "orderbookReader.js"),
+      "name": "xcannes-ticker",
+      "script": rootPath("services", "tickerReader.js"),
       "cwd": ROOT,
       "instances": 1,
       "autorestart": true,
       "watch": false,
       "max_memory_restart": "500M",
-      "error_file": "./logs/orderbook-error.log",
-      "out_file": "./logs/orderbook-out.log",
+      "error_file": "./logs/ticker-error.log",
+      "out_file": "./logs/ticker-out.log",
       "env": {
         "NODE_ENV": "production"
       }

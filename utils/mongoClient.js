@@ -151,14 +151,6 @@ class MongoDBClient {
       await candles1d.createIndex({ time: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
       await candles1d.createIndex({ timeDate: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
 
-      // Collection: orderbooks (TTL: 15 jours - snapshots haute fréquence)
-      const orderbooks = marketDb.collection('orderbooks');
-      await orderbooks.createIndex({ pair: 1, timestamp: -1 });
-      const orderbookTtl = parseInt(process.env.ORDERBOOK_HISTORY_TTL_SECONDS || String(15 * 24 * 3600), 10);
-      if (orderbookTtl > 0) {
-        await orderbooks.createIndex({ createdAt: 1 }, { expireAfterSeconds: orderbookTtl });
-      }
-
       // Collections PYTH
       const pythPrices = marketDb.collection('mongo_pyth_prices');
       await pythPrices.createIndex({ symbol: 1, publishTime: -1 });

@@ -2,7 +2,7 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 const http = require('http');
 const url = require('url');
 const { connectXRPL, xrplRequest } = require('./xrplClient');
-const { parseAmount, calculatePrice } = require('../utils/xrplHelpers');
+const { calculatePrice } = require('../utils/xrplHelpers');
 const { toCurrency } = require('../utils/currency');
 const { CandlestickGenerator } = require('../utils/candlestickGenerator'); // ⚠️ LEGACY - Utilisé comme fallback uniquement
 const { TechnicalIndicators } = require('../utils/technicalIndicators');
@@ -36,7 +36,6 @@ tradeTracker.startCleanupTask();
 // Cache en mémoire
 const cache = {
   tickers: new Map(),
-  orderbooks: new Map(),
   trades: new Map(),
   candles: new Map(),
   external: new Map(),
@@ -56,13 +55,8 @@ const TIMEFRAMES = {
   '1d': 86400
 };
 
-const ORDERBOOK_UPDATE_INTERVAL_MS = parseInt(process.env.ORDERBOOK_UPDATE_INTERVAL_MS || '30000', 10);
-const ORDERBOOK_STALE_THRESHOLD_MS = parseInt(
-  process.env.ORDERBOOK_STALE_THRESHOLD_MS || String(ORDERBOOK_UPDATE_INTERVAL_MS * 2),
-  10
-);
 const TICKER_STALE_THRESHOLD_MS = parseInt(
-  process.env.TICKER_STALE_THRESHOLD_MS || String(ORDERBOOK_STALE_THRESHOLD_MS),
+  process.env.TICKER_STALE_THRESHOLD_MS || '60000',
   10
 );
 const PYTH_STALE_THRESHOLD_MS = (() => {
@@ -532,7 +526,6 @@ const routes = {
         tradeTracker: 'running',
         cache: {
           tickers: cache.tickers.size,
-          orderbooks: cache.orderbooks.size,
           trades: cache.trades.size,
           candles: cache.candles.size
         },
@@ -798,101 +791,6 @@ const routes = {
     return { success: true, data: ticker };
   },
 
-  // GET /api/v1/orderbook/:pair - Orderbook complet
-  '/api/v1/orderbook': async (params) => {
-    const pairStr = params.pair || params.symbol;
-    const limit = parseInt(params.limit || 20);
-    
-    if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
-
-    const resolution = resolveSymbol(pairStr);
-    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
-    if (resolution.type === 'external') {
-      throw { status: 501, message: 'Orderbook non disponible pour ce marché externe' };
-    }
-
-    const pair = resolution.pair;
-    const cacheKey = resolution.symbol;
-
-    const cachedOrderbook = await getJSON(`orderbook:${cacheKey}`);
-    if (cachedOrderbook) {
-      const timestamp = cachedOrderbook.timestamp || Date.now();
-      const { ageMs, stale } = buildStaleMeta(timestamp, ORDERBOOK_STALE_THRESHOLD_MS);
-      const resolvedStale = Boolean(cachedOrderbook.stale) || stale;
-      return {
-        success: true,
-        data: {
-          symbol: cacheKey,
-          bids: (cachedOrderbook.bids || []).map(entry => ({
-            price: parseFloat(entry.price).toFixed(8),
-            amount: parseFloat(entry.amount).toFixed(8),
-            total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
-          })),
-          asks: (cachedOrderbook.asks || []).map(entry => ({
-            price: parseFloat(entry.price).toFixed(8),
-            amount: parseFloat(entry.amount).toFixed(8),
-            total: parseFloat(entry.total || parseFloat(entry.price) * parseFloat(entry.amount || 0)).toFixed(8)
-          })),
-          timestamp,
-          ageMs,
-          stale: resolvedStale,
-          staleSince: cachedOrderbook.staleSince || null,
-          staleReason: cachedOrderbook.staleReason || null,
-          source: cachedOrderbook.source || 'cache'
-        }
-      };
-    }
-
-    const takerGets = toCurrency(pair.base, pair.issuer);
-    const takerPays = toCurrency(pair.counter, pair.counterIssuer);
-
-    const [askBook, bidBook] = await Promise.all([
-      xrplRequest({
-        command: 'book_offers',
-        taker_gets: takerGets,
-        taker_pays: takerPays,
-        limit,
-        ledger_index: 'validated'
-      }),
-      xrplRequest({
-        command: 'book_offers',
-        taker_gets: takerPays,
-        taker_pays: takerGets,
-        limit,
-        ledger_index: 'validated'
-      })
-    ]);
-
-    const asks = (askBook.result.offers || []).map(offer => ({
-      price: calculatePrice(offer).toFixed(8),
-      amount: parseAmount(offer.TakerGets).toFixed(8),
-      total: parseAmount(offer.TakerPays).toFixed(8)
-    }));
-
-    const bids = (bidBook.result.offers || []).map(offer => {
-      const price = 1 / calculatePrice(offer);
-      const amount = parseAmount(offer.TakerPays);
-      return {
-        price: price.toFixed(8),
-        amount: amount.toFixed(8),
-        total: (price * amount).toFixed(8)
-      };
-    });
-
-    const timestamp = Date.now();
-    return {
-      success: true,
-      data: {
-        symbol: cacheKey,
-        bids,
-        asks,
-        timestamp,
-        ageMs: 0,
-        stale: false,
-        source: 'xrpl'
-      }
-    };
-  },
 
   // GET /api/v1/trades/:pair - Trades récents
   '/api/v1/trades': async (params) => {
@@ -1061,45 +959,6 @@ const routes = {
     }
   },
 
-  // GET /api/v1/depth/:pair - Market depth
-  '/api/v1/depth': async (params) => {
-    const pairStr = params.pair || params.symbol;
-    if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
-
-    const resolution = resolveSymbol(pairStr);
-    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
-    if (resolution.type === 'external') {
-      throw { status: 501, message: 'Depth non disponible pour ce marché externe' };
-    }
-
-    const orderbookData = await routes['/api/v1/orderbook'](params);
-    const { bids, asks } = orderbookData.data;
-
-    // Calculer la profondeur cumulée
-    let bidDepth = [];
-    let bidCumulative = 0;
-    bids.forEach(bid => {
-      bidCumulative += parseFloat(bid.amount);
-      bidDepth.push([parseFloat(bid.price), bidCumulative]);
-    });
-
-    let askDepth = [];
-    let askCumulative = 0;
-    asks.forEach(ask => {
-      askCumulative += parseFloat(ask.amount);
-      askDepth.push([parseFloat(ask.price), askCumulative]);
-    });
-
-    return {
-      success: true,
-      data: {
-        symbol: formatPairKey(resolution.pair.base, resolution.pair.counter),
-        bids: bidDepth,
-        asks: askDepth,
-        timestamp: Date.now()
-      }
-    };
-  },
 
   // GET /api/v1/indicators/:pair - Indicateurs techniques
   '/api/v1/indicators': async (params) => {
@@ -1341,10 +1200,8 @@ if (require.main === module) {
     console.log(`   GET /api/v1/markets`);
     console.log(`   GET /api/v1/markets/all`);
     console.log(`   GET /api/v1/ticker?pair=XCS_XRP`);
-    console.log(`   GET /api/v1/orderbook?pair=XCS_XRP&limit=20`);
     console.log(`   GET /api/v1/trades?pair=XCS_XRP&limit=50`);
     console.log(`   GET /api/v1/klines?pair=XCS_XRP&interval=1h&limit=100`);
-    console.log(`   GET /api/v1/depth?pair=XCS_XRP`);
     console.log(`   GET /api/v1/indicators?pair=XCS_XRP&indicators=sma20,ema12,rsi`);
     console.log(`📦 Endpoints MongoDB (nouveaux) :`);
     console.log(`   GET /api/v1/klines/history?pair=XCS_XRP&interval=1h&limit=1000`);

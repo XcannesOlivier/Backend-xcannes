@@ -28,14 +28,14 @@ Ports par defaut :
   - `GET /news`, `GET /pairs`, `GET /health`.
 
 - `services/marketDataAPI.js` (port 3003) :
-  - endpoints marche `/api/v1/*` : markets/ticker/orderbook/trades/klines/depth/indicators + FX.
+  - endpoints marche `/api/v1/*` : markets/ticker/trades/klines/indicators + FX.
 
 - `services/websocketEnhanced.js` (port 3002) :
-  - abonnements WS : `ticker`, `orderbook`, `trades`, `pyth`, `eod-summary`.
-  - source : Redis (pub/sub + cache) + fallback Mongo si besoin.
+  - abonnements WS : `ticker`, `trades`, `pyth`, `eod-summary`.
+  - source : Redis (pub/sub + cache) + fallback Mongo pour les trades.
 
 Collecteurs :
-- `services/orderbookReader.js` : carnets XRPL + tickers -> Mongo + Redis.
+- `services/tickerReader.js` : tickers XRPL -> Redis.
 - `services/tradeHistoryReader.js` : trades XRPL + bougies -> Mongo + Redis.
 - `services/pythPriceFeed.js` : Pyth Hermes -> Mongo + Redis.
 - `services/fawazForexFeed.js` : FX EOD -> Mongo.
@@ -44,8 +44,8 @@ Collecteurs :
 
 ## Stockage
 
-- MongoDB : historique trades/candles, snapshots orderbooks, prix Pyth, FX EOD, wallet lines/currency lines.
-- Redis : cache (ticker/orderbook/pyth) + pub/sub (diffusion vers WebSocket).
+- MongoDB : historique trades/candles, prix Pyth, FX EOD, wallet lines/currency lines.
+- Redis : cache (ticker/pyth) + pub/sub (diffusion vers WebSocket).
 
 ## Docs de référence
 

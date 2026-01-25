@@ -58,10 +58,8 @@ DEX orders (market) :
 - `GET /api/v1/markets`
 - `GET /api/v1/markets/all`
 - `GET /api/v1/ticker?pair=XRP_RLUSD`
-- `GET /api/v1/orderbook?pair=XRP_RLUSD&limit=20`
 - `GET /api/v1/trades?pair=XRP_RLUSD&limit=50`
 - `GET /api/v1/klines?pair=XRP_RLUSD&interval=1h&limit=100`
-- `GET /api/v1/depth?pair=XRP_RLUSD`
 - `GET /api/v1/indicators?pair=XRP_RLUSD&indicators=sma20,ema12,rsi`
 - `GET /api/v1/klines/history?pair=XRP_RLUSD&interval=1h&limit=1000`
 - `GET /api/v1/trades/history?pair=XRP_RLUSD&limit=1000`
@@ -104,7 +102,6 @@ System messages :
 
 Channels :
 - `ticker` (XRPL + externes)
-- `orderbook` (XRPL)
 - `trades` (XRPL)
 - `pyth` (externes)
 - `eod-summary` (flux agrege, pas de pair)

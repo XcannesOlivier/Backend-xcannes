@@ -1,6 +1,6 @@
 # XCANNES DEX - `xcannes-dex`
 
-Backend/services XRPL (orderbooks, trades, candles, Market Data API, WebSocket), API REST, integration XUMM/Xaman, et service MoonPay.
+Backend/services XRPL (tickers, trades, candles, Market Data API, WebSocket), API REST, integration XUMM/Xaman, et service MoonPay.
 
 ## Demarrage rapide
 - Config : copier `.env.example` -> `.env` puis completer les variables.

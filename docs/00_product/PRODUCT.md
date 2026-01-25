@@ -30,10 +30,10 @@ XCANNES propose une UX type "app bancaire" au-dessus de XRPL :
 - Ordres DEX (market) : `/dex/orders/*` (preview, create, confirm, cancel).
 
 ### DEX / Market data
-- Collecte XRPL orderbooks + tickers : `services/orderbookReader.js`.
+- Collecte XRPL tickers : `services/tickerReader.js`.
 - Collecte trades + bougies : `services/tradeHistoryReader.js`.
-- API Market Data (3003) : `/api/v1/*` (ticker, orderbook, trades, klines, indicators, FX).
-- WebSocket (3002) : `ticker`, `orderbook`, `trades`, `pyth`, `eod-summary`.
+- API Market Data (3003) : `/api/v1/*` (ticker, trades, klines, indicators, FX).
+- WebSocket (3002) : `ticker`, `trades`, `pyth`, `eod-summary`.
 
 ### Sources externes
 - Pyth (temps reel via Hermes) : `services/pythPriceFeed.js`.

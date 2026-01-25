@@ -114,7 +114,6 @@ async function main() {
   // --- Redis ---
   checkEnvVar('REDIS_URL', { required: true, url: true });
   checkEnvVar('CACHE_DEFAULT_TTL', { number: true, min: 1 });
-  checkEnvVar('CACHE_ORDERBOOK_TTL', { number: true, min: 1 });
   checkEnvVar('CACHE_TICKER_TTL', { number: true, min: 1 });
 
   // --- MongoDB ---
