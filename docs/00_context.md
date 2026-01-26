@@ -55,7 +55,7 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 
 ## DEX / marches
 - DEX UI (chart + ticker) pour paires XRPL.
-- Endpoints `/dex/orders` (preview/create/confirm/cancel) dans l API.
+- Endpoints `/dex/orders` (preview/create/confirm) dans l API.
 - Market pages globales avec paires FX + crypto et widgets en temps reel.
 
 ## Hors perimetre

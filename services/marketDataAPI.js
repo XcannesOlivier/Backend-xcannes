@@ -957,105 +957,6 @@ const routes = {
       throw error;
     }
   },
-
-
-  // GET /api/v1/klines/history - NOUVEAU: Historique long terme depuis MongoDB
-  '/api/v1/klines/history': async (params) => {
-    const pairStr = params.pair || params.symbol;
-    const interval = params.interval || '1h';
-    const limit = parseInt(params.limit || 1000);
-    const startTime = params.startTime ? parseInt(params.startTime) : null;
-    const endTime = params.endTime ? parseInt(params.endTime) : null;
-    
-    if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
-    if (!TIMEFRAMES[interval]) throw { status: 400, message: 'Interval invalide' };
-
-    const resolution = resolveSymbol(pairStr);
-    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
-
-    if (resolution.type === 'external') {
-      const candles = await fetchExternalCandles(resolution.symbol, interval, limit, startTime, endTime);
-      return {
-        success: true,
-        data: {
-          symbol: resolution.symbol,
-          interval,
-          candles,
-          count: candles.length,
-          source: 'pyth'
-        }
-      };
-    }
-
-    // Vérifier si MongoDB est disponible
-    if (!mongoClient.isConnected) {
-      throw { status: 503, message: 'MongoDB non disponible - Utilisez /api/v1/klines pour données récentes' };
-    }
-
-    const symbol = resolution.symbol;
-    const candles = await mongoClient.getCandles(symbol, interval, limit, startTime, endTime);
-
-    return {
-      success: true,
-      data: {
-        symbol,
-        interval,
-        candles,
-        count: candles.length,
-        source: 'mongodb'
-      }
-    };
-  },
-
-  // GET /api/v1/trades/history - NOUVEAU: Historique trades depuis MongoDB
-  '/api/v1/trades/history': async (params) => {
-    const pairStr = params.pair || params.symbol;
-    const limit = Math.min(parseInt(params.limit || 1000), 10000);
-    const startTime = params.startTime ? parseInt(params.startTime) : null;
-    const endTime = params.endTime ? parseInt(params.endTime) : null;
-    
-    if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
-
-    const resolution = resolveSymbol(pairStr);
-    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
-    if (resolution.type === 'external') {
-      throw { status: 501, message: 'Historique trades indisponible pour ce marché externe' };
-    }
-
-    // Vérifier si MongoDB est disponible
-    if (!mongoClient.isConnected) {
-      throw { status: 503, message: 'MongoDB non disponible - Utilisez /api/v1/trades pour données récentes' };
-    }
-
-    const symbol = resolution.symbol;
-    const trades = await mongoClient.getTrades(symbol, limit, startTime, endTime);
-
-    return {
-      success: true,
-      data: {
-        symbol,
-        trades,
-        count: trades.length,
-        source: 'mongodb'
-      }
-    };
-  },
-
-  // GET /api/v1/stats/mongodb - Stats MongoDB
-  '/api/v1/stats/mongodb': async () => {
-    if (!mongoClient.isConnected) {
-      return {
-        success: false,
-        message: 'MongoDB non disponible'
-      };
-    }
-
-    const stats = await mongoClient.getStats();
-    return {
-      success: true,
-      data: stats
-    };
-  }
 };
 
 // Serveur HTTP
@@ -1080,15 +981,6 @@ async function requestHandler(req, res) {
     // Routes exactes prioritaires
     if (pathname === '/api/v1/markets/all') {
       route = '/api/v1/markets/all';
-    }
-    else if (pathname === '/api/v1/klines/history') {
-      route = '/api/v1/klines/history';
-    }
-    else if (pathname === '/api/v1/trades/history') {
-      route = '/api/v1/trades/history';
-    }
-    else if (pathname === '/api/v1/stats/mongodb') {
-      route = '/api/v1/stats/mongodb';
     }
     else if (pathname === '/api/v1/fx/currencies') {
       route = '/api/v1/fx/currencies';
@@ -1141,9 +1033,6 @@ if (require.main === module) {
     console.log(`   GET /api/v1/trades?pair=XCS_XRP&limit=50`);
     console.log(`   GET /api/v1/klines?pair=XCS_XRP&interval=1h&limit=100`);
     console.log(`📦 Endpoints MongoDB (nouveaux) :`);
-    console.log(`   GET /api/v1/klines/history?pair=XCS_XRP&interval=1h&limit=1000`);
-    console.log(`   GET /api/v1/trades/history?pair=XCS_XRP&limit=1000`);
-    console.log(`   GET /api/v1/stats/mongodb`);
   });
 
   process.on('SIGINT', () => {
