@@ -3,9 +3,9 @@
 Depuis xcannes.com, l’utilisateur peut connecter son wallet via la page Wallet ou la page dex en cliquant sur « Connect wallet ». 
 Depuis l'application (prochainement), en cliquant sur l'icone de bureau pour ouvrir le wallet xcannes.
 
-Sur desktop, l’utilisateur accède à la fenêtre de connexion « Connect Wallet », où il peut scanner un QR code ou ouvrir l’application XUMM (xaman). Après validation dans l’application XUMM (xaman) (authentification et acceptation), le wallet se connecte automatiquement et les informations s’affichent dans les wallets du site.
+Sur desktop, l’utilisateur accède à la fenêtre de connexion « Connect Wallet », où il peut scanner un QR code ou via le bouton de connection pour ouvrir l’application XUMM (xaman). Après validation dans l’application XUMM (xaman) (authentification et acceptation), le wallet se connecte automatiquement et les informations s’affichent dans les wallets du site.
 
-Sur smartphone, un pop-up propose d’abord de se connecter à XUMM (xaman).
+Sur smartphone, un pop-up natif iphone propose d’abord de se connecter à XUMM (xaman).
 En acceptant, l’application XUMM (xaman) s’ouvre directement, l’utilisateur valide la connexion, et le wallet s’affiche sur Xcannes.
 En cas de refus ou passer le delais de 3 secondes , l’utilisateur accède à la fenêtre de connexion « Connect Wallet » avec les mêmes options de connexion.
 
@@ -13,7 +13,9 @@ En cas de refus ou passer le delais de 3 secondes , l’utilisateur accède à l
 
 Une fois le wallet connecté à Xcannes, une étape est nécessaire lors de la première connexion pour pouvoir l’utiliser.
 
-Lors de la première connexion à Xcannes, l’utilisateur doit obligatoirement choisir un nom pour son wallet afin de pouvoir l’utiliser.
+lors de la premiére connexion au wallet xcannes, l'utilisateur doit activer son wallet avec la reserve obligatoire en xrp.
+
+lors de la premiére connexion au wallet xcannes, l'utilisateur doit s'assurer d'avoir le rlusd necessaire pour obligatoirement choisir un nom pour son wallet afin de pouvoir l’utiliser.
 
 Cette étape n’apparaît qu’une seule fois, lors de la première connexion.
 
@@ -23,7 +25,7 @@ En haut de l’interface du wallet, une section affiche l’identifiant du walle
 
 L’utilisateur clique sur « Renommer ».
 
-Il saisit un nom pour son wallet, composé d’un ou deux mots maximum.
+Il saisit un nom pour son wallet, composé d’un ou deux mots maximum et maximum 6 lettres par mots, pas de chiffres , ni de caractêres spécials autorisés.
 
 Il valide le nom choisi.
 
@@ -39,7 +41,7 @@ Le nom du wallet enregistré sur la blockchain peut être modifié à tout momen
 
 Depuis l’interface du wallet, l’utilisateur clique sur « Renommer » (ou « Modifier le nom du wallet »).
 
-Il saisit un nouveau nom, composé d’un ou deux mots maximum.
+Il saisit un nouveau nom, composé d’un ou deux mots maximum et maximum 6 lettres par mots, pas de chiffres , ni de caractêres spécials autorisés.
 
 Il valide le changement.
 
@@ -79,7 +81,7 @@ Si le wallet est déjà activé, aucun message n’est affiché.
 RLUSD
 
 Si la trustline RLUSD n’est pas activée, la ligne affiche :
-« Activer le compte RLUSD ».
+« Activer le compte RLUSD pour pouvoir utiliser le wallet xcannes».
 
 XCS
 
@@ -135,7 +137,7 @@ L’utilisateur sélectionne une devise de base (par exemple AUD) et une devise 
 
 Il saisit le montant à convertir dans la devise de base.
 
-Le montant correspondant dans la devise de cotation s’affiche automatiquement, selon les taux prédéfinis par Xcannes.
+Le montant correspondant dans la devise de cotation s’affiche automatiquement, selon les taux prédéfinis par Xcannes via les données pyth, fawaz ou xrpl.
 
 Validation de la conversion
 
@@ -179,7 +181,7 @@ Il saisit le montant à envoyer.
 
 Pour la destination, l’utilisateur renseigne uniquement une adresse XRP (format r...) :
 
-par copier-coller de l’adresse du destinataire,
+par copier-coller de l’adresse du destinataire , en collant le code ou le qrcode de l'adresse du wallet ,
 
 Validation de l’envoi
 
@@ -244,7 +246,7 @@ puis valider le paiement.
 
 Validation du paiement
 
-Le paiement est effectué dans la devise demandée, si l’utilisateur dispose de la ligne de compte correspondante.
+Le paiement est effectué dans la devise demandée.
 
 La transaction générée par Xcannes inclut les informations de la demande dans le mémo (montant, devise, bénéficiaire).
 

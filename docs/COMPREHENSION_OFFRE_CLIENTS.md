@@ -38,7 +38,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 
 ## Ce que le client peut faire
 - Se connecter a un portefeuille existant (QR ou lien) et voir ses soldes.
-- Activer des devises locales et choisir la devise d affichage principale.
+- Activer des devises locales.
 - Envoyer et recevoir des paiements (adresse ou QR), y compris des demandes de paiement.
 - Convertir une devise vers une autre avec taux et frais affiches avant validation.
 - Acheter ou vendre via un partenaire de paiement carte ou banque, selon disponibilite.
@@ -70,14 +70,13 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Les couts sont affiches avant confirmation.
 - Frais reseau XRPL sur chaque transaction on-chain (ex: Payment, TrustSet).
 - XCANNES ne preleve pas de frais separes: le cout est un spread FX.
-- Spread par paliers selon la devise (A/B/C), ex: 0.60 %, 1.00 %, 1.80 % total (bid/ask autour du prix median).
+- Spread par paliers selon la devise (A/B/C), ex: 0.60 %, 1.00 %, 1.80 % .e
 - Conversions FX: spread applique uniquement lors d une conversion (ex: EUR -> GBP, RLUSD -> EUR); preleve en RLUSD et envoye on-chain vers un wallet XCANNES.
-- Activation d une nouvelle devise: paiement unique en XCS (exemple affiche: 0.20 XCS), paye on-chain (pas de verrouillage/escrow).
-- Validation: conversion interne = 1 signature Xaman pour le spread; paiement entre deux wallets = 2 signatures (spread puis paiement).
+- Activation d une nouvelle devise: paiement unique en rlusd (1 rlusd), paye on-chain sur le wallet de l'entreprise xcannes.
+- Validation: conversion interne = 1 signature Xaman pour le spread en rlusd.
 - Sources de taux: Pyth quand disponible, sinon FX EOD (1x/jour); le weekend, les prix temps reel peuvent ne pas etre disponibles.
 - XRPL est la source de verite des soldes; allocations totales <= RLUSD on-chain; montants locaux indicatifs, reference RLUSD.
 - Objectif: envoyer ou recevoir un montant exact dans la devise du destinataire.
-- Ce calcul des frais peut changer.
 
 ## Ce que XCANNES ne fait pas
 - Ne detient pas les fonds des utilisateurs.
@@ -88,16 +87,13 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 
 ### Wallet - connexion
 - Bouton "Connecter le wallet" lance la connexion via Xumm/Xaman.
-- Si Xumm n est pas detecte (desktop), une fenetre explique l installation et propose App Store/Google Play.
-- Actions: "J ai deja Xumm" (poursuit la connexion), "Ouvrir le site Xumm", "Fermer".
-- Fenetre QR de connexion: scan du QR avec Xumm, bouton "Open in XUMM App" / lien web, compteur d expiration.
-- Etats possibles: preparation, attente, succes, expiration.
+- Si Xumm n est pas detecte (desktop), une fenetre apparait avec un qrcode de connexion ou un bouton de connection a xumm.
 
 ### Wallet - tableau de bord connecte
 - Vue solde global en USD avec bouton "Voir le releve".
 - Indication "Stablecoin USD reglemente (details)".
 - Carte wallet avec adresse, actions rapides (Envoyer, Recevoir, Convertir, Acheter/Vendre).
-- Edition du nom du wallet (champ + valider/annuler).
+- Edition du nom obligatoire du wallet (champ + valider/annuler).
 - Liste des soldes par devise avec acces "Gerer les lignes".
 - Statut "XRPL connected", bouton "Infos & frais", mention "Securise via XUMM".
 - Bouton "Deconnecter".
@@ -112,10 +108,10 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 ### Wallet - recevoir / demander
 - "Recevoir des actifs" en mode demo avec deux onglets: "Recevoir" et "Demande de paiement".
 - Recevoir: partage d une adresse XRPL via QR code et bouton "Copier l adresse".
-- Demande de paiement: creation d une demande avec montant, devise, memo optionnel.
-- Envoi de la demande via "Code QR" ou "Lien", puis generation de la demande.
-- QR et lien generes pour etre partages et scannes par le payeur.
-- Messages associes: creer une demande en un clic, partage rapide via QR ou lien, suivi simple des paiements recus.
+- Demande de paiement: creation d une demande avec montant, devise, memo optionnel (sauf la partie memo creer par xcannes en interne obligatoire).
+- Envoi de la demande "Code QR" ou "code de demande" possible via mail, message, sms...
+- QR et code de paiement generes pour etre partages et scannes par le payeur.
+- Messages associes: creer une demande en un clic, partage rapide via QR ou code de paiement.
 
 ### Wallet - convertir / lignes de devises
 - "Convertir des actifs" en mode demo avec onglets "Convertir" et "Lignes de devises".
@@ -125,21 +121,21 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Gestion des lignes actives: liste des devises actives avec action "Supprimer" et confirmation.
 
 ### Wallet - passerelle fiat
-- "Passerelle fiat" en mode demo avec deux onglets: "Acheter des cryptos" (fiat -> crypto) et "Vendre des cryptos" (crypto -> fiat).
-- Achat: choix d une crypto (ex. RLUSD stablecoin), selection de la devise fiat, montant en USD, wallet de destination, bouton "Simuler l achat".
-- Vente: choix de la crypto a vendre, montant, devise fiat de reception, wallet source, bouton "Simuler la vente".
+- "Passerelle fiat" en mode demo avec deux onglets: "+ Acheter" (fiat -> crypto) et " -- Vendre " (crypto -> fiat).
+- Achat: choix d une crypto (ex. RLUSD stablecoin), selection de la devise fiat de paiement en fonction des devises fiat disponibles sur la liste officiel de moonpay.
+- Vente: choix de la crypto a vendre, ligne de compte inclus (eur, peso, yuan...), montant, devise fiat de reception en fonction de la liste de devises officielle disponible de moonpay, wallet source, bouton "Simuler la vente".
 - Messages demo: pas de redirection MoonPay, achat/vente simules; minimums dependants de MoonPay (devise, pays, mode de paiement).
 
 ### Wallet - releves globaux
-- "Releve global" en mode demo avec periode selectionnable (mois/annee).
+- "Releve global" en mode demo et mode production avec periode selectionnable (mois/annee).
 - Affichage des actifs par devise avec type, solde, valeur USD, et action "Voir le releve".
 - Tri disponible (par solde, par nom).
 - Resume des actifs totaux (valeur USD et nombre de devises).
-- Actions: Exporter en PDF, Export CSV, Imprimer.
+- Actions: Exporter en PDF, Export CSV, et Imprimer(imprimer seulement sur desktop).
 - Mention preview: validation ledger indisponible en mode demo.
 
 ### Wallet - releve par actif
-- Exemple "XRP Releve" en mode demo, avec periode selectionnable.
+- Exemple "XRP Releve" en mode demo et mode production, avec periode selectionnable.
 - Onglets de filtres: Tous, Credits, Debits, Conversions.
 - Tableau des mouvements: date, description, montant, solde.
 - Solde affiche avec equivalent USD et reserve XRPL.
@@ -147,16 +143,12 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Mention preview: validation ledger indisponible en mode demo.
 
 ### Marche / DEX
-- Page marche avec graphique de prix, carnet d ordres et transactions recentes.
+- Page marché avec graphique de prix.
 - Paires affichees en haut (ex. EUR/USD, XRP/RLUSD) avec variation.
 - Controles du graphique (periode) et donnees de marche en temps reel.
 - Mode "En direct" avec bouton "Ajouter" pour gerer les paires suivies.
 - Selection de paires par categories (XRPL: XRP, XCS; Devises par region: Europe, Americas, Asia-Pacific, Other).
 - Ajout de devises via formulaire: choix base/contrepartie (ex. EUR/USD), recherche par code/nom, favoris, liste par regions (Europe, Asia, Oceania, Africa).
-- Si le carnet d ordres est indisponible, affichage d infos locales/actualites liees au pays connecte.
-- Page "Marches FX mondiaux": 170+ devises avec paires personnalisables par devise ISO, recherche de paires et bouton "Ajouter une paire".
-- Tableau des marches: variation 24h, mini-graphes, prix vendeur/acheteur, paires crypto et fiat (ex. XRP/RLUSD, XCS/RLUSD, EUR/USD, EUR/JPY).
-- Ajout de paire EOD personnalisee: choix devise de base et devise de cotation, recherche par code/nom, favoris, navigation par regions; bouton "Ajouter" et option "Fermer".
 - Bloc wallet a droite: solde, actions rapides (Envoyer, Recevoir, Convertir, Acheter/Vendre).
 - Liste des devises avec soldes et acces "Gerer les lignes".
 - Bouton "Connecter le wallet" pour activer les actions.
