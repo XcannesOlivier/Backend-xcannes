@@ -12,10 +12,25 @@ Parcours connexion (simple)
 11) Activation ligne de compte (detail): l utilisateur ouvre "Currency lines", choisit une devise, puis clique "Activer". Le site verifie que le wallet est active et que la trustline RLUSD existe. Ensuite il prepare un paiement de 1 RLUSD vers le wallet XCANNES avec un memo "currency_line / activate". L utilisateur signe dans XUMM. Le serveur verifie la signature et la transaction, puis cree la ligne. Le site recharge et affiche la ligne active. (Le memo sert de preuve on-chain.) Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "activate", currencyCode: "EUR" }. Note: la section "paiements en attente" devra etre supprimee.
 12) Suppression ligne de compte (detail): l utilisateur clique "Supprimer" sur une ligne. Si la ligne n est pas a zero, la suppression est refusee. Le site demande confirmation, puis prepare un paiement de 1 RLUSD vers le wallet XCANNES avec un memo "currency_line / delete". L utilisateur signe dans XUMM. Le serveur verifie la signature et la transaction, puis marque la ligne supprimee. Le site recharge et la ligne disparait. (Le memo sert de preuve on-chain.) Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "delete", currencyCode: "EUR" }.
 13) Activation trustline XRPL (RLUSD, XCS, autres): si une trustline manque, l utilisateur clique "Activer". Le site demande confirmation puis prepare une transaction XRPL "TrustSet" (currency + issuer). L utilisateur signe dans XUMM. Apres signature, le site rafraichit le solde et la trustline apparait. (Si l issuer n est pas connu dans la config, on bloque.)
+14) Mode sans DB (100% on-chain): voir `docs/07_onchain_engine.md`.
+
+
+
 Note: aujourd hui, si le nom manque, les boutons Send/Receive/Convert/Buy-Sell sont bloques. A modifier: garder Buy-Sell (achat/vente fiat) accessible, et bloquer le reste.
 Note: la CSP est ajoutee en mode report-only pour l instant. On l activera plus tard en mode bloquant.
 Note: si on passe au WebSocket XUMM, la CSP doit autoriser les WebSocket (connect-src wss:/ws:).
 Note: on prevoit de passer a WebSocket XUMM pour eviter le polling trop frequent sur /xumm/check.
+
+
+Parcours conversion (allocation RLUSD)
+1) L utilisateur ouvre "Convert", choisit 2 devises et saisit un montant.
+2) L app calcule le taux et les frais, puis affiche un resume.
+3) L utilisateur signe une seule fois dans XUMM (paiement des frais en RLUSD).
+4) Le backend applique la conversion interne: on retire sur la devise source, on ajoute sur la devise cible.
+5) L ecran se rafraichit avec les nouveaux soldes.
+Note: la conversion est interne; sur XRPL on ne voit que le paiement des frais, le memo sert de preuve.
+Note: pour XRP/XCS <-> RLUSD, on passe par le DEX (`/dex/orders/preview` -> `/dex/orders` -> `/dex/orders/confirm`).
+Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 108.5, amountRlusd: 108.5, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.5, spreadTier: "A" }.
 
 Parcours deconnexion (simple)
 1) L utilisateur clique sur "Deconnecter".
