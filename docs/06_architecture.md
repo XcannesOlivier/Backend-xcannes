@@ -1,1 +1,26 @@
+Parcours connexion (simple)
+1) Tu cliques sur "Connect wallet" (le bouton XummConnectButton).
+2) Le bouton appelle `connect()` (dans XummContext).
+3) `connect()` envoie une requete HTTP au serveur API sur `/xumm/connect`.
+4) Le serveur API cree la demande XUMM et renvoie un QR code + un lien.
+5) Le site affiche le QR code (desktop) ou ouvre XUMM (mobile).
+6) Quand l utilisateur valide dans XUMM, le site verifie (via /xumm/check) et recupere l adresse du wallet.
+7) Ensuite le site ouvre une session cote serveur (token de session) pour les actions suivantes.
+8) Si tu signes sur mobile, XUMM ouvre le lien de retour sur le telephone, donc le wallet peut se connecter aussi sur mobile (normal aujourd hui). Pour eviter ca plus tard: ne pas envoyer de return_url pour les connexions lancees depuis desktop, ou ignorer le ticket sur mobile.
+9) Activation XRP (etat actuel): si le wallet n est pas active, on affiche un message "1 XRP requis" et certaines actions sont bloquees (ex: lignes de devises). Souhait: bloquer tout sauf le modal achat/vente fiat tant que le wallet n est pas active.
+10) Nom du wallet obligatoire: deja en place, si aucun nom n est trouve, le site force l edition du nom et bloque les actions. A faire: bloquer absolument tout (sauf achat/vente fiat) tant que le nom n est pas defini. Exemple de memo envoye lors du nommage: { xcannes: "wallet_label", schema: "xcannes-wallet-label-v1", v: 1, label: "MON WALLET" }.
+11) Activation ligne de compte (detail): l utilisateur ouvre "Currency lines", choisit une devise, puis clique "Activer". Le site verifie que le wallet est active et que la trustline RLUSD existe. Ensuite il prepare un paiement de 1 RLUSD vers le wallet XCANNES avec un memo "currency_line / activate". L utilisateur signe dans XUMM. Le serveur verifie la signature et la transaction, puis cree la ligne. Le site recharge et affiche la ligne active. (Le memo sert de preuve on-chain.) Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "activate", currencyCode: "EUR" }. Note: la section "paiements en attente" devra etre supprimee.
+12) Suppression ligne de compte (detail): l utilisateur clique "Supprimer" sur une ligne. Si la ligne n est pas a zero, la suppression est refusee. Le site demande confirmation, puis prepare un paiement de 1 RLUSD vers le wallet XCANNES avec un memo "currency_line / delete". L utilisateur signe dans XUMM. Le serveur verifie la signature et la transaction, puis marque la ligne supprimee. Le site recharge et la ligne disparait. (Le memo sert de preuve on-chain.) Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "delete", currencyCode: "EUR" }.
+13) Activation trustline XRPL (RLUSD, XCS, autres): si une trustline manque, l utilisateur clique "Activer". Le site demande confirmation puis prepare une transaction XRPL "TrustSet" (currency + issuer). L utilisateur signe dans XUMM. Apres signature, le site rafraichit le solde et la trustline apparait. (Si l issuer n est pas connu dans la config, on bloque.)
+Note: aujourd hui, si le nom manque, les boutons Send/Receive/Convert/Buy-Sell sont bloques. A modifier: garder Buy-Sell (achat/vente fiat) accessible, et bloquer le reste.
+Note: la CSP est ajoutee en mode report-only pour l instant. On l activera plus tard en mode bloquant.
+Note: si on passe au WebSocket XUMM, la CSP doit autoriser les WebSocket (connect-src wss:/ws:).
+Note: on prevoit de passer a WebSocket XUMM pour eviter le polling trop frequent sur /xumm/check.
 
+Parcours deconnexion (simple)
+1) L utilisateur clique sur "Deconnecter".
+2) Le site appelle `disconnect()` (XummContext).
+3) `disconnect()` envoie `POST /wallet/session/disconnect` avec l adresse + le token.
+4) Le serveur ferme la session.
+5) Le site efface le wallet et le token du navigateur.
+Note: plus tard, on prevoit aussi une fermeture automatique cote UI quand la session backend expire.
