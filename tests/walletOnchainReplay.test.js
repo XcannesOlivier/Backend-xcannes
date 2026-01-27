@@ -1,0 +1,444 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  extractXcannesMemoEntries,
+  replayWalletTransactions,
+  replayWalletTransactionsDetailed,
+} = require('../services/walletOnchainReplay');
+
+function toHex(value) {
+  return Buffer.from(String(value ?? ''), 'utf8').toString('hex').toUpperCase();
+}
+
+function buildMemo(payload, { memoType = 'XCANNES', memoFormat = 'application/json' } = {}) {
+  const memo = {
+    MemoData: toHex(JSON.stringify(payload ?? {})),
+  };
+  if (memoType) memo.MemoType = toHex(memoType);
+  if (memoFormat) memo.MemoFormat = toHex(memoFormat);
+  return [{ Memo: memo }];
+}
+
+test('extractXcannesMemoEntries detects wallet_label memos', () => {
+  const memos = buildMemo({
+    xcannes: 'wallet_label',
+    schema: 'xcannes-wallet-label-v1',
+    v: 1,
+    label: 'MON WALLET',
+  });
+
+  const entries = extractXcannesMemoEntries(memos);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].type, 'wallet_label');
+  assert.equal(entries[0].payload.label, 'MON WALLET');
+  assert.equal(entries[0].memoType, 'XCANNES');
+});
+
+test('extractXcannesMemoEntries ignores non-XCANNES memo types', () => {
+  const memos = buildMemo(
+    { xcannes: 'wallet_label', schema: 'xcannes-wallet-label-v1', v: 1 },
+    { memoType: 'OTHER' }
+  );
+
+  const entries = extractXcannesMemoEntries(memos, { allowMissingType: false });
+  assert.equal(entries.length, 0);
+});
+
+test('replayWalletTransactions keeps the latest wallet label', () => {
+  const txs = [
+    {
+      txHash: 'A1',
+      ledgerIndex: 10,
+      memos: buildMemo({
+        xcannes: 'wallet_label',
+        schema: 'xcannes-wallet-label-v1',
+        v: 1,
+        label: 'FIRST',
+      }),
+    },
+    {
+      txHash: 'A2',
+      ledgerIndex: 20,
+      memos: buildMemo({
+        xcannes: 'wallet_label',
+        schema: 'xcannes-wallet-label-v1',
+        v: 1,
+        label: 'SECOND',
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  assert.equal(state.walletLabel, 'SECOND');
+});
+
+test('replayWalletTransactions applies currency_line activate/delete', () => {
+  const txs = [
+    {
+      txHash: 'B1',
+      ledgerIndex: 5,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'eur',
+      }),
+    },
+    {
+      txHash: 'B2',
+      ledgerIndex: 6,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'delete',
+        currencyCode: 'EUR',
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const line = state.lines.get('EUR');
+  assert.ok(line);
+  assert.equal(line.active, false);
+  assert.equal(line.allocatedRlusd, 0);
+});
+
+test('replayWalletTransactions applies payreq receive + conversion allocations', () => {
+  const txs = [
+    {
+      txHash: 'C1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'C2',
+      ledgerIndex: 2,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 200,
+      }),
+    },
+    {
+      txHash: 'C3',
+      ledgerIndex: 3,
+      memos: buildMemo({
+        xcannes: 'conversion',
+        schema: 'xcannes-convert-v1',
+        v: 1,
+        base: 'EUR',
+        quote: 'USD',
+        amountBase: 100,
+        amountQuote: 108.5,
+        amountRlusd: 108.5,
+        amountRlusdGross: 110,
+        fxRate: 1.1,
+        spreadRlusd: 1.5,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  const usd = state.lines.get('USD');
+  assert.ok(eur);
+  assert.ok(usd);
+  assert.equal(eur.allocatedRlusd, 90);
+  assert.equal(usd.allocatedRlusd, 108.5);
+  assert.equal(state.totalConversionFeesRlusd, 1.5);
+});
+
+test('replayWalletTransactions ignores payreq receive when line inactive', () => {
+  const txs = [
+    {
+      txHash: 'D1',
+      ledgerIndex: 1,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'MXN',
+        amountRlusd: 50,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const mxn = state.lines.get('MXN');
+  assert.ok(mxn);
+  assert.equal(mxn.active, false);
+  assert.equal(mxn.allocatedRlusd, 0);
+});
+
+test('replayWalletTransactions computes invariants with rlusdOnChain', () => {
+  const txs = [
+    {
+      txHash: 'E1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'E2',
+      ledgerIndex: 2,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 50,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs, { rlusdOnChain: 60 });
+  assert.ok(state.invariants);
+  assert.equal(state.invariants.totalAllocatedRlusd, 50);
+  assert.equal(state.invariants.poolRlusd, 10);
+  assert.equal(state.invariants.invariantOk, true);
+});
+
+test('replayWalletTransactionsDetailed emits PAYMENT_IN movement when line active', () => {
+  const txs = [
+    {
+      txHash: 'H1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'H2',
+      ledgerIndex: 2,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 25,
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs);
+  const paymentIn = result.movements.find((m) => m.kind === 'PAYMENT_IN');
+  assert.ok(paymentIn);
+  assert.equal(paymentIn.fromCurrencyCode, 'RLUSD');
+  assert.equal(paymentIn.toCurrencyCode, 'EUR');
+  assert.equal(paymentIn.amountRlusd, 25);
+});
+
+test('replayWalletTransactionsDetailed tracks pending payreq and consumes on allocation_adjust', () => {
+  const txs = [
+    {
+      txHash: 'HP1',
+      ledgerIndex: 1,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 50,
+        displayAmount: 45,
+        displayCurrencyCode: 'EUR',
+        fxRate: 1.11,
+      }),
+    },
+    {
+      txHash: 'HP2',
+      ledgerIndex: 2,
+      memos: buildMemo({
+        xcannes: 'allocation_adjust',
+        schema: 'xcannes-allocation-v1',
+        v: 1,
+        action: 'allocate',
+        currencyCode: 'EUR',
+        amountRlusd: 30,
+        reason: 'pending_payreq',
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs);
+  assert.equal(result.pending.length, 1);
+  assert.equal(result.pending[0].currencyCode, 'EUR');
+  assert.ok(Math.abs(result.pending[0].amountRlusd - 20) < 1e-9);
+});
+
+test('replayWalletTransactionsDetailed emits CONVERSION movement', () => {
+  const txs = [
+    {
+      txHash: 'I1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'conversion',
+        schema: 'xcannes-convert-v1',
+        v: 1,
+        base: 'EUR',
+        quote: 'USD',
+        amountRlusd: 100,
+        amountRlusdGross: 102,
+        fxRate: 1.2,
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs);
+  const conversion = result.movements.find((m) => m.kind === 'CONVERSION');
+  assert.ok(conversion);
+  assert.equal(conversion.fromCurrencyCode, 'EUR');
+  assert.equal(conversion.toCurrencyCode, 'USD');
+  assert.equal(conversion.amountRlusd, 100);
+});
+
+test('replayWalletTransactions applies allocation_adjust per currency', () => {
+  const txs = [
+    {
+      txHash: 'F1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'F2',
+      ledgerIndex: 2,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 100,
+      }),
+    },
+    {
+      txHash: 'F3',
+      ledgerIndex: 3,
+      memos: buildMemo({
+        xcannes: 'allocation_adjust',
+        schema: 'xcannes-allocation-v1',
+        v: 1,
+        action: 'deallocate',
+        currencyCode: 'EUR',
+        amountRlusd: 30,
+        reason: 'external_rlusd_spend',
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  assert.ok(eur);
+  assert.equal(eur.allocatedRlusd, 70);
+});
+
+test('replayWalletTransactions applies allocation_adjust adjustments array', () => {
+  const txs = [
+    {
+      txHash: 'G1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'G2',
+      ledgerIndex: 2,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'USD',
+      }),
+    },
+    {
+      txHash: 'G3',
+      ledgerIndex: 3,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 50,
+      }),
+    },
+    {
+      txHash: 'G4',
+      ledgerIndex: 4,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'USD',
+        amountRlusd: 20,
+      }),
+    },
+    {
+      txHash: 'G5',
+      ledgerIndex: 5,
+      memos: buildMemo({
+        xcannes: 'allocation_adjust',
+        schema: 'xcannes-allocation-v1',
+        v: 1,
+        action: 'deallocate',
+        adjustments: [
+          { currencyCode: 'EUR', amountRlusd: 10 },
+          { currencyCode: 'USD', amountRlusd: 5 },
+        ],
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  const usd = state.lines.get('USD');
+  assert.ok(eur);
+  assert.ok(usd);
+  assert.equal(eur.allocatedRlusd, 40);
+  assert.equal(usd.allocatedRlusd, 15);
+});

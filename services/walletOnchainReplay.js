@@ -1,0 +1,663 @@
+const XCANNES_MEMO_TYPE = 'XCANNES';
+const XCANNES_MEMO_FORMAT = 'application/json';
+
+function decodeHexToUtf8(hex) {
+  const raw = String(hex || '').trim();
+  if (!raw) return '';
+  if (!/^[0-9A-Fa-f]+$/.test(raw) || raw.length % 2 !== 0) return '';
+  try {
+    return Buffer.from(raw, 'hex').toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function decodeMemoFieldHex(value) {
+  const decoded = decodeHexToUtf8(value);
+  return decoded ? decoded.trim() : '';
+}
+
+function resolveXcannesMemoType(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const markerRaw = payload?.xcannes ?? payload?.xc ?? payload?.kind ?? payload?.type ?? '';
+  const marker = String(markerRaw || '').trim().toLowerCase();
+  const schema = String(payload?.schema || '').trim().toLowerCase();
+
+  if (marker === 'wallet_label' || schema.includes('wallet-label')) return 'wallet_label';
+  if (marker === 'currency_line' || schema.includes('currency-line')) return 'currency_line';
+  if (marker === 'conversion' || marker === 'convert' || schema.includes('convert')) return 'conversion';
+  if (marker === 'allocation_adjust' || schema.includes('allocation')) return 'allocation_adjust';
+  if (marker === 'moonpay' || schema.includes('moonpay')) return 'moonpay';
+  if (marker === 'payreq' || schema.includes('payreq')) return 'payreq';
+  if (payload?.targetCurrency || payload?.targetCurrencyCode) return 'payreq';
+
+  return null;
+}
+
+function isXcannesMemo(memo, { allowMissingType = true } = {}) {
+  if (!memo?.MemoData) return false;
+  const memoType = decodeMemoFieldHex(memo.MemoType);
+  if (memoType) {
+    if (memoType.toUpperCase() !== XCANNES_MEMO_TYPE) return false;
+  } else if (!allowMissingType) {
+    return false;
+  }
+
+  const memoFormat = decodeMemoFieldHex(memo.MemoFormat);
+  if (memoFormat) {
+    if (memoFormat.toLowerCase() !== XCANNES_MEMO_FORMAT) return false;
+  }
+
+  return true;
+}
+
+function extractXcannesMemoEntries(memos, options = {}) {
+  const list = Array.isArray(memos) ? memos : [];
+  const entries = [];
+
+  for (const entry of list) {
+    const memo = entry?.Memo || entry?.memo || null;
+    if (!isXcannesMemo(memo, options)) continue;
+
+    const text = decodeHexToUtf8(memo.MemoData);
+    if (!text) continue;
+    const trimmed = text.trim();
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) continue;
+
+    try {
+      const payload = JSON.parse(trimmed);
+      if (!payload) continue;
+      const type = resolveXcannesMemoType(payload);
+      if (!type) continue;
+      entries.push({
+        type,
+        payload,
+        memoType: decodeMemoFieldHex(memo.MemoType),
+        memoFormat: decodeMemoFieldHex(memo.MemoFormat),
+      });
+    } catch {
+      continue;
+    }
+  }
+
+  return entries;
+}
+
+function findXcannesMemoByType(memos, desiredType, options = {}) {
+  if (!desiredType) return null;
+  const entries = extractXcannesMemoEntries(memos, options);
+  return entries.find((entry) => entry.type === desiredType) || null;
+}
+
+function normalizeCurrencyCode(code) {
+  return String(code || '').trim().toUpperCase();
+}
+
+function parseNumber(value) {
+  const num = Number.parseFloat(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function extractDisplayMeta(payload, targetCurrencyCode, amountRlusd) {
+  const displayAmount = parseNumber(
+    payload?.displayAmount ??
+      payload?.display_amount ??
+      payload?.display ??
+      payload?.amount ??
+      null
+  );
+  const displayCurrencyRaw =
+    payload?.displayCurrencyCode ??
+    payload?.displayCurrency ??
+    payload?.display_currency ??
+    payload?.displayCurrency ??
+    null;
+  const displayCurrencyCode = normalizeCurrencyCode(displayCurrencyRaw || targetCurrencyCode);
+  const fxRate = parseNumber(payload?.fxRate);
+  const fxSource = payload?.fxSource || null;
+
+  let computedDisplayAmount = displayAmount;
+  if (
+    !Number.isFinite(computedDisplayAmount) &&
+    Number.isFinite(fxRate) &&
+    fxRate > 0 &&
+    Number.isFinite(amountRlusd)
+  ) {
+    computedDisplayAmount = amountRlusd / fxRate;
+  }
+
+  return {
+    displayAmount: Number.isFinite(computedDisplayAmount) ? computedDisplayAmount : null,
+    displayCurrencyCode,
+    fxRate: Number.isFinite(fxRate) ? fxRate : null,
+    fxSource,
+  };
+}
+
+function createReplayState() {
+  return {
+    walletLabel: null,
+    lines: new Map(),
+    seenTx: new Set(),
+    totalConversionFeesRlusd: 0,
+  };
+}
+
+function ensureLine(state, currencyCode) {
+  const normalized = normalizeCurrencyCode(currencyCode);
+  if (!normalized) return null;
+  if (!state.lines.has(normalized)) {
+    state.lines.set(normalized, {
+      active: false,
+      allocatedRlusd: 0,
+      lastLedgerIndex: null,
+      lastTxHash: null,
+    });
+  }
+  return state.lines.get(normalized);
+}
+
+function applyWalletLabelMemo(state, payload, meta = {}) {
+  if (!state || !payload) return false;
+  const label = String(payload?.label || '').trim();
+  if (!label) return false;
+  state.walletLabel = label;
+  return true;
+}
+
+function applyCurrencyLineMemo(state, payload, meta = {}) {
+  if (!state || !payload) return false;
+  const action = String(payload?.action || '').trim().toLowerCase();
+  const currencyCode = normalizeCurrencyCode(payload?.currencyCode);
+  if (!action || !currencyCode) return false;
+
+  const line = ensureLine(state, currencyCode);
+  if (!line) return false;
+
+  if (action === 'activate') {
+    line.active = true;
+  } else if (action === 'delete') {
+    line.active = false;
+    line.allocatedRlusd = 0;
+  } else {
+    return false;
+  }
+
+  line.lastLedgerIndex = Number.isFinite(meta?.ledgerIndex)
+    ? meta.ledgerIndex
+    : line.lastLedgerIndex;
+  line.lastTxHash = meta?.txHash || line.lastTxHash;
+
+  return true;
+}
+
+function adjustLineAllocation(state, currencyCode, delta, meta = {}) {
+  const line = ensureLine(state, currencyCode);
+  if (!line) return null;
+  const current = Number.parseFloat(line.allocatedRlusd ?? 0);
+  const safeCurrent = Number.isFinite(current) ? current : 0;
+  line.allocatedRlusd = safeCurrent + delta;
+  line.lastLedgerIndex = Number.isFinite(meta?.ledgerIndex)
+    ? meta.ledgerIndex
+    : line.lastLedgerIndex;
+  line.lastTxHash = meta?.txHash || line.lastTxHash;
+  return line;
+}
+
+function buildMovementId(meta, kind, index = 0) {
+  const parts = [];
+  if (meta?.txHash) parts.push(meta.txHash);
+  if (Number.isFinite(meta?.ledgerIndex)) parts.push(meta.ledgerIndex);
+  if (kind) parts.push(kind);
+  if (Number.isFinite(index) && index > 0) parts.push(index);
+  if (parts.length === 0) return null;
+  return `ONCHAIN:${parts.join(':')}`;
+}
+
+function buildMovement({
+  kind,
+  fromCurrencyCode,
+  toCurrencyCode,
+  amountRlusd,
+  fxRate,
+  fxSource,
+  note,
+  meta,
+  index,
+}) {
+  const from = normalizeCurrencyCode(fromCurrencyCode);
+  const to = normalizeCurrencyCode(toCurrencyCode);
+  const amount = Number.parseFloat(amountRlusd ?? 0);
+  if (!kind || !from || !to || !Number.isFinite(amount) || amount <= 0) return null;
+
+  const currencyCodes = Array.from(new Set([from, to]));
+  return {
+    movementId: buildMovementId(meta, kind, index),
+    kind,
+    fromCurrencyCode: from,
+    toCurrencyCode: to,
+    currencyCodes,
+    amountRlusd: amount,
+    fxRate: Number.isFinite(Number.parseFloat(fxRate)) ? Number.parseFloat(fxRate) : null,
+    fxSource: fxSource || null,
+    note: note || null,
+    txHash: meta?.txHash || null,
+    ledgerIndex: Number.isFinite(meta?.ledgerIndex) ? meta.ledgerIndex : null,
+    createdAt: meta?.createdAt || null,
+  };
+}
+
+function applyConversionMemo(state, payload, meta = {}, options = {}) {
+  if (!state || !payload) return false;
+  const base = normalizeCurrencyCode(payload?.base);
+  const quote = normalizeCurrencyCode(payload?.quote);
+  if (!base || !quote) return false;
+
+  const amountRlusd = parseNumber(payload?.amountRlusd);
+  const amountRlusdGross = parseNumber(payload?.amountRlusdGross);
+  const amountBase = parseNumber(payload?.amountBase);
+  const fxRate = parseNumber(payload?.fxRate);
+
+  let debitAmount = amountRlusdGross;
+  if (!Number.isFinite(debitAmount)) {
+    if (Number.isFinite(amountBase) && Number.isFinite(fxRate)) {
+      debitAmount = amountBase * fxRate;
+    } else {
+      debitAmount = amountRlusd;
+    }
+  }
+
+  if (!Number.isFinite(debitAmount) || !Number.isFinite(amountRlusd)) return false;
+
+  if (base !== 'RLUSD') {
+    adjustLineAllocation(state, base, -debitAmount, meta);
+  }
+  if (quote !== 'RLUSD') {
+    adjustLineAllocation(state, quote, amountRlusd, meta);
+  }
+
+  const spreadRlusd = parseNumber(payload?.spreadRlusd);
+  if (Number.isFinite(spreadRlusd) && spreadRlusd > 0) {
+    state.totalConversionFeesRlusd += spreadRlusd;
+  }
+
+  if (typeof options.emitMovement === 'function') {
+    const movement = buildMovement({
+      kind: 'CONVERSION',
+      fromCurrencyCode: base,
+      toCurrencyCode: quote,
+      amountRlusd,
+      fxRate: payload?.fxRate,
+      fxSource: payload?.fxSource,
+      note: null,
+      meta,
+    });
+    if (movement) options.emitMovement(movement);
+  }
+
+  return true;
+}
+
+function applyPayreqMemo(state, payload, meta = {}, options = {}) {
+  if (!state || !payload) return false;
+  const target = normalizeCurrencyCode(
+    payload?.targetCurrencyCode || payload?.targetCurrency || payload?.displayCurrencyCode
+  );
+  const amountRlusd = parseNumber(payload?.amountRlusd);
+  if (!target || !Number.isFinite(amountRlusd)) return false;
+
+  const direction = String(meta?.direction || payload?.direction || '')
+    .trim()
+    .toLowerCase();
+  if (!direction) return false;
+
+  if (direction === 'receive') {
+    const line = ensureLine(state, target);
+    const isActive = Boolean(line?.active);
+    if (isActive) {
+      adjustLineAllocation(state, target, amountRlusd, meta);
+    }
+    if (isActive && typeof options.emitMovement === 'function') {
+      const movement = buildMovement({
+        kind: 'PAYMENT_IN',
+        fromCurrencyCode: 'RLUSD',
+        toCurrencyCode: target,
+        amountRlusd,
+        fxRate: payload?.fxRate,
+        fxSource: payload?.fxSource,
+        note: payload?.note || null,
+        meta,
+      });
+      if (movement) options.emitMovement(movement);
+    }
+    if (!isActive && typeof options.emitPending === 'function') {
+      const displayMeta = extractDisplayMeta(payload, target, amountRlusd);
+      options.emitPending({
+        currencyCode: target,
+        amountRlusd,
+        displayAmount: displayMeta.displayAmount,
+        displayCurrencyCode: displayMeta.displayCurrencyCode,
+        fxRate: displayMeta.fxRate,
+        fxSource: displayMeta.fxSource,
+        note: payload?.note || null,
+        txHash: meta?.txHash || null,
+        ledgerIndex: Number.isFinite(meta?.ledgerIndex) ? meta.ledgerIndex : null,
+        createdAt: meta?.createdAt || null,
+      });
+    }
+    return true;
+  }
+
+  if (direction === 'send') {
+    adjustLineAllocation(state, target, -amountRlusd, meta);
+    if (typeof options.emitMovement === 'function') {
+      const movement = buildMovement({
+        kind: 'PAYMENT_OUT',
+        fromCurrencyCode: target,
+        toCurrencyCode: 'RLUSD',
+        amountRlusd,
+        fxRate: payload?.fxRate,
+        fxSource: payload?.fxSource,
+        note: payload?.note || null,
+        meta,
+      });
+      if (movement) options.emitMovement(movement);
+    }
+    return true;
+  }
+
+  return false;
+}
+
+function resolveAllocationActionSign(action) {
+  const normalized = String(action || '').trim().toLowerCase();
+  if (normalized === 'allocate') return 1;
+  if (normalized === 'deallocate') return -1;
+  return 0;
+}
+
+function applyAllocationAdjustMemo(state, payload, meta = {}, options = {}) {
+  if (!state || !payload) return false;
+
+  const defaultAction = String(payload?.action || '').trim().toLowerCase();
+  const adjustments = Array.isArray(payload?.adjustments) ? payload.adjustments : [];
+
+  const applyEntry = (currencyCode, amountValue, actionOverride, index) => {
+    const code = normalizeCurrencyCode(currencyCode);
+    const amount = parseNumber(amountValue);
+    if (!code || !Number.isFinite(amount)) return false;
+
+    const action = actionOverride ? String(actionOverride).trim().toLowerCase() : defaultAction;
+    const sign = resolveAllocationActionSign(action);
+    if (!sign) return false;
+
+    adjustLineAllocation(state, code, sign * amount, meta);
+    if (sign > 0 && typeof options.consumePending === 'function') {
+      options.consumePending({
+        currencyCode: code,
+        amountRlusd: amount,
+        meta,
+        index,
+      });
+    }
+    if (typeof options.emitMovement === 'function') {
+      const kind = sign > 0 ? 'ALLOCATE_SET' : 'DEALLOCATE_SET';
+      const fromCurrencyCode = sign > 0 ? 'RLUSD' : code;
+      const toCurrencyCode = sign > 0 ? code : 'RLUSD';
+      const movement = buildMovement({
+        kind,
+        fromCurrencyCode,
+        toCurrencyCode,
+        amountRlusd: amount,
+        fxRate: null,
+        fxSource: null,
+        note: payload?.reason || null,
+        meta,
+        index,
+      });
+      if (movement) options.emitMovement(movement);
+    }
+    return true;
+  };
+
+  if (adjustments.length > 0) {
+    let applied = false;
+    for (let idx = 0; idx < adjustments.length; idx += 1) {
+      const entry = adjustments[idx];
+      if (
+        applyEntry(
+          entry?.currencyCode || entry?.currency,
+          entry?.amountRlusd ?? entry?.amount,
+          entry?.action,
+          idx
+        )
+      ) {
+        applied = true;
+      }
+    }
+    return applied;
+  }
+
+  return applyEntry(payload?.currencyCode, payload?.amountRlusd, payload?.action, 0);
+}
+
+function applyMemoEntry(state, entry, meta = {}, options = {}) {
+  if (!state || !entry) return false;
+  if (entry.type === 'wallet_label') return applyWalletLabelMemo(state, entry.payload, meta);
+  if (entry.type === 'currency_line') return applyCurrencyLineMemo(state, entry.payload, meta);
+  if (entry.type === 'conversion') return applyConversionMemo(state, entry.payload, meta, options);
+  if (entry.type === 'payreq') return applyPayreqMemo(state, entry.payload, meta, options);
+  if (entry.type === 'allocation_adjust') return applyAllocationAdjustMemo(state, entry.payload, meta, options);
+  return false;
+}
+
+function computeReplayInvariants(state, { rlusdOnChain } = {}) {
+  const safeState = state || {};
+  const lines = safeState.lines instanceof Map
+    ? Array.from(safeState.lines.values())
+    : [];
+  const totalAllocatedRlusd = lines.reduce((sum, line) => {
+    const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
+    return sum + (Number.isFinite(value) ? value : 0);
+  }, 0);
+
+  const feeTotal = Number(safeState.totalConversionFeesRlusd ?? 0);
+  const totalFeesRlusd = Number.isFinite(feeTotal) && feeTotal > 0 ? feeTotal : 0;
+
+  const rlusdValue = Number.isFinite(rlusdOnChain) ? rlusdOnChain : null;
+  if (rlusdValue == null) {
+    return {
+      rlusdOnChain: null,
+      totalAllocatedRlusd,
+      poolRlusd: null,
+      invariantOk: null,
+      excessAllocatedRlusd: null,
+      totalFeesRlusd,
+    };
+  }
+
+  const excessAllocatedRlusd = Math.max(0, totalAllocatedRlusd - rlusdValue);
+  const poolRlusd = Math.max(0, rlusdValue - totalAllocatedRlusd);
+
+  return {
+    rlusdOnChain: rlusdValue,
+    totalAllocatedRlusd,
+    poolRlusd,
+    invariantOk: excessAllocatedRlusd === 0,
+    excessAllocatedRlusd,
+    totalFeesRlusd,
+  };
+}
+
+function sortByLedgerIndex(transactions) {
+  const list = Array.isArray(transactions) ? transactions.slice() : [];
+  list.sort((a, b) => {
+    const left = Number.isFinite(a?.ledgerIndex) ? a.ledgerIndex : Number.MAX_SAFE_INTEGER;
+    const right = Number.isFinite(b?.ledgerIndex) ? b.ledgerIndex : Number.MAX_SAFE_INTEGER;
+    if (left !== right) return left - right;
+    const leftHash = String(a?.txHash || '');
+    const rightHash = String(b?.txHash || '');
+    if (!leftHash && rightHash) return -1;
+    if (!rightHash && leftHash) return 1;
+    return leftHash.localeCompare(rightHash);
+  });
+  return list;
+}
+
+function replayWalletTransactions(transactions, options = {}) {
+  const state = createReplayState();
+  const list = sortByLedgerIndex(transactions);
+  const memoOptions = options.memoOptions || {};
+
+  for (const tx of list) {
+    const txHash = String(tx?.txHash || '').trim();
+    if (txHash) {
+      if (state.seenTx.has(txHash)) continue;
+      state.seenTx.add(txHash);
+    }
+
+    const entries = extractXcannesMemoEntries(tx?.memos, memoOptions);
+    if (!entries.length) continue;
+
+    const meta = {
+      ledgerIndex: Number.isFinite(tx?.ledgerIndex) ? tx.ledgerIndex : null,
+      txHash: txHash || null,
+      direction: tx?.direction ? String(tx.direction).trim().toLowerCase() : null,
+    };
+
+    for (const entry of entries) {
+      applyMemoEntry(state, entry, meta);
+    }
+  }
+
+  if (options?.includeInvariants || Number.isFinite(options?.rlusdOnChain)) {
+    state.invariants = computeReplayInvariants(state, {
+      rlusdOnChain: options?.rlusdOnChain,
+    });
+  }
+
+  return state;
+}
+
+function replayWalletTransactionsDetailed(transactions, options = {}) {
+  const state = createReplayState();
+  const movements = [];
+  const pendingByCurrency = new Map();
+  const list = sortByLedgerIndex(transactions);
+  const memoOptions = options.memoOptions || {};
+
+  const addPending = (entry) => {
+    if (!entry) return;
+    const code = normalizeCurrencyCode(entry.currencyCode);
+    if (!code) return;
+    const amount = Number.parseFloat(entry.amountRlusd ?? 0);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const bucket = pendingByCurrency.get(code) || [];
+    bucket.push({
+      ...entry,
+      currencyCode: code,
+      amountRlusd: amount,
+    });
+    pendingByCurrency.set(code, bucket);
+  };
+
+  const consumePending = ({ currencyCode, amountRlusd } = {}) => {
+    const code = normalizeCurrencyCode(currencyCode);
+    if (!code) return;
+    const amount = Number.parseFloat(amountRlusd ?? 0);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const bucket = pendingByCurrency.get(code);
+    if (!bucket || bucket.length === 0) return;
+
+    let remaining = amount;
+    const epsilon = 1e-9;
+    while (bucket.length > 0 && remaining > epsilon) {
+      const entry = bucket[0];
+      const entryAmount = Number.parseFloat(entry?.amountRlusd ?? 0);
+      if (!Number.isFinite(entryAmount) || entryAmount <= 0) {
+        bucket.shift();
+        continue;
+      }
+
+      if (entryAmount <= remaining + epsilon) {
+        remaining -= entryAmount;
+        bucket.shift();
+        continue;
+      }
+
+      const nextAmount = entryAmount - remaining;
+      if (Number.isFinite(entry?.displayAmount)) {
+        entry.displayAmount = entry.displayAmount * (nextAmount / entryAmount);
+      }
+      entry.amountRlusd = nextAmount;
+      remaining = 0;
+    }
+
+    if (bucket.length === 0) {
+      pendingByCurrency.delete(code);
+    }
+  };
+
+  for (const tx of list) {
+    const txHash = String(tx?.txHash || '').trim();
+    if (txHash) {
+      if (state.seenTx.has(txHash)) continue;
+      state.seenTx.add(txHash);
+    }
+
+    const entries = extractXcannesMemoEntries(tx?.memos, memoOptions);
+    if (!entries.length) continue;
+
+    const meta = {
+      ledgerIndex: Number.isFinite(tx?.ledgerIndex) ? tx.ledgerIndex : null,
+      txHash: txHash || null,
+      direction: tx?.direction ? String(tx.direction).trim().toLowerCase() : null,
+      createdAt: tx?.createdAt || null,
+    };
+
+    for (const entry of entries) {
+      applyMemoEntry(state, entry, meta, {
+        emitMovement: (movement) => {
+          if (movement) movements.push(movement);
+        },
+        emitPending: (pendingEntry) => addPending(pendingEntry),
+        consumePending,
+      });
+    }
+  }
+
+  if (options?.includeInvariants || Number.isFinite(options?.rlusdOnChain)) {
+    state.invariants = computeReplayInvariants(state, {
+      rlusdOnChain: options?.rlusdOnChain,
+    });
+  }
+
+  const pending = [];
+  for (const bucket of pendingByCurrency.values()) {
+    for (const entry of bucket) {
+      pending.push(entry);
+    }
+  }
+
+  return { state, movements, pending };
+}
+
+module.exports = {
+  XCANNES_MEMO_TYPE,
+  XCANNES_MEMO_FORMAT,
+  decodeHexToUtf8,
+  decodeMemoFieldHex,
+  resolveXcannesMemoType,
+  extractXcannesMemoEntries,
+  findXcannesMemoByType,
+  createReplayState,
+  applyWalletLabelMemo,
+  applyCurrencyLineMemo,
+  applyConversionMemo,
+  applyPayreqMemo,
+  applyAllocationAdjustMemo,
+  applyMemoEntry,
+  computeReplayInvariants,
+  replayWalletTransactions,
+  replayWalletTransactionsDetailed,
+};

@@ -4,10 +4,13 @@ const express = require('express');
 const cors = require('cors');
 const { XummSdk } = require('xumm-sdk');
 const crypto = require('crypto');
-const { ObjectId } = require('mongodb');
 
 const { xrplRequest, xrplRequestOnServer } = require('./xrplClient');
-const { normalizeXrplCurrency } = require('./xrplPayments');
+const {
+  normalizeXrplCurrency,
+  parsePaymentForAddress,
+  shouldTrackPayment,
+} = require('./xrplPayments');
 const { mongoClient } = require('../utils/mongoClient');
 const { toAmount, toCurrency } = require('../utils/currency');
 const { calculatePrice } = require('../utils/xrplHelpers');
@@ -906,28 +909,11 @@ const {
 } = require('./walletCurrencyLines');
 
 const WALLET_CURRENCY_LINES_COLLECTION = 'wallet_currency_lines';
-const WALLET_MOVEMENTS_COLLECTION = 'wallet_movements';
-const WALLET_XRPL_PAYMENTS_COLLECTION = 'wallet_xrpl_payments';
 const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
-const WALLET_PENDING_ALLOCATIONS_COLLECTION = 'wallet_pending_allocations';
 const WALLET_FEE_TOTALS_COLLECTION = 'wallet_fee_totals';
 
 const { buildCurrencyStatement } = require('./walletStatement');
-
-function createMovementId() {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  return crypto.randomBytes(16).toString('hex');
-}
-
-async function recordWalletMovement(walletDb, movement, { session } = {}) {
-  if (!walletDb) return;
-  try {
-    const collection = walletDb.collection(WALLET_MOVEMENTS_COLLECTION);
-    await collection.insertOne(movement, session ? { session } : undefined);
-  } catch (error) {
-    console.warn('⚠️ wallet_movements insert failed', error?.message || error);
-  }
-}
+const { replayWalletTransactionsDetailed } = require('./walletOnchainReplay');
 
 async function fetchTotalConversionFees(walletDb, address) {
   if (!walletDb || !address) return 0;
@@ -942,6 +928,278 @@ async function fetchTotalConversionFees(walletDb, address) {
     console.warn('⚠️ wallet_fee_totals lookup failed', error?.message || error);
     return 0;
   }
+}
+
+function parseXrplMarkerParam(value) {
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return String(value);
+  }
+}
+
+async function collectRlusdMemoTransactions({
+  address,
+  limit,
+  marker,
+  maxPages,
+  fallbackLimit = 200,
+  fallbackMaxPages = 5,
+  maxLimit = 1000,
+  maxPageLimit = 10,
+} = {}) {
+  const parsedLimit = Number.parseInt(limit, 10);
+  const safeLimit = Number.isFinite(parsedLimit)
+    ? Math.min(Math.max(parsedLimit, 1), maxLimit)
+    : Math.min(Math.max(fallbackLimit, 1), maxLimit);
+
+  const parsedPages = Number.parseInt(maxPages, 10);
+  const safeMaxPages = Number.isFinite(parsedPages)
+    ? Math.min(Math.max(parsedPages, 1), maxPageLimit)
+    : Math.min(Math.max(fallbackMaxPages, 1), maxPageLimit);
+
+  const collected = [];
+  let nextMarker = parseXrplMarkerParam(marker);
+  let pagesUsed = 0;
+
+  while (collected.length < safeLimit && pagesUsed < safeMaxPages) {
+    const pageLimit = Math.min(200, safeLimit - collected.length);
+    const response = await xrplRequestOnServer(XRPL_NETWORK, {
+      command: 'account_tx',
+      account: address,
+      ledger_index_min: -1,
+      ledger_index_max: -1,
+      limit: pageLimit,
+      marker: nextMarker || undefined,
+      binary: false,
+      forward: false,
+    });
+
+    const txs = Array.isArray(response?.result?.transactions)
+      ? response.result.transactions
+      : [];
+
+    for (const entry of txs) {
+      const payment = parsePaymentForAddress(entry, address);
+      if (!payment) continue;
+      if (payment.currencyCode !== 'RLUSD') continue;
+      if (RLUSD_ISSUER && payment.issuer !== RLUSD_ISSUER) continue;
+      if (!Array.isArray(payment.memos) || payment.memos.length === 0) continue;
+
+      collected.push({
+        txHash: payment.txHash,
+        ledgerIndex: payment.ledgerIndex,
+        memos: payment.memos,
+        direction: payment.direction,
+        createdAt: payment.createdAt || null,
+      });
+
+      if (collected.length >= safeLimit) break;
+    }
+
+    pagesUsed += 1;
+    nextMarker = response?.result?.marker || null;
+    if (!nextMarker || txs.length === 0) break;
+  }
+
+  return {
+    collected,
+    pagesUsed,
+    nextMarker,
+    safeLimit,
+    safeMaxPages,
+  };
+}
+
+async function buildOnchainReplayPayload({
+  address,
+  limit,
+  marker,
+  maxPages,
+  currencyCode,
+} = {}) {
+  const normalizedCurrency = currencyCode ? normalizeCurrencyCode(currencyCode) : null;
+
+  const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
+    command: 'account_lines',
+    account: address,
+    ledger_index: 'validated',
+  });
+
+  const rlusdOnChain = extractRlusdBalanceFromAccountLines(accountLines?.result?.lines, {
+    issuer: RLUSD_ISSUER,
+    currencyCode: 'RLUSD',
+  });
+
+  const {
+    collected,
+    pagesUsed,
+    nextMarker,
+  } = await collectRlusdMemoTransactions({
+    address,
+    limit,
+    marker,
+    maxPages,
+    fallbackLimit: 200,
+    fallbackMaxPages: 5,
+  });
+
+  const { state, movements } = replayWalletTransactionsDetailed(collected, { rlusdOnChain });
+
+  const sortMovementsDesc = (list) => {
+    const sorted = Array.isArray(list) ? list.slice() : [];
+    sorted.sort((a, b) => {
+      const left = Number.isFinite(a?.ledgerIndex) ? a.ledgerIndex : -Infinity;
+      const right = Number.isFinite(b?.ledgerIndex) ? b.ledgerIndex : -Infinity;
+      if (left !== right) return right - left;
+      const leftDate = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const rightDate = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+      if (leftDate !== rightDate) return rightDate - leftDate;
+      return String(b?.txHash || '').localeCompare(String(a?.txHash || ''));
+    });
+    return sorted;
+  };
+
+  const lines = Array.from(state.lines.entries()).map(([code, line]) => ({
+    currencyCode: code,
+    active: Boolean(line?.active),
+    allocatedRlusd: Number.parseFloat(line?.allocatedRlusd ?? 0) || 0,
+    lastLedgerIndex: line?.lastLedgerIndex ?? null,
+    lastTxHash: line?.lastTxHash ?? null,
+  }));
+
+  const markerValue = nextMarker || null;
+  const cursorNext = markerValue
+    ? typeof markerValue === 'string'
+      ? markerValue
+      : JSON.stringify(markerValue)
+    : null;
+  const hasMore = Boolean(cursorNext);
+
+  let hasCurrencyLine = null;
+  let currentAllocatedRlusd = null;
+  let statementMovements = null;
+  let statementTransactions = null;
+  let balanceAfterRlusdNext = null;
+  if (normalizedCurrency) {
+    const line = state.lines.get(normalizedCurrency);
+    hasCurrencyLine = Boolean(line);
+    const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
+    currentAllocatedRlusd = Number.isFinite(value) ? value : 0;
+
+    const filteredMovements = (movements || []).filter((movement) => {
+      const from = normalizeCurrencyCode(movement?.fromCurrencyCode);
+      const to = normalizeCurrencyCode(movement?.toCurrencyCode);
+      return from === normalizedCurrency || to === normalizedCurrency;
+    });
+
+    const statement = buildCurrencyStatement({
+      currencyCode: normalizedCurrency,
+      currentBalanceRlusd: currentAllocatedRlusd,
+      movements: sortMovementsDesc(filteredMovements),
+    });
+
+    statementMovements = statement.movements || [];
+    statementTransactions = statement.transactions || [];
+    balanceAfterRlusdNext =
+      hasMore && statementMovements.length > 0
+        ? Number.parseFloat(statementMovements[statementMovements.length - 1]?.balanceBeforeRlusd ?? 0) || 0
+        : null;
+  }
+
+  return {
+    address,
+    currencyCode: normalizedCurrency,
+    hasCurrencyLine,
+    currentAllocatedRlusd,
+    rlusdOnChain,
+    txCount: collected.length,
+    pagesUsed,
+    markerNext: cursorNext,
+    hasMore,
+    cursorNext,
+    walletLabel: state.walletLabel,
+    totalConversionFeesRlusd: state.totalConversionFeesRlusd || 0,
+    invariants: state.invariants || null,
+    lines,
+    movements: normalizedCurrency ? statementMovements : sortMovementsDesc(movements || []),
+    transactions: normalizedCurrency ? statementTransactions : undefined,
+    balanceAfterRlusdNext,
+  };
+}
+
+function summarizePendingAllocations(pendingEntries = []) {
+  const grouped = new Map();
+  let totalCount = 0;
+  let totalAmountRlusd = 0;
+
+  pendingEntries.forEach((entry) => {
+    const code = normalizeCurrencyCode(entry?.currencyCode);
+    if (!code) return;
+
+    const amount = Number(entry?.amountRlusd ?? 0);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+
+    totalCount += 1;
+    totalAmountRlusd += amount;
+
+    const existing = grouped.get(code) || {
+      currencyCode: code,
+      count: 0,
+      totalAmountRlusd: 0,
+      totalDisplayAmount: 0,
+      displayAmountCount: 0,
+      displayCurrencyCode: code,
+      fxRate: null,
+      fxSource: null,
+      latestAt: null,
+    };
+
+    const displayAmount = Number(entry?.displayAmount);
+    if (Number.isFinite(displayAmount)) {
+      existing.totalDisplayAmount += displayAmount;
+      existing.displayAmountCount += 1;
+      if (entry?.displayCurrencyCode) {
+        existing.displayCurrencyCode = normalizeCurrencyCode(entry.displayCurrencyCode) || existing.displayCurrencyCode;
+      }
+    }
+
+    existing.totalAmountRlusd += amount;
+    existing.count += 1;
+
+    const createdAt = entry?.createdAt ? new Date(entry.createdAt) : null;
+    if (!existing.latestAt || (createdAt && createdAt > existing.latestAt)) {
+      existing.latestAt = createdAt;
+      const fxRate = Number(entry?.fxRate);
+      existing.fxRate = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : existing.fxRate;
+      existing.fxSource = entry?.fxSource || existing.fxSource;
+      if (entry?.displayCurrencyCode) {
+        existing.displayCurrencyCode = normalizeCurrencyCode(entry.displayCurrencyCode) || existing.displayCurrencyCode;
+      }
+    }
+
+    grouped.set(code, existing);
+  });
+
+  const pending = Array.from(grouped.values())
+    .map((entry) => ({
+      currencyCode: entry.currencyCode,
+      count: entry.count,
+      totalAmountRlusd: entry.totalAmountRlusd,
+      totalDisplayAmount: entry.displayAmountCount > 0 ? entry.totalDisplayAmount : null,
+      displayCurrencyCode: entry.displayAmountCount > 0 ? entry.displayCurrencyCode : null,
+      fxRate: entry.fxRate || null,
+      fxSource: entry.fxSource || null,
+      latestAt: entry.latestAt || null,
+    }))
+    .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
+
+  return {
+    totalCount,
+    totalAmountRlusd,
+    pending,
+  };
 }
 
 async function touchWalletAddress(walletDb, address) {
@@ -1706,26 +1964,6 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWall
       { upsert: true }
     );
 
-    const delta = allocated - safeExistingAllocated;
-    const epsilon2 = 1e-9;
-    if (Math.abs(delta) > epsilon2) {
-      const kind = delta > 0 ? 'ALLOCATE_SET' : 'DEALLOCATE_SET';
-      const fromCurrencyCode = delta > 0 ? 'RLUSD' : normalizedCurrency;
-      const toCurrencyCode = delta > 0 ? normalizedCurrency : 'RLUSD';
-      await recordWalletMovement(walletDb, {
-        movementId: createMovementId(),
-        address,
-        kind,
-        fromCurrencyCode,
-        toCurrencyCode,
-        currencyCodes: Array.from(new Set([fromCurrencyCode, toCurrencyCode])),
-        amountRlusd: Math.abs(delta),
-        fxRate: resolvedFxRate,
-        fxSource: resolvedFxSource,
-        createdAt: now,
-      });
-    }
-
     const updatedLines = await collection
       .find({ address })
       .sort({ currencyCode: 1 })
@@ -2056,26 +2294,6 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, requireWalletSessi
             .sort({ currencyCode: 1 })
             .toArray();
 
-          const kind = isFromPool ? 'ALLOCATE_CONVERT' : isToPool ? 'DEALLOCATE_CONVERT' : 'CONVERT';
-          await recordWalletMovement(
-            walletDb,
-            {
-              movementId: createMovementId(),
-              address,
-              kind,
-              fromCurrencyCode: fromCurrency,
-              toCurrencyCode: toCurrency,
-              currencyCodes: Array.from(new Set([fromCurrency, toCurrency])),
-              amountRlusd: amount,
-              fromFxRate: resolveFxRateFrom,
-              fromFxSource: resolvedFromFxSource,
-              toFxRate: resolveFxRateTo,
-              toFxSource: resolvedToFxSource,
-              createdAt: now,
-            },
-            { session }
-          );
-
           const summary = computeCurrencyLineSummary({
             rlusdOnChain,
             currencyLines: updatedLines,
@@ -2119,7 +2337,7 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, requireWalletSessi
 });
 
 app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
-  const { address, currencyCode, limit, cursor, balanceAfterRlusd } = req.query || {};
+  const { address, currencyCode, limit, cursor } = req.query || {};
 
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -2133,100 +2351,41 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSess
     return res.status(400).json({ error: 'Invalid currencyCode format' });
   }
 
-  const parsedLimit = Number.parseInt(limit, 10);
-  const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 500) : 100;
-
   try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-    await touchWalletAddressIfAuthenticated(req, walletDb, address);
-
-    const movementsCollection = walletDb.collection(WALLET_MOVEMENTS_COLLECTION);
-
-    const filter = normalizedCurrency
-      ? { address, currencyCodes: normalizedCurrency }
-      : { address };
-
-    let cursorId = null;
-    if (cursor) {
-      try {
-        cursorId = new ObjectId(String(cursor));
-        filter._id = { $lt: cursorId };
-      } catch (error) {
-        return res.status(400).json({ error: 'Invalid cursor format' });
-      }
-    }
-
-    const rawMovements = await movementsCollection
-      .find(filter)
-      .sort({ _id: -1 })
-      .limit(safeLimit + 1)
-      .toArray();
-
-    const hasMore = rawMovements.length > safeLimit;
-    const movements = hasMore ? rawMovements.slice(0, safeLimit) : rawMovements;
-    const nextCursor = hasMore && movements.length > 0 ? String(movements[movements.length - 1]._id) : null;
-
-    if (!normalizedCurrency) {
-      return res.json({
-        address,
-        movements,
-        hasMore,
-        cursorNext: nextCursor,
-      });
-    }
-
-    const linesCollection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
-    const currencyLine = await linesCollection.findOne(
-      { address, currencyCode: normalizedCurrency },
-      { projection: { allocatedRlusd: 1 } }
-    );
-
-    const hasCurrencyLine = Boolean(currencyLine);
-    const currentAllocatedRlusd = Number.parseFloat(currencyLine?.allocatedRlusd ?? 0);
-    const safeCurrentAllocatedRlusd = Number.isFinite(currentAllocatedRlusd) ? currentAllocatedRlusd : 0;
-
-    const requestedBalanceAfterRlusd =
-      balanceAfterRlusd == null || balanceAfterRlusd === ''
-        ? null
-        : Number.parseFloat(balanceAfterRlusd);
-    const safeBalanceAfterRlusd =
-      requestedBalanceAfterRlusd != null && Number.isFinite(requestedBalanceAfterRlusd)
-        ? requestedBalanceAfterRlusd
-        : safeCurrentAllocatedRlusd;
-
-    const statement = buildCurrencyStatement({
-      currencyCode: normalizedCurrency,
-      currentBalanceRlusd: safeBalanceAfterRlusd,
-      movements,
-    });
-
-    const nextBalanceAfterRlusd =
-      hasMore && statement.movements.length > 0
-        ? Number.parseFloat(statement.movements[statement.movements.length - 1]?.balanceBeforeRlusd ?? 0) || 0
-        : null;
-
-    res.json({
+    const payload = await buildOnchainReplayPayload({
       address,
       currencyCode: normalizedCurrency,
-      hasCurrencyLine,
-      currentAllocatedRlusd: safeCurrentAllocatedRlusd,
-      movements: statement.movements,
-      transactions: statement.transactions,
-      hasMore,
-      cursorNext: nextCursor,
-      balanceAfterRlusdNext: nextBalanceAfterRlusd,
+      limit,
+      marker: req.query?.marker ?? cursor,
+      maxPages: req.query?.maxPages,
     });
+    return res.json({ source: 'onchain', ...payload });
   } catch (error) {
     console.error('❌ wallet/statement GET failed', error);
     res.status(500).json({ error: 'Failed to fetch wallet statement' });
   }
 });
 
+app.get('/wallet/onchain/replay', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
+  const { address, limit, marker, maxPages } = req.query || {};
+
+  try {
+    const payload = await buildOnchainReplayPayload({
+      address,
+      limit,
+      marker,
+      maxPages,
+      currencyCode: null,
+    });
+    res.json(payload);
+  } catch (error) {
+    console.error('❌ wallet/onchain/replay GET failed', error);
+    res.status(500).json({ error: 'Failed to replay wallet on-chain history' });
+  }
+});
+
 app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
-  const { address, currencyCode, direction, limit, cursor, days, since } = req.query || {};
+  const { address, currencyCode, direction, limit, cursor, days, since, maxPages } = req.query || {};
 
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -2246,7 +2405,10 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWallet
   }
 
   const parsedLimit = Number.parseInt(limit, 10);
-  const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 500) : 100;
+  const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 200) : 100;
+
+  const parsedPages = Number.parseInt(maxPages, 10);
+  const safeMaxPages = Number.isFinite(parsedPages) ? Math.min(Math.max(parsedPages, 1), 10) : 5;
 
   let sinceDate = null;
   const sinceRaw = since != null ? String(since).trim() : '';
@@ -2281,43 +2443,69 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWallet
   }
 
   try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-    await touchWalletAddressIfAuthenticated(req, walletDb, address);
+    const payments = [];
+    let nextMarker = parseXrplMarkerParam(cursor);
+    let pagesUsed = 0;
+    let stopEarly = false;
 
-    const collection = walletDb.collection(WALLET_XRPL_PAYMENTS_COLLECTION);
+    while (payments.length < safeLimit && pagesUsed < safeMaxPages) {
+      const pageLimit = Math.min(200, safeLimit - payments.length);
+      const response = await xrplRequestOnServer(XRPL_NETWORK, {
+        command: 'account_tx',
+        account: address,
+        ledger_index_min: -1,
+        ledger_index_max: -1,
+        limit: pageLimit,
+        marker: nextMarker || undefined,
+        binary: false,
+        forward: false,
+      });
 
-    const filter = { address };
-    if (normalizedCurrency) {
-      filter.currencyCode = normalizedCurrency;
-    }
-    if (normalizedDirection) {
-      filter.direction = normalizedDirection;
-    }
+      const entries = Array.isArray(response?.result?.transactions)
+        ? response.result.transactions
+        : [];
+      const responseMarker = response?.result?.marker || null;
 
-    if (sinceDate) {
-      filter.createdAt = { $gte: sinceDate };
-    }
+      if (entries.length === 0) {
+        nextMarker = null;
+        break;
+      }
 
-    if (cursor) {
-      try {
-        filter._id = { $lt: new ObjectId(String(cursor)) };
-      } catch {
-        return res.status(400).json({ error: 'Invalid cursor format' });
+      for (const entry of entries) {
+        const parsed = parsePaymentForAddress(entry, address);
+        if (!parsed) continue;
+        if (!parsed.validated) continue;
+        if (!parsed.txHash) continue;
+        if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER, xcsIssuer: XCS_ISSUER })) continue;
+
+        if (normalizedCurrency && parsed.currencyCode !== normalizedCurrency) continue;
+        if (normalizedDirection && parsed.direction !== normalizedDirection) continue;
+
+        const createdAt = parsed.createdAt ? new Date(parsed.createdAt) : null;
+        if (sinceDate && createdAt && createdAt < sinceDate) {
+          stopEarly = true;
+          break;
+        }
+
+        payments.push(parsed);
+        if (payments.length >= safeLimit) break;
+      }
+
+      pagesUsed += 1;
+      nextMarker = responseMarker;
+
+      if (stopEarly || payments.length >= safeLimit || !nextMarker) {
+        break;
       }
     }
 
-    const raw = await collection
-      .find(filter)
-      .sort({ _id: -1 })
-      .limit(safeLimit + 1)
-      .toArray();
-
-    const hasMore = raw.length > safeLimit;
-    const payments = hasMore ? raw.slice(0, safeLimit) : raw;
-    const nextCursor = hasMore && payments.length > 0 ? String(payments[payments.length - 1]._id) : null;
+    const cursorNext =
+      !stopEarly && nextMarker
+        ? typeof nextMarker === 'string'
+          ? nextMarker
+          : JSON.stringify(nextMarker)
+        : null;
+    const hasMore = Boolean(cursorNext);
 
     res.json({
       address,
@@ -2325,7 +2513,7 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWallet
       direction: normalizedDirection,
       payments,
       hasMore,
-      cursorNext: nextCursor,
+      cursorNext,
     });
   } catch (error) {
     console.error('❌ wallet/xrpl/payments GET failed', error);
@@ -2422,308 +2610,27 @@ app.get('/wallet/pending-allocations', rateLimiters.walletCurrencyLines, require
     }
     await touchWalletAddressIfAuthenticated(req, walletDb, address);
 
-    const collection = walletDb.collection(WALLET_PENDING_ALLOCATIONS_COLLECTION);
-    const raw = await collection.find({ address }).sort({ createdAt: -1 }).toArray();
-
-    const grouped = new Map();
-    let totalCount = 0;
-    let totalAmountRlusd = 0;
-
-    raw.forEach((entry) => {
-      const code = normalizeCurrencyCode(entry?.currencyCode);
-      if (!code) return;
-
-      const amount = Number(entry?.amountRlusd ?? 0);
-      if (!Number.isFinite(amount) || amount <= 0) return;
-
-      totalCount += 1;
-      totalAmountRlusd += amount;
-
-      const existing = grouped.get(code) || {
-        currencyCode: code,
-        count: 0,
-        totalAmountRlusd: 0,
-        totalDisplayAmount: 0,
-        displayAmountCount: 0,
-        displayCurrencyCode: code,
-        fxRate: null,
-        fxSource: null,
-        latestAt: null,
-      };
-
-      const displayAmount = Number(entry?.displayAmount);
-      if (Number.isFinite(displayAmount)) {
-        existing.totalDisplayAmount += displayAmount;
-        existing.displayAmountCount += 1;
-        if (entry?.displayCurrencyCode) {
-          existing.displayCurrencyCode = normalizeCurrencyCode(entry.displayCurrencyCode) || existing.displayCurrencyCode;
-        }
-      }
-
-      existing.totalAmountRlusd += amount;
-      existing.count += 1;
-
-      const createdAt = entry?.createdAt ? new Date(entry.createdAt) : null;
-      if (!existing.latestAt || (createdAt && createdAt > existing.latestAt)) {
-        existing.latestAt = createdAt;
-        const fxRate = Number(entry?.fxRate);
-        existing.fxRate = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : existing.fxRate;
-        existing.fxSource = entry?.fxSource || existing.fxSource;
-        if (entry?.displayCurrencyCode) {
-          existing.displayCurrencyCode = normalizeCurrencyCode(entry.displayCurrencyCode) || existing.displayCurrencyCode;
-        }
-      }
-
-      grouped.set(code, existing);
+    const { collected } = await collectRlusdMemoTransactions({
+      address,
+      limit: req.query.limit,
+      marker: req.query.marker,
+      maxPages: req.query.maxPages,
+      fallbackLimit: 1000,
+      fallbackMaxPages: 10,
     });
 
-    const pending = Array.from(grouped.values())
-      .map((entry) => ({
-        currencyCode: entry.currencyCode,
-        count: entry.count,
-        totalAmountRlusd: entry.totalAmountRlusd,
-        totalDisplayAmount: entry.displayAmountCount > 0 ? entry.totalDisplayAmount : null,
-        displayCurrencyCode: entry.displayAmountCount > 0 ? entry.displayCurrencyCode : null,
-        fxRate: entry.fxRate || null,
-        fxSource: entry.fxSource || null,
-        latestAt: entry.latestAt || null,
-      }))
-      .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
+    const { pending: pendingEntries } = replayWalletTransactionsDetailed(collected);
+    const summary = summarizePendingAllocations(pendingEntries);
 
     res.json({
       address,
-      totalCount,
-      totalAmountRlusd,
-      pending,
+      totalCount: summary.totalCount,
+      totalAmountRlusd: summary.totalAmountRlusd,
+      pending: summary.pending,
     });
   } catch (error) {
     console.error('❌ wallet/pending-allocations GET failed', error);
     res.status(500).json({ error: 'Failed to fetch pending allocations' });
-  }
-});
-
-app.post('/wallet/pending-allocations/activate', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
-  const { address, currencyCode } = req.body || {};
-  if (!address || !currencyCode) {
-    return res.status(400).json({ error: 'Missing address or currencyCode' });
-  }
-  if (!isValidXrplAddress(address)) {
-    return res.status(400).json({ error: 'Invalid XRPL address format' });
-  }
-
-  const normalizedCurrency = normalizeCurrencyCode(currencyCode);
-  if (!normalizedCurrency || normalizedCurrency.length < 2 || normalizedCurrency.length > 12) {
-    return res.status(400).json({ error: 'Invalid currencyCode format' });
-  }
-
-  const signature = await requireXummSignature({
-    req,
-    res,
-    address,
-    expectedAction: 'wallet:pending-allocations:activate',
-  });
-  if (!signature) return;
-
-  try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-    await touchWalletAddress(walletDb, address);
-
-    const pendingCollection = walletDb.collection(WALLET_PENDING_ALLOCATIONS_COLLECTION);
-    const pending = await pendingCollection
-      .find({ address, currencyCode: normalizedCurrency })
-      .sort({ createdAt: 1 })
-      .toArray();
-
-    if (!pending.length) {
-      return res.json({
-        success: true,
-        address,
-        currencyCode: normalizedCurrency,
-        appliedCount: 0,
-        totalAmountRlusd: 0,
-      });
-    }
-
-    const linesCollection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
-    const existingLine = await linesCollection.findOne(
-      { address, currencyCode: normalizedCurrency },
-      { projection: { _id: 1, active: 1 } }
-    );
-
-    let accountLines = [];
-    try {
-      const status = await fetchAccountLinesStatus(address);
-      if (!status.activated) {
-        return res.status(404).json({ error: 'Wallet not activated' });
-      }
-      accountLines = status.lines;
-    } catch (error) {
-      console.error('❌ wallet/pending-allocations: failed to fetch account lines', error);
-      return res.status(503).json({ error: 'XRPL unavailable, cannot verify wallet prerequisites' });
-    }
-
-    if (!hasTrustline(accountLines, { issuer: RLUSD_ISSUER, currencyCode: 'RLUSD' })) {
-      return res.status(409).json({ error: 'RLUSD not activated' });
-    }
-    const lineIsActive = existingLine && existingLine.active !== false;
-    if (!lineIsActive) {
-      const validation = validateActivationFeePayment(signature.payload, {
-        address,
-        destination: XCANNES_ACTIVATION_WALLET_ADDRESS,
-        minAmount: ACTIVATION_FEE_RLUSD,
-        issuer: RLUSD_ISSUER,
-        currencyCode: 'RLUSD',
-      });
-      if (!validation.ok) {
-        return res.status(402).json({ error: validation.error });
-      }
-    }
-
-    const totalAmountRlusd = pending.reduce((sum, entry) => {
-      const value = Number(entry?.amountRlusd ?? 0);
-      return sum + (Number.isFinite(value) ? value : 0);
-    }, 0);
-
-    const rlusdOnChain = extractRlusdBalanceFromAccountLines(accountLines, {
-      issuer: RLUSD_ISSUER,
-      currencyCode: 'RLUSD',
-    });
-
-    const allLines = await linesCollection
-      .find({ address }, { projection: { allocatedRlusd: 1, currencyCode: 1 } })
-      .toArray();
-    const currentTotal = allLines.reduce((sum, line) => {
-      const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
-      return sum + (Number.isFinite(value) ? value : 0);
-    }, 0);
-
-    const feeTotal = await fetchTotalConversionFees(walletDb, address);
-    const epsilon = 1e-9;
-    const effectiveOnChain = Number.isFinite(rlusdOnChain) ? rlusdOnChain - feeTotal : rlusdOnChain;
-    if (Number.isFinite(effectiveOnChain) && currentTotal + totalAmountRlusd > effectiveOnChain + epsilon) {
-      return res.status(409).json({
-        error: 'Pending allocation exceeds RLUSD on-chain balance',
-        rlusdOnChain,
-        totalAllocatedRlusd: currentTotal,
-        pendingAmountRlusd: totalAmountRlusd,
-        excessPendingRlusd: currentTotal + totalAmountRlusd - effectiveOnChain,
-      });
-    }
-
-    const latestPending = pending.reduce((latest, entry) => {
-      if (!latest) return entry;
-      const latestDate = latest?.createdAt ? new Date(latest.createdAt) : null;
-      const entryDate = entry?.createdAt ? new Date(entry.createdAt) : null;
-      if (entryDate && (!latestDate || entryDate > latestDate)) return entry;
-      return latest;
-    }, null);
-
-    const now = new Date();
-    const pendingIds = pending.map((entry) => entry?.pendingId).filter(Boolean);
-    const movementDocs = pending.map((entry) => {
-      const createdAt = entry?.createdAt ? new Date(entry.createdAt) : now;
-      const safeCreatedAt = Number.isFinite(createdAt?.getTime?.()) ? createdAt : now;
-      return {
-        movementId: entry?.movementId || `XRPLPAY:${entry?.txHash}:${normalizedCurrency}`,
-        address,
-        kind: 'PAYMENT_IN',
-        fromCurrencyCode: 'RLUSD',
-        toCurrencyCode: normalizedCurrency,
-        currencyCodes: Array.from(new Set(['RLUSD', normalizedCurrency])),
-        amountRlusd: Number(entry?.amountRlusd ?? 0),
-        fxRate: entry?.fxRate ?? null,
-        fxSource: entry?.fxSource ?? null,
-        note: entry?.note ?? null,
-        txHash: entry?.txHash ?? null,
-        createdAt: safeCreatedAt,
-      };
-    });
-
-    const session = mongoClient.client ? mongoClient.client.startSession() : null;
-    const apply = async (activeSession) => {
-      await linesCollection.updateOne(
-        { address, currencyCode: normalizedCurrency },
-        {
-          $inc: { allocatedRlusd: totalAmountRlusd },
-          $set: {
-            address,
-            currencyCode: normalizedCurrency,
-            currencyHex40: currencyCodeToHex40(normalizedCurrency),
-            active: true,
-            ...(latestPending?.fxRate != null ? { fxRate: latestPending.fxRate } : {}),
-            ...(latestPending?.fxSource != null ? { fxSource: latestPending.fxSource } : {}),
-            updatedAt: now,
-          },
-          $setOnInsert: { createdAt: now },
-        },
-        { upsert: true, session: activeSession || undefined }
-      );
-
-      const movementsCollection = walletDb.collection(WALLET_MOVEMENTS_COLLECTION);
-      for (const doc of movementDocs) {
-        const amount = Number(doc?.amountRlusd ?? 0);
-        if (!Number.isFinite(amount) || amount <= 0) continue;
-        try {
-          await movementsCollection.insertOne(doc, { session: activeSession || undefined });
-        } catch (error) {
-          if (error?.code !== 11000) throw error;
-        }
-      }
-
-      if (pendingIds.length > 0) {
-        await pendingCollection.deleteMany(
-          { pendingId: { $in: pendingIds } },
-          { session: activeSession || undefined }
-        );
-      }
-    };
-
-    try {
-      if (session) {
-        await session.withTransaction(
-          async () => {
-            await apply(session);
-          },
-          {
-            readConcern: { level: 'local' },
-            writeConcern: { w: 'majority' },
-            readPreference: 'primary',
-          }
-        );
-      } else {
-        await apply(null);
-      }
-    } finally {
-      if (session) {
-        await session.endSession();
-      }
-    }
-
-    const updatedLines = await linesCollection
-      .find({ address })
-      .sort({ currencyCode: 1 })
-      .toArray();
-    const summary = computeCurrencyLineSummary({
-      rlusdOnChain,
-      currencyLines: updatedLines,
-      feeRlusd: feeTotal,
-    });
-
-    res.json({
-      success: true,
-      address,
-      currencyCode: normalizedCurrency,
-      appliedCount: pending.length,
-      totalAmountRlusd,
-      ...summary,
-      lines: updatedLines,
-    });
-  } catch (error) {
-    console.error('❌ wallet/pending-allocations activate failed', error);
-    res.status(500).json({ error: 'Failed to activate pending allocation' });
   }
 });
 

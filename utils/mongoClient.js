@@ -210,25 +210,9 @@ class MongoDBClient {
         await walletCurrencyLines.createIndex({ address: 1 });
         await walletCurrencyLines.createIndex({ updatedAt: -1 });
 
-        const walletMovements = walletDb.collection('wallet_movements');
-        await walletMovements.createIndex({ movementId: 1 }, { unique: true });
-        await walletMovements.createIndex({ address: 1, createdAt: -1 });
-        await walletMovements.createIndex({ address: 1, currencyCodes: 1, createdAt: -1 });
-        await walletMovements.createIndex({ address: 1, _id: -1 });
-
-        const walletXrplPayments = walletDb.collection('wallet_xrpl_payments');
-        await walletXrplPayments.createIndex({ address: 1, txHash: 1 }, { unique: true });
-        await walletXrplPayments.createIndex({ address: 1, createdAt: -1 });
-        await walletXrplPayments.createIndex({ address: 1, currencyCode: 1, createdAt: -1 });
-
         const walletXrplSyncState = walletDb.collection('wallet_xrpl_sync_state');
         await walletXrplSyncState.createIndex({ address: 1 }, { unique: true });
         await walletXrplSyncState.createIndex({ updatedAt: -1 });
-
-        const walletPendingAllocations = walletDb.collection('wallet_pending_allocations');
-        await walletPendingAllocations.createIndex({ pendingId: 1 }, { unique: true });
-        await walletPendingAllocations.createIndex({ address: 1, currencyCode: 1, createdAt: -1 });
-        await walletPendingAllocations.createIndex({ address: 1, createdAt: -1 });
 
         const walletLabelEvents = walletDb.collection('wallet_label_events');
         await walletLabelEvents.createIndex({ eventId: 1 }, { unique: true });
