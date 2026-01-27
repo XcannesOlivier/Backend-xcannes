@@ -3,8 +3,17 @@ But
 - Reconstituer l etat du wallet uniquement depuis XRPL (transactions + memos).
 - Aucune table wallet interne: la blockchain est la source de verite.
 
+Explication simple (sans jargon)
+Ce document explique comment XCANNES reconstruit l etat d un wallet a partir des transactions XRPL.
+Chaque action (nom du wallet, activation de devise, conversion, paiement) laisse une petite trace
+dans un memo. En relisant ces traces dans l ordre, on retrouve l etat actuel des lignes de compte.
+Quand un paiement arrive pour une devise inactive, le montant reste en RLUSD et l app propose
+d activer la ligne. Si l utilisateur depense du RLUSD hors XCANNES, l app detecte le decalage et
+demande un ajustement simple pour remettre les lignes a jour. L objectif est que la blockchain
+reste la seule source fiable, sans dependance a une base de donnees.
+
 Perimetre
-- Concerne: wallet label, lignes de comptes (actives/inactives), allocations RLUSD, pending, conversions, send, pay request.
+- Concerne: wallet label, lignes de comptes (actives/inactives), allocations RLUSD, conversions, send, pay request.
 - Hors perimetre: stockage server des soldes ou des historiques (pas de DB).
 
 Sources XRPL requises
@@ -15,7 +24,6 @@ Sources XRPL requises
 Donnees internes reconstruites (etat)
 - walletLabel: string
 - lines: Map<currencyCode, { active, allocatedRlusd, lastLedgerIndex, lastTxHash }>
-- pending: Map<currencyCode, { amountRlusd, lastLedgerIndex, lastTxHash }>
 - totalConversionFeesRlusd: number
 - seenTx: Set<txHash> (dedup)
 
@@ -42,6 +50,60 @@ Types de memos (payload JSON)
    - champs cles:
      origin: "payreq" | "manual" | "spread"
      targetCurrencyCode, displayAmount, displayCurrencyCode, amountRlusd, fxRate, fxSource
+5) allocation_adjust (reconciliation)
+   - schema: "xcannes-allocation-v1"
+   - champs cles:
+     action: "allocate" | "deallocate"
+     currencyCode, amountRlusd, reason (ex: "external_rlusd_spend")
+     optionnels: method, deficitBefore, feeRlusd, adjustments[]
+
+Tableau explicatif des termes (memos)
+| Champ | Explication simple | Exemple / notes |
+| --- | --- | --- |
+| label | Nom du wallet choisi par l utilisateur | "MON WALLET" |
+| action | Type d action (activation, suppression, allocation) | "activate", "delete", "deallocate" |
+| currencyCode | Devise cible de la ligne | "EUR", "MXN", "CNY" |
+| base | Devise source d une conversion | "EUR" |
+| quote | Devise destination d une conversion | "USD" |
+| amountBase | Montant saisi dans la devise source | 100 (EUR) |
+| amountQuote | Montant calcule dans la devise cible | 108.5 (USD) |
+| amountRlusd | Montant RLUSD net (credit) | 108.5 |
+| amountRlusdGross | Montant RLUSD brut (debit avant frais) | 110 |
+| spreadRlusd | Frais de conversion en RLUSD | 1.5 |
+| spreadTier | Palier de frais applique | "A", "B", "C" |
+| fxRate | Taux de change utilise | 1.085 |
+| fxSource | Source du taux | "PYTH" |
+| origin | Type de paiement RLUSD | "payreq", "manual", "spread" |
+| targetCurrencyCode | Devise cible d un paiement RLUSD | "EUR" |
+| displayAmount | Montant affiche a l utilisateur | 100 |
+| displayCurrencyCode | Devise d affichage | "EUR" |
+| reason | Raison d un ajustement | "external_rlusd_spend" |
+| method | Methode de reconciliation | "auto", "manual", "prorata" |
+| deficitBefore | Deficit avant ajustement | 10 |
+| feeRlusd | Montant reserve au memo fee | 0.01 |
+| adjustments | Liste des ajustements par ligne | [{ currencyCode, amountRlusd }] |
+
+MoonPay (achat/vente) - tracabilite on-chain sans stockage local
+- Objectif: identifier les flux MoonPay uniquement via XRPL (pas de localstorage, pas de DB).
+- SELL (crypto -> fiat):
+  - La transaction est signee par le wallet utilisateur.
+  - Ajouter un memo explicite dans la transaction sortante:
+    { xcannes: "moonpay", schema: "xcannes-moonpay-v1", v: 1, side: "sell", provider: "moonpay" }
+  - Replay: tx.direction == "send" + memo moonpay -> classer "MoonPay SELL".
+- BUY (fiat -> crypto):
+  - MoonPay envoie vers l adresse du wallet + un DestinationTag fixe.
+  - A la creation de l URL MoonPay, passer walletAddressTag = MOONPAY_TAG (tag fixe).
+  - Replay: tx.direction == "receive" + currency == RLUSD + DestinationTag == MOONPAY_TAG
+    -> classer "MoonPay BUY".
+  - Le tag est numerique (pas de memo libre), donc il sert seulement d identifiant de provenance.
+  - Optionnel: verifier issuer RLUSD et (si disponible) l adresse source MoonPay.
+Mini-exemple de replay (MoonPay)
+- BUY:
+  - tx receive RLUSD vers wallet user, DestinationTag = MOONPAY_TAG
+  - classification: MoonPay BUY (credit RLUSD dans le pool ou ligne RLUSD)
+- SELL:
+  - tx send RLUSD depuis wallet user, memo moonpay (side="sell")
+  - classification: MoonPay SELL (debit RLUSD + trace on-chain)
 
 Algorithme de replay (deterministe)
 1) Charger toutes les transactions XRPL du wallet (send + receive).
@@ -52,7 +114,6 @@ Algorithme de replay (deterministe)
 4) Rejouer chaque transaction pour mettre a jour l etat:
    - label
    - currencyLines { active, allocatedRlusd }
-   - pending (par devise)
    - totalConversionFeesRlusd (optionnel)
 
 Regles d application (precises)
@@ -62,7 +123,6 @@ Regles d application (precises)
 - currency_line activate/delete:
   - activate: line.active = true (ne change pas l allocation)
   - delete: line.active = false (allocation supposee a 0)
-  - si pending existe pour la devise, alors: allocated += pending.amountRlusd, pending = 0
 
 - conversion:
   - debit base: amountRlusdGross (ou amountBase * fxRate si gross absent)
@@ -75,7 +135,7 @@ Regles d application (precises)
 - payreq / manual (paiement RLUSD avec memo):
   - si la transaction est receive:
     - si ligne active: crediter amountRlusd sur targetCurrencyCode
-    - sinon: placer amountRlusd en pending pour targetCurrencyCode
+    - sinon: rester en RLUSD (pool), et proposer l activation de la ligne cible via l UI
   - si la transaction est send:
     - debiter amountRlusd de la ligne targetCurrencyCode
     - si origin = "spread", considerer comme frais (pas de credit en face)
@@ -86,8 +146,86 @@ Regles d application (precises)
 Calculs de sortie
 - totalAllocatedRlusd = somme des allocations par ligne active/inactive
 - poolRlusd = rlusdOnChain - totalAllocatedRlusd
-- pendingRlusd = somme des paiements en attente par devise
 - invariant: totalAllocatedRlusd <= rlusdOnChain (sinon etat invalide)
+
+Reception sans ligne active (pas de pending)
+- Si un paiement RLUSD avec memo XCANNES cible une devise dont la ligne n est pas active:
+  - Le montant reste en RLUSD (pool), aucune allocation n est creee.
+  - L app detecte la devise cible (targetCurrencyCode) et ouvre un modal:
+    "Voulez-vous activer la ligne {{DEV}} ?"
+    - Si NON: rien ne change, le montant reste en RLUSD.
+    - Si OUI: l app declenche la transaction d activation (1 RLUSD + memo currency_line/activate).
+      Ensuite, l app peut re-crediter automatiquement la ligne a partir des transactions recues
+      (le memo payreq contient deja la devise et le montant).
+      Option: utiliser allocation_adjust pour ancrer l ajustement en on-chain.
+
+Reconciliation (depense RLUSD hors XCANNES / sans memo)
+- Principe: un paiement RLUSD sans memo reduit seulement rlusdOnChain (pool), sans toucher aux lignes.
+- Si poolRlusd >= 0: aucun souci, l etat reste valide.
+- Si poolRlusd < 0: il faut desallouer des lignes pour retablir l invariant.
+- deficit = totalAllocatedRlusd - rlusdOnChain (valeur > 0)
+- objectif: couvrir le deficit et prevoir le "memo fee" si on envoie une mini-tx RLUSD.
+
+Modes de reconciliation (UX)
+1) Automatique (recommande)
+   - Methode "plus gros solde d abord" ou "pro-rata".
+   - Objectif: reduire les lignes jusqu a couvrir le deficit.
+   - Plus gros solde d abord (algorithme):
+     1. Trier les lignes par allocatedRlusd desc.
+     2. Pour chaque ligne: retirer min(allocatedRlusd, deficitRestant).
+     3. Arreter quand deficitRestant == 0.
+   - Pro-rata (algorithme):
+     1. total = somme(allocatedRlusd des lignes eligibles).
+     2. Pour chaque ligne: part = allocatedRlusd / total.
+     3. debit_i = deficit * part, puis clamp a allocatedRlusd.
+     4. Arrondir a la precision (ex: 0.000001). Redistribuer le reste
+        (ordre par plus grande fraction) pour que la somme == deficit.
+2) Manuel
+   - L utilisateur choisit les montants a retirer par ligne active (EUR, MXN, CNY, etc.).
+   - UI: inputs + sliders (0 -> solde RLUSD de la ligne), bouton "Max".
+   - "Restant a ajuster" = cible - sommeChoisie.
+   - Le bouton "Executer" se degrise uniquement quand restant ~ 0 (epsilon).
+3) Annuler
+   - Les actions sensibles (convert/send/ajout lignes) restent bloquees tant que le deficit n est pas resolu.
+
+Memo on-chain via mini-tx RLUSD (recommande)
+- Idee: une micro transaction RLUSD vers le wallet XCANNES de l entreprise porte le memo.
+- Avantage: trace on-chain + aucune ambiguité sur l origine (tx signee par le wallet).
+- Pour eviter un nouveau deficit, on reserve le "memo fee" RLUSD.
+  - F = feeRlusd (ex: 0.01 RLUSD)
+  - cible = deficit + F
+  - On desalloue "cible" sur les lignes.
+  - poolRlusd devient = F, puis on paye F a XCANNES -> pool revient a 0.
+- Condition: rlusdOnChain >= F (sinon fallback: marker XRP ou top-up RLUSD).
+
+Format memo (batch en 1 tx)
+{
+  "xcannes": "allocation_adjust",
+  "schema": "xcannes-allocation-v1",
+  "v": 1,
+  "action": "deallocate",
+  "method": "manual|auto|prorata",
+  "deficitBefore": 10,
+  "feeRlusd": 0.01,
+  "adjustments": [
+    { "currencyCode": "EUR", "amountRlusd": 5 },
+    { "currencyCode": "MXN", "amountRlusd": 3 },
+    { "currencyCode": "CNY", "amountRlusd": 2.01 }
+  ]
+}
+
+Exemple chiffre (reconciliation)
+- Lignes: EUR=50, MXN=30, CNY=20 (totalAllocated=100)
+- RLUSD on-chain = 90 -> deficit = 10
+- Fee memo RLUSD F = 0.01 -> cible = 10.01
+- Plus gros d abord:
+  - EUR -= 10.01 => EUR=39.99, MXN=30, CNY=20
+  - poolRlusd = 0.01 -> paiement memo RLUSD F -> pool = 0
+- Pro-rata:
+  - parts: EUR 50%, MXN 30%, CNY 20%
+  - EUR -= 5.005, MXN -= 3.003, CNY -= 2.002
+  - resultat: EUR=44.995, MXN=26.997, CNY=17.998
+  - poolRlusd = 0.01 -> paiement memo RLUSD F -> pool = 0
 
 Contraintes
 - Necessite un noeud XRPL full-history ou un indexer.
@@ -116,10 +254,6 @@ for tx in txs:
       line = getLine(state, memo.currencyCode)
       if memo.action == "activate":
         line.active = true
-        // appliquer pending si existe
-        if state.pending[memo.currencyCode] > 0:
-          line.allocatedRlusd += state.pending[memo.currencyCode]
-          state.pending[memo.currencyCode] = 0
       if memo.action == "delete":
         line.active = false
 
@@ -153,9 +287,16 @@ for tx in txs:
         if line.active:
           line.allocatedRlusd += amount
         else:
-          state.pending[target] += amount
+          // ligne inactive -> laisser en RLUSD (pool)
       else if tx.direction == "send":
         line.allocatedRlusd -= amount
+
+    case "allocation_adjust":
+      line = getLine(state, memo.currencyCode)
+      if memo.action == "allocate":
+        line.allocatedRlusd += memo.amountRlusd
+      if memo.action == "deallocate":
+        line.allocatedRlusd -= memo.amountRlusd
 ```
 
 Exemple de replay (EUR -> USD puis USD -> MXN)
@@ -173,4 +314,4 @@ XRPL tx/memos
   -> trier (ledgerIndex)
   -> dedupliquer (txHash)
   -> rejouer (apply rules)
-  -> etat lignes + pending + label
+  -> etat lignes + label
