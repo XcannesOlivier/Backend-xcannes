@@ -1,7 +1,7 @@
-Moteur on-chain (memos = source de verite, sans DB)
+Moteur on-chain (memos = source de verite pour l etat wallet)
 But
 - Reconstituer l etat du wallet uniquement depuis XRPL (transactions + memos).
-- Aucune table wallet interne: la blockchain est la source de verite.
+- Aucune table wallet interne pour l etat (label, lignes, allocations, releves).
 
 Explication simple (sans jargon)
 Ce document explique comment XCANNES reconstruit l etat d un wallet a partir des transactions XRPL.
@@ -10,11 +10,22 @@ dans un memo. En relisant ces traces dans l ordre, on retrouve l etat actuel des
 Quand un paiement arrive pour une devise inactive, le montant reste en RLUSD et l app propose
 d activer la ligne. Si l utilisateur depense du RLUSD hors XCANNES, l app detecte le decalage et
 demande un ajustement simple pour remettre les lignes a jour. L objectif est que la blockchain
-reste la seule source fiable, sans dependance a une base de donnees.
+reste la seule source fiable pour l etat wallet, sans dependance a une base de donnees.
 
 Perimetre
 - Concerne: wallet label, lignes de comptes (actives/inactives), allocations RLUSD, conversions, send, pay request.
-- Hors perimetre: stockage server des soldes ou des historiques (pas de DB).
+- Hors perimetre: stockage server des soldes ou des historiques du wallet (pas de DB pour ca).
+
+Ce qui est on-chain vs DB (etat actuel)
+- On-chain (source de verite):
+  - `/wallet/label`, `/wallet/currency-lines`, `/wallet/convert`
+  - `/wallet/statement` (releve global + par devise)
+  - `/wallet/xrpl/payments` (ledger)
+  - pending allocations derivees du replay (pas de stockage)
+  - `totalConversionFeesRlusd` et invariants derives du replay + `account_lines`
+- DB (hors etat wallet):
+  - sessions + meta adresses (ex: `wallet_addresses` pour lastSeen/session)
+  - autres features hors scope (ex: `wallet_dex_orders`, caches market data)
 
 Sources XRPL requises
 - Transactions du wallet avec historique complet (account_tx full history ou indexer).
@@ -147,8 +158,9 @@ Calculs de sortie
 - totalAllocatedRlusd = somme des allocations par ligne active/inactive
 - poolRlusd = rlusdOnChain - totalAllocatedRlusd
 - invariant: totalAllocatedRlusd <= rlusdOnChain (sinon etat invalide)
+- enforcement: les actions sensibles sont bloquees si l invariant est casse (deficit on-chain).
 
-Reception sans ligne active (pas de pending)
+Reception sans ligne active (pending derivees du replay, pas de DB)
 - Si un paiement RLUSD avec memo XCANNES cible une devise dont la ligne n est pas active:
   - Le montant reste en RLUSD (pool), aucune allocation n est creee.
   - L app detecte la devise cible (targetCurrencyCode) et ouvre un modal:

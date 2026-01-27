@@ -195,13 +195,6 @@ class MongoDBClient {
         await walletAddresses.createIndex({ lastSeenAt: -1 });
         await walletAddresses.createIndex({ isActive: 1, lastConnectedAt: -1 });
 
-        const walletLines = walletDb.collection('wallet_lines');
-        await walletLines.createIndex(
-          { address: 1, currencyCode: 1 },
-          { unique: true }
-        );
-        await walletLines.createIndex({ address: 1 });
-
         const walletCurrencyLines = walletDb.collection('wallet_currency_lines');
         await walletCurrencyLines.createIndex(
           { address: 1, currencyCode: 1 },
@@ -209,26 +202,6 @@ class MongoDBClient {
         );
         await walletCurrencyLines.createIndex({ address: 1 });
         await walletCurrencyLines.createIndex({ updatedAt: -1 });
-
-        const walletXrplSyncState = walletDb.collection('wallet_xrpl_sync_state');
-        await walletXrplSyncState.createIndex({ address: 1 }, { unique: true });
-        await walletXrplSyncState.createIndex({ updatedAt: -1 });
-
-        const walletLabelEvents = walletDb.collection('wallet_label_events');
-        await walletLabelEvents.createIndex({ eventId: 1 }, { unique: true });
-        await walletLabelEvents.createIndex({ address: 1, createdAt: -1 });
-
-        const walletCurrencyLineEvents = walletDb.collection('wallet_currency_line_events');
-        await walletCurrencyLineEvents.createIndex({ eventId: 1 }, { unique: true });
-        await walletCurrencyLineEvents.createIndex({ address: 1, currencyCode: 1, createdAt: -1 });
-
-        const walletConversionEvents = walletDb.collection('wallet_conversion_events');
-        await walletConversionEvents.createIndex({ eventId: 1 }, { unique: true });
-        await walletConversionEvents.createIndex({ address: 1, createdAt: -1 });
-
-        const walletFeeTotals = walletDb.collection('wallet_fee_totals');
-        await walletFeeTotals.createIndex({ address: 1 }, { unique: true });
-        await walletFeeTotals.createIndex({ updatedAt: -1 });
 
         const walletDexOrders = walletDb.collection('wallet_dex_orders');
         await walletDexOrders.createIndex({ orderId: 1 }, { unique: true });

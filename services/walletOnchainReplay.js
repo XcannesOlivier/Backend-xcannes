@@ -137,6 +137,9 @@ function extractDisplayMeta(payload, targetCurrencyCode, amountRlusd) {
 function createReplayState() {
   return {
     walletLabel: null,
+    walletLabelLedgerIndex: null,
+    walletLabelTxHash: null,
+    walletLabelUpdatedAt: null,
     lines: new Map(),
     seenTx: new Set(),
     totalConversionFeesRlusd: 0,
@@ -162,6 +165,15 @@ function applyWalletLabelMemo(state, payload, meta = {}) {
   const label = String(payload?.label || '').trim();
   if (!label) return false;
   state.walletLabel = label;
+  if (Number.isFinite(meta?.ledgerIndex)) {
+    state.walletLabelLedgerIndex = meta.ledgerIndex;
+  }
+  if (meta?.txHash) {
+    state.walletLabelTxHash = meta.txHash;
+  }
+  if (meta?.createdAt) {
+    state.walletLabelUpdatedAt = meta.createdAt;
+  }
   return true;
 }
 

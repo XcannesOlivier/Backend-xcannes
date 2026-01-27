@@ -397,13 +397,6 @@ const rateLimiters = {
     envMaxVar: 'RATE_LIMIT_BALANCE_MAX',
     label: 'xumm_balance',
   }),
-  walletLines: createRateLimiter({
-    windowMs: 60 * 1000,
-    max: 60,
-    envWindowVar: 'RATE_LIMIT_WALLET_LINES_WINDOW_MS',
-    envMaxVar: 'RATE_LIMIT_WALLET_LINES_MAX',
-    label: 'wallet_lines',
-  }),
   walletCurrencyLines: createRateLimiter({
     windowMs: 60 * 1000,
     max: 60,
@@ -908,27 +901,10 @@ const {
   computeCurrencyLineSummary,
 } = require('./walletCurrencyLines');
 
-const WALLET_CURRENCY_LINES_COLLECTION = 'wallet_currency_lines';
 const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
-const WALLET_FEE_TOTALS_COLLECTION = 'wallet_fee_totals';
 
 const { buildCurrencyStatement } = require('./walletStatement');
 const { replayWalletTransactionsDetailed } = require('./walletOnchainReplay');
-
-async function fetchTotalConversionFees(walletDb, address) {
-  if (!walletDb || !address) return 0;
-  try {
-    const record = await walletDb.collection(WALLET_FEE_TOTALS_COLLECTION).findOne(
-      { address },
-      { projection: { totalConversionFeesRlusd: 1 } }
-    );
-    const total = Number(record?.totalConversionFeesRlusd ?? 0);
-    return Number.isFinite(total) && total > 0 ? total : 0;
-  } catch (error) {
-    console.warn('⚠️ wallet_fee_totals lookup failed', error?.message || error);
-    return 0;
-  }
-}
 
 function parseXrplMarkerParam(value) {
   if (!value) return null;
@@ -1127,6 +1103,87 @@ async function buildOnchainReplayPayload({
     transactions: normalizedCurrency ? statementTransactions : undefined,
     balanceAfterRlusdNext,
   };
+}
+
+async function buildOnchainCurrencyLinesPayload({
+  address,
+  includeInactive = false,
+  limit,
+  marker,
+  maxPages,
+} = {}) {
+  const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
+    command: 'account_lines',
+    account: address,
+    ledger_index: 'validated',
+  });
+
+  const rlusdOnChain = extractRlusdBalanceFromAccountLines(accountLines?.result?.lines, {
+    issuer: RLUSD_ISSUER,
+    currencyCode: 'RLUSD',
+  });
+
+  const { collected } = await collectRlusdMemoTransactions({
+    address,
+    limit,
+    marker,
+    maxPages,
+    fallbackLimit: 2000,
+    fallbackMaxPages: 20,
+    maxLimit: 20000,
+    maxPageLimit: 100,
+  });
+
+  const { state } = replayWalletTransactionsDetailed(collected, { rlusdOnChain });
+
+  const allLines = Array.from(state.lines.entries()).map(([code, line]) => ({
+    currencyCode: code,
+    active: Boolean(line?.active),
+    allocatedRlusd: Number.parseFloat(line?.allocatedRlusd ?? 0) || 0,
+    lastLedgerIndex: line?.lastLedgerIndex ?? null,
+    lastTxHash: line?.lastTxHash ?? null,
+  }));
+
+  const lines = (includeInactive ? allLines : allLines.filter((line) => line.active !== false))
+    .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
+
+  const summary = computeCurrencyLineSummary({
+    rlusdOnChain,
+    currencyLines: lines,
+    feeRlusd: state.totalConversionFeesRlusd || 0,
+  });
+
+  return {
+    address,
+    ...summary,
+    lines,
+  };
+}
+
+function enforceOnchainInvariant(payload, res, { action } = {}) {
+  const rlusdOnChain = Number(payload?.rlusdOnChain);
+  if (!Number.isFinite(rlusdOnChain)) {
+    res.status(503).json({
+      error: 'Unable to verify on-chain RLUSD balance',
+      action: action || null,
+    });
+    return false;
+  }
+
+  const excessAllocated = Number(payload?.excessAllocatedRlusd ?? 0);
+  if (Number.isFinite(excessAllocated) && excessAllocated > 1e-9) {
+    res.status(409).json({
+      error: 'On-chain invariant violated',
+      message: 'totalAllocatedRlusd exceeds rlusdOnChain',
+      action: action || null,
+      rlusdOnChain: payload?.rlusdOnChain ?? null,
+      totalAllocatedRlusd: Number(payload?.totalAllocatedRlusd ?? 0),
+      excessAllocatedRlusd: excessAllocated,
+    });
+    return false;
+  }
+
+  return true;
 }
 
 function summarizePendingAllocations(pendingEntries = []) {
@@ -1380,15 +1437,6 @@ const DEFAULT_ACTIVATION_FEE_RLUSD = 1;
 const ACTIVATION_FEE_RLUSD = resolveFloatEnv(
   'WALLET_ACTIVATION_FEE_RLUSD',
   DEFAULT_ACTIVATION_FEE_RLUSD
-);
-const DEFAULT_WALLET_LINE_MIN_LOCKED_XCS = resolveFloatEnv('WALLET_ACTIVATION_FEE_XCS', 0.2);
-const WALLET_LINE_MIN_LOCKED_XCS = resolveFloatEnv(
-  'WALLET_LINE_MIN_LOCKED_XCS',
-  DEFAULT_WALLET_LINE_MIN_LOCKED_XCS
-);
-const WALLET_LINE_DEFAULT_LOCKED_XCS = resolveFloatEnv(
-  'WALLET_LINE_DEFAULT_LOCKED_XCS',
-  WALLET_LINE_MIN_LOCKED_XCS
 );
 const DEFAULT_XCANNES_ACTIVATION_WALLET_ADDRESS = 'rGt44i8APV6KMLCCkuaJpY19RVkj2JhnHC';
 const XCANNES_ACTIVATION_WALLET_ADDRESS = (
@@ -1745,31 +1793,24 @@ app.get('/wallet/label', rateLimiters.walletCurrencyLines, requireWalletSession,
   }
 
   try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
+    const { collected } = await collectRlusdMemoTransactions({
+      address,
+      limit: req.query?.limit,
+      marker: req.query?.marker,
+      maxPages: req.query?.maxPages,
+      fallbackLimit: 200,
+      fallbackMaxPages: 5,
+    });
 
-    const record = await walletDb.collection(WALLET_ADDRESSES_COLLECTION).findOne(
-      { address },
-      {
-        projection: {
-          label: 1,
-          labelTxHash: 1,
-          labelLedgerIndex: 1,
-          labelUpdatedAt: 1,
-        },
-      }
-    );
+    const { state } = replayWalletTransactionsDetailed(collected);
+    const ledgerIndex = Number(state?.walletLabelLedgerIndex);
 
     res.json({
       address,
-      label: record?.label || '',
-      labelTxHash: record?.labelTxHash || null,
-      labelLedgerIndex: Number.isFinite(Number(record?.labelLedgerIndex))
-        ? Number(record.labelLedgerIndex)
-        : null,
-      labelUpdatedAt: record?.labelUpdatedAt || null,
+      label: state?.walletLabel || '',
+      labelTxHash: state?.walletLabelTxHash || null,
+      labelLedgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
+      labelUpdatedAt: state?.walletLabelUpdatedAt || null,
     });
   } catch (error) {
     console.error('❌ wallet/label GET failed', error);
@@ -1787,43 +1828,16 @@ app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWalle
   }
 
   try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-    await touchWalletAddressIfAuthenticated(req, walletDb, address);
-
     const includeInactive =
       String(req.query.includeInactive || '').trim().toLowerCase() === 'true';
-    const filter = includeInactive ? { address } : { address, active: { $ne: false } };
-
-    const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
-    const lines = await collection
-      .find(filter)
-      .sort({ currencyCode: 1 })
-      .toArray();
-
-    let rlusdOnChain = null;
-    try {
-      rlusdOnChain = await fetchRlusdOnChainBalance(address);
-    } catch (error) {
-      console.warn(
-        '⚠️ wallet/currency-lines: failed to fetch on-chain RLUSD balance',
-        error?.message || error
-      );
-    }
-
-    const feeTotal = await fetchTotalConversionFees(walletDb, address);
-    const summary = computeCurrencyLineSummary({
-      rlusdOnChain,
-      currencyLines: lines,
-      feeRlusd: feeTotal,
-    });
-    res.json({
+    const payload = await buildOnchainCurrencyLinesPayload({
       address,
-      ...summary,
-      lines,
+      includeInactive,
+      limit: req.query?.limit,
+      marker: req.query?.marker,
+      maxPages: req.query?.maxPages,
     });
+    res.json(payload);
   } catch (error) {
     console.error('❌ wallet/currency-lines GET failed', error);
     res.status(500).json({ error: 'Failed to fetch wallet currency lines' });
@@ -1876,110 +1890,22 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWall
   if (!signature) return;
 
   try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-    await touchWalletAddressIfAuthenticated(req, walletDb, address);
-
-    const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
-
-    const existing = await collection.findOne({ address, currencyCode: normalizedCurrency });
-    if (existing?.active === false) {
-      return res.status(409).json({ error: 'Currency line not active' });
-    }
-
-    let accountLines = [];
-    try {
-      const status = await fetchAccountLinesStatus(address);
-      if (!status.activated) {
-        return res.status(404).json({ error: 'Wallet not activated' });
-      }
-      accountLines = status.lines;
-    } catch (error) {
-      console.error('❌ wallet/currency-lines: failed to fetch account lines', error);
-      return res.status(503).json({ error: 'XRPL unavailable, cannot verify wallet prerequisites' });
-    }
-
-    if (!hasTrustline(accountLines, { issuer: RLUSD_ISSUER, currencyCode: 'RLUSD' })) {
-      return res.status(409).json({ error: 'RLUSD not activated' });
-    }
-    if (!existing) {
-      const validation = validateActivationFeePayment(signature.payload, {
-        address,
-        destination: XCANNES_ACTIVATION_WALLET_ADDRESS,
-        minAmount: ACTIVATION_FEE_RLUSD,
-        issuer: RLUSD_ISSUER,
-        currencyCode: 'RLUSD',
-      });
-      if (!validation.ok) {
-        return res.status(402).json({ error: validation.error });
-      }
-    }
-    const existingAllocated = Number.parseFloat(existing?.allocatedRlusd ?? 0);
-    const safeExistingAllocated = Number.isFinite(existingAllocated) ? existingAllocated : 0;
-
-    const rlusdOnChain = extractRlusdBalanceFromAccountLines(accountLines, {
-      issuer: RLUSD_ISSUER,
-      currencyCode: 'RLUSD',
+    const payload = await buildOnchainCurrencyLinesPayload({
+      address,
+      includeInactive: true,
+      limit: req.query?.limit,
+      marker: req.query?.marker,
+      maxPages: req.query?.maxPages,
     });
-    const feeTotal = await fetchTotalConversionFees(walletDb, address);
-
-    const allLines = await collection.find({ address }).project({ allocatedRlusd: 1 }).toArray();
-    const currentTotal = allLines.reduce((sum, line) => {
-      const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
-      return sum + (Number.isFinite(value) ? value : 0);
-    }, 0);
-
-    const nextTotal = currentTotal - safeExistingAllocated + allocated;
-    const epsilon = 1e-9;
-    if (Number.isFinite(rlusdOnChain) && nextTotal > rlusdOnChain + epsilon) {
-      return res.status(409).json({
-        error: 'Allocation exceeds RLUSD on-chain balance',
-        rlusdOnChain,
-        totalAllocatedRlusd: currentTotal,
-        attemptedTotalAllocatedRlusd: nextTotal,
-        excessAllocatedRlusd: nextTotal - rlusdOnChain,
-      });
+    if (!enforceOnchainInvariant(payload, res, { action: 'wallet:currency-lines:upsert' })) {
+      return;
     }
 
-    const now = new Date();
-    await collection.updateOne(
-      { address, currencyCode: normalizedCurrency },
-      {
-        $set: {
-          address,
-          currencyCode: normalizedCurrency,
-          allocatedRlusd: allocated,
-          fxRate: resolvedFxRate,
-          fxSource: resolvedFxSource,
-          currencyHex40: currencyCodeToHex40(normalizedCurrency),
-          active: true,
-          updatedAt: now,
-        },
-        $setOnInsert: {
-          createdAt: now,
-        },
-      },
-      { upsert: true }
-    );
-
-    const updatedLines = await collection
-      .find({ address })
-      .sort({ currencyCode: 1 })
-      .toArray();
-
-      const summary = computeCurrencyLineSummary({
-        rlusdOnChain,
-        currencyLines: updatedLines,
-        feeRlusd: feeTotal,
-      });
     res.json({
       success: true,
       address,
       currencyCode: normalizedCurrency,
-      ...summary,
-      lines: updatedLines,
+      ...payload,
     });
   } catch (error) {
     console.error('❌ wallet/currency-lines POST failed', error);
@@ -2063,273 +1989,66 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, requireWalletSessi
   if (!signature) return;
 
   try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-    await touchWalletAddressIfAuthenticated(req, walletDb, address);
-
-    let rlusdOnChain;
-    try {
-      rlusdOnChain = await fetchRlusdOnChainBalance(address);
-    } catch (error) {
-      console.error('❌ wallet/convert: on-chain RLUSD balance unavailable', error);
-      return res.status(503).json({ error: 'XRPL unavailable, cannot enforce allocation invariant' });
-    }
-    const feeTotal = await fetchTotalConversionFees(walletDb, address);
-
-    if (!mongoClient.client) {
-      return res.status(503).json({ error: 'Database session unavailable' });
+    const payload = await buildOnchainCurrencyLinesPayload({
+      address,
+      includeInactive: true,
+      limit: req.query?.limit,
+      marker: req.query?.marker,
+      maxPages: req.query?.maxPages,
+    });
+    if (!enforceOnchainInvariant(payload, res, { action: 'wallet:convert' })) {
+      return;
     }
 
-    const session = mongoClient.client.startSession();
-    let responsePayload = null;
+    const epsilon = 1e-9;
+    const linesByCurrency = new Map(
+      (payload?.lines || []).map((line) => [String(line?.currencyCode || '').toUpperCase(), line])
+    );
 
-    // Transaction begins
-    try {
-      await session.withTransaction(
-        async () => {
-          const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
-
-          const epsilon = 1e-9;
-          const allLines = await collection
-            .find({ address }, { projection: { allocatedRlusd: 1, currencyCode: 1, active: 1 }, session })
-            .toArray();
-          const currentTotal = allLines.reduce((sum, line) => {
-            const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
-            return sum + (Number.isFinite(value) ? value : 0);
-          }, 0);
-
-          const effectiveOnChain = Number.isFinite(rlusdOnChain) ? rlusdOnChain - feeTotal : rlusdOnChain;
-          if (Number.isFinite(effectiveOnChain) && currentTotal > effectiveOnChain + epsilon) {
-            const error = new Error('Allocation invariant violated (totalAllocatedRlusd > rlusdOnChain)');
-            error.status = 409;
-            error.payload = {
-              error: 'Allocation invariant violated (totalAllocatedRlusd > rlusdOnChain)',
-              ...computeCurrencyLineSummary({
-                rlusdOnChain,
-                currencyLines: allLines,
-                feeRlusd: feeTotal,
-              }),
-            };
-            throw error;
-          }
-
-          const now = new Date();
-
-          const isFromPool = fromCurrency === 'RLUSD';
-          const isToPool = toCurrency === 'RLUSD';
-          const lineByCurrency = new Map(
-            allLines.map((line) => [String(line?.currencyCode || '').toUpperCase(), line])
-          );
-          if (isFromPool && isToPool) {
-            const error = new Error('Cannot convert RLUSD pool to itself');
-            error.status = 400;
-            error.payload = { error: 'Cannot convert RLUSD pool to itself' };
-            throw error;
-          }
-          if (!isFromPool) {
-            const line = lineByCurrency.get(fromCurrency);
-            if (!line || line.active === false) {
-              const error = new Error('Source currency line is not active');
-              error.status = 409;
-              error.payload = { error: 'Source currency line is not active' };
-              throw error;
-            }
-          }
-          if (!isToPool) {
-            const line = lineByCurrency.get(toCurrency);
-            if (!line || line.active === false) {
-              const error = new Error('Target currency line is not active');
-              error.status = 409;
-              error.payload = { error: 'Target currency line is not active' };
-              throw error;
-            }
-          }
-
-          if (isFromPool) {
-            const unallocated = Math.max(0, Number(rlusdOnChain) - Number(currentTotal) - feeTotal);
-            if (amount > unallocated + epsilon) {
-              const error = new Error('Insufficient unallocated RLUSD to allocate');
-              error.status = 409;
-              error.payload = {
-                error: 'Insufficient unallocated RLUSD to allocate',
-                rlusdOnChain,
-                totalAllocatedRlusd: currentTotal,
-                unallocatedRlusd: unallocated,
-                totalFeesRlusd: feeTotal,
-                requestedAmountRlusd: amount,
-                excessRequestedRlusd: amount - unallocated,
-              };
-              throw error;
-            }
-
-            await collection.updateOne(
-              { address, currencyCode: toCurrency },
-              {
-                $inc: { allocatedRlusd: amount },
-                $set: {
-                  address,
-                  currencyCode: toCurrency,
-                  currencyHex40: currencyCodeToHex40(toCurrency),
-                  ...(resolveFxRateTo == null ? {} : { fxRate: resolveFxRateTo }),
-                  ...(resolvedToFxSource == null ? {} : { fxSource: resolvedToFxSource }),
-                  updatedAt: now,
-                },
-                $setOnInsert: { createdAt: now },
-              },
-              { upsert: true, session }
-            );
-          } else if (isToPool) {
-            const fromLine = await collection.findOne(
-              { address, currencyCode: fromCurrency },
-              { projection: { allocatedRlusd: 1 }, session }
-            );
-            const fromAllocated = Number.parseFloat(fromLine?.allocatedRlusd ?? 0);
-            const safeFromAllocated = Number.isFinite(fromAllocated) ? fromAllocated : 0;
-            if (safeFromAllocated + epsilon < amount) {
-              const error = new Error('Insufficient allocated RLUSD in fromCurrencyCode');
-              error.status = 409;
-              error.payload = {
-                error: 'Insufficient allocated RLUSD in fromCurrencyCode',
-                fromCurrencyCode: fromCurrency,
-                availableAllocatedRlusd: safeFromAllocated,
-                requestedAmountRlusd: amount,
-              };
-              throw error;
-            }
-
-            const fromUpdate = await collection.updateOne(
-              { address, currencyCode: fromCurrency, allocatedRlusd: { $gte: amount } },
-              {
-                $inc: { allocatedRlusd: -amount },
-                $set: {
-                  address,
-                  currencyCode: fromCurrency,
-                  currencyHex40: currencyCodeToHex40(fromCurrency),
-                  ...(resolveFxRateFrom == null ? {} : { fxRate: resolveFxRateFrom }),
-                  ...(resolvedFromFxSource == null ? {} : { fxSource: resolvedFromFxSource }),
-                  updatedAt: now,
-                },
-              },
-              { session }
-            );
-
-            if (!fromUpdate?.matchedCount) {
-              const error = new Error('Insufficient allocated RLUSD in fromCurrencyCode');
-              error.status = 409;
-              error.payload = {
-                error: 'Insufficient allocated RLUSD in fromCurrencyCode',
-                fromCurrencyCode: fromCurrency,
-                requestedAmountRlusd: amount,
-              };
-              throw error;
-            }
-          } else {
-            const fromLine = await collection.findOne(
-              { address, currencyCode: fromCurrency },
-              { projection: { allocatedRlusd: 1 }, session }
-            );
-            const fromAllocated = Number.parseFloat(fromLine?.allocatedRlusd ?? 0);
-            const safeFromAllocated = Number.isFinite(fromAllocated) ? fromAllocated : 0;
-            if (safeFromAllocated + epsilon < amount) {
-              const error = new Error('Insufficient allocated RLUSD in fromCurrencyCode');
-              error.status = 409;
-              error.payload = {
-                error: 'Insufficient allocated RLUSD in fromCurrencyCode',
-                fromCurrencyCode: fromCurrency,
-                availableAllocatedRlusd: safeFromAllocated,
-                requestedAmountRlusd: amount,
-              };
-              throw error;
-            }
-
-            const fromUpdate = await collection.updateOne(
-              { address, currencyCode: fromCurrency, allocatedRlusd: { $gte: amount } },
-              {
-                $inc: { allocatedRlusd: -amount },
-                $set: {
-                  address,
-                  currencyCode: fromCurrency,
-                  currencyHex40: currencyCodeToHex40(fromCurrency),
-                  ...(resolveFxRateFrom == null ? {} : { fxRate: resolveFxRateFrom }),
-                  ...(resolvedFromFxSource == null ? {} : { fxSource: resolvedFromFxSource }),
-                  updatedAt: now,
-                },
-              },
-              { session }
-            );
-
-            if (!fromUpdate?.matchedCount) {
-              const error = new Error('Insufficient allocated RLUSD in fromCurrencyCode');
-              error.status = 409;
-              error.payload = {
-                error: 'Insufficient allocated RLUSD in fromCurrencyCode',
-                fromCurrencyCode: fromCurrency,
-                requestedAmountRlusd: amount,
-              };
-              throw error;
-            }
-
-            await collection.updateOne(
-              { address, currencyCode: toCurrency },
-              {
-                $inc: { allocatedRlusd: amount },
-                $set: {
-                  address,
-                  currencyCode: toCurrency,
-                  currencyHex40: currencyCodeToHex40(toCurrency),
-                  ...(resolveFxRateTo == null ? {} : { fxRate: resolveFxRateTo }),
-                  ...(resolvedToFxSource == null ? {} : { fxSource: resolvedToFxSource }),
-                  updatedAt: now,
-                },
-                $setOnInsert: { createdAt: now },
-              },
-              { upsert: true, session }
-            );
-          }
-
-          const updatedLines = await collection
-            .find({ address }, { session })
-            .sort({ currencyCode: 1 })
-            .toArray();
-
-          const summary = computeCurrencyLineSummary({
-            rlusdOnChain,
-            currencyLines: updatedLines,
-            feeRlusd: feeTotal,
-          });
-          responsePayload = {
-            success: true,
-            address,
-            fromCurrencyCode: fromCurrency,
-            toCurrencyCode: toCurrency,
-            amountRlusd: amount,
-            ...summary,
-            lines: updatedLines,
-          };
-        },
-        {
-          readConcern: { level: 'local' },
-          writeConcern: { w: 'majority' },
-          readPreference: 'primary',
-        }
-      );
-      // Transaction committed
-      if (responsePayload) {
-        return res.json(responsePayload);
+    if (fromCurrency === 'RLUSD') {
+      const unallocated = Number(payload?.unallocatedRlusd);
+      if (Number.isFinite(unallocated) && unallocated + epsilon < amount) {
+        return res.status(409).json({
+          error: 'Insufficient unallocated RLUSD to allocate',
+          rlusdOnChain: payload?.rlusdOnChain ?? null,
+          totalAllocatedRlusd: Number(payload?.totalAllocatedRlusd ?? 0),
+          unallocatedRlusd: unallocated,
+          totalFeesRlusd: payload?.totalFeesRlusd ?? null,
+          requestedAmountRlusd: amount,
+          excessRequestedRlusd: amount - unallocated,
+        });
       }
-      return res.status(500).json({ error: 'Failed to convert wallet allocations' });
-    } catch (error) {
-      // Transaction aborted
-      if (error?.status && error?.payload) {
-        return res.status(error.status).json(error.payload);
+    } else {
+      const line = linesByCurrency.get(fromCurrency);
+      if (!line || line.active === false) {
+        return res.status(409).json({ error: 'Source currency line is not active' });
       }
-      console.error('❌ wallet/convert POST failed', error);
-      return res.status(500).json({ error: 'Failed to convert wallet allocations' });
-    } finally {
-      await session.endSession();
+      const available = Number(line?.allocatedRlusd ?? 0);
+      if (Number.isFinite(available) && available + epsilon < amount) {
+        return res.status(409).json({
+          error: 'Insufficient allocated RLUSD in fromCurrencyCode',
+          fromCurrencyCode: fromCurrency,
+          availableAllocatedRlusd: available,
+          requestedAmountRlusd: amount,
+        });
+      }
     }
+
+    if (toCurrency !== 'RLUSD') {
+      const line = linesByCurrency.get(toCurrency);
+      if (!line || line.active === false) {
+        return res.status(409).json({ error: 'Target currency line is not active' });
+      }
+    }
+
+    return res.json({
+      success: true,
+      address,
+      fromCurrencyCode: fromCurrency,
+      toCurrencyCode: toCurrency,
+      amountRlusd: amount,
+      ...payload,
+    });
   } catch (error) {
     console.error('❌ wallet/convert POST failed', error);
     res.status(500).json({ error: 'Failed to convert wallet allocations' });
@@ -2545,44 +2264,23 @@ app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWa
   if (!signature) return;
 
   try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-    await touchWalletAddressIfAuthenticated(req, walletDb, address);
-
-    const collection = walletDb.collection(WALLET_CURRENCY_LINES_COLLECTION);
-    const result = await collection.deleteOne({ address, currencyCode: normalizedCurrency });
-
-    let rlusdOnChain = null;
-    try {
-      rlusdOnChain = await fetchRlusdOnChainBalance(address);
-    } catch (error) {
-      console.warn(
-        '⚠️ wallet/currency-lines: failed to fetch on-chain RLUSD balance',
-        error?.message || error
-      );
-    }
-
-    const lines = await collection
-      .find({ address })
-      .sort({ currencyCode: 1 })
-      .toArray();
-
-    const feeTotal = await fetchTotalConversionFees(walletDb, address);
-    const summary = computeCurrencyLineSummary({
-      rlusdOnChain,
-      currencyLines: lines,
-      feeRlusd: feeTotal,
+    const payload = await buildOnchainCurrencyLinesPayload({
+      address,
+      includeInactive: true,
+      limit: req.query?.limit,
+      marker: req.query?.marker,
+      maxPages: req.query?.maxPages,
     });
+    if (!enforceOnchainInvariant(payload, res, { action: 'wallet:currency-lines:delete' })) {
+      return;
+    }
 
     res.json({
       success: true,
       address,
       currencyCode: normalizedCurrency,
-      deletedCount: result.deletedCount || 0,
-      ...summary,
-      lines,
+      deletedCount: 0,
+      ...payload,
     });
   } catch (error) {
     console.error('❌ wallet/currency-lines DELETE failed', error);
@@ -2631,156 +2329,6 @@ app.get('/wallet/pending-allocations', rateLimiters.walletCurrencyLines, require
   } catch (error) {
     console.error('❌ wallet/pending-allocations GET failed', error);
     res.status(500).json({ error: 'Failed to fetch pending allocations' });
-  }
-});
-
-// -------------------------------------------------------------------
-// Wallet lines (composition interne des lignes de devises par wallet)
-// -------------------------------------------------------------------
-
-app.get('/wallet/lines', rateLimiters.walletLines, requireWalletSession, async (req, res) => {
-  const { address } = req.query;
-  if (!address) {
-    return res.status(400).json({ error: 'Missing address parameter' });
-  }
-  if (!isValidXrplAddress(address)) {
-    return res.status(400).json({ error: 'Invalid XRPL address format' });
-  }
-
-  try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-
-    const collection = walletDb.collection('wallet_lines');
-    const lines = await collection
-      .find({ address })
-      .sort({ currencyCode: 1 })
-      .toArray();
-
-    const totalLockedXcs = lines.reduce((sum, line) => {
-      const v = Number.parseFloat(line.lockedXcs || 0);
-      return sum + (Number.isFinite(v) ? v : 0);
-    }, 0);
-
-    res.json({
-      address,
-      totalLockedXcs,
-      lines,
-    });
-  } catch (error) {
-    console.error('❌ wallet/lines GET failed', error);
-    res.status(500).json({ error: 'Failed to fetch wallet lines' });
-  }
-});
-
-app.post('/wallet/lines', rateLimiters.walletLines, requireWalletSession, async (req, res) => {
-  const { address, currencyCode, lockedXcs } = req.body || {};
-
-  if (!address || !currencyCode) {
-    return res.status(400).json({ error: 'Missing address or currencyCode' });
-  }
-
-  const normalizedCurrency = String(currencyCode).toUpperCase();
-  const lockedAmount = Number.isFinite(Number.parseFloat(lockedXcs))
-    ? Number.parseFloat(lockedXcs)
-    : WALLET_LINE_DEFAULT_LOCKED_XCS;
-
-  if (!Number.isFinite(lockedAmount) || lockedAmount < WALLET_LINE_MIN_LOCKED_XCS) {
-    return res.status(400).json({ error: 'Invalid lockedXcs value' });
-  }
-
-  if (
-    !(await requireXummSignature({
-      req,
-      res,
-      address,
-      expectedAction: 'wallet:lines:upsert',
-    }))
-  ) {
-    return;
-  }
-
-  try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-
-    const collection = walletDb.collection('wallet_lines');
-    const now = new Date();
-
-    const result = await collection.updateOne(
-      { address, currencyCode: normalizedCurrency },
-      {
-        $set: {
-          address,
-          currencyCode: normalizedCurrency,
-          lockedXcs: lockedAmount,
-          updatedAt: now,
-        },
-        $setOnInsert: {
-          createdAt: now,
-        },
-      },
-      { upsert: true }
-    );
-
-    res.json({
-      success: true,
-      address,
-      currencyCode: normalizedCurrency,
-      lockedXcs: lockedAmount,
-      upserted: !!result.upsertedId,
-    });
-  } catch (error) {
-    console.error('❌ wallet/lines POST failed', error);
-    res.status(500).json({ error: 'Failed to upsert wallet line' });
-  }
-});
-
-app.delete('/wallet/lines', rateLimiters.walletLines, requireWalletSession, async (req, res) => {
-  const { address, currencyCode } = req.body || {};
-
-  if (!address || !currencyCode) {
-    return res.status(400).json({ error: 'Missing address or currencyCode' });
-  }
-
-  const normalizedCurrency = String(currencyCode).toUpperCase();
-
-  if (
-    !(await requireXummSignature({
-      req,
-      res,
-      address,
-      expectedAction: 'wallet:lines:delete',
-    }))
-  ) {
-    return;
-  }
-
-  try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-
-    const collection = walletDb.collection('wallet_lines');
-    const result = await collection.deleteOne({
-      address,
-      currencyCode: normalizedCurrency,
-    });
-
-    res.json({
-      success: true,
-      address,
-      currencyCode: normalizedCurrency,
-      deletedCount: result.deletedCount || 0,
-    });
-  } catch (error) {
-    console.error('❌ wallet/lines DELETE failed', error);
-    res.status(500).json({ error: 'Failed to delete wallet line' });
   }
 });
 

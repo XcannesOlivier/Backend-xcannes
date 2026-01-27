@@ -13,19 +13,19 @@ Ce document decrit la logique des releves du wallet XCANNES :
 - Le système garde un journal interne et, quand c est possible, l associe aux transactions XRPL.
 - Les exports (PDF/CSV) et le hash résument la version affichée au moment où l utilisateur exporte.
 
-## Vision on-chain (memos) : actuel vs cible
-### Actuel (DB)
-- Source de verite: collections internes (`wallet_movements`, `wallet_currency_lines`, `wallet_xrpl_payments`).
-- Le releve est construit depuis ces tables, puis affiche/exporte.
-- Les memos XRPL servent surtout a enrichir/qualifier les mouvements via le worker.
-
-### Cible (memos)
+## Vision on-chain (memos) : legacy vs actuel
+### Actuel (on-chain)
 - Source de verite: XRPL (transactions + memos), sans DB locale.
 - Le releve est reconstruit en rejouant l historique XRPL (tri par ledgerIndex), en appliquant les regles memo.
 - Les soldes et lignes de compte sont derives du replay, pas d un stockage serveur.
 
-### Tableau Actuel vs Cible (sources, calculs, risques)
-| Axe | Actuel (DB) | Cible (memos) | Risques / points d attention |
+### Legacy (DB, obsolete)
+- Source de verite: collections internes (`wallet_movements`, `wallet_currency_lines`, `wallet_xrpl_payments`).
+- Le releve etait construit depuis ces tables, puis affiche/exporte.
+- Les memos XRPL servaient surtout a enrichir/qualifier les mouvements via un worker (supprime).
+
+### Tableau Legacy vs Actuel (sources, calculs, risques)
+| Axe | Legacy (DB) | Actuel (on-chain) | Risques / points d attention |
 | --- | --- | --- | --- |
 | Sources | Collections internes + sync XRPL | XRPL (tx + memos) uniquement | Cible depend d un indexer full-history |
 | Calculs | Solde par lecture DB + enrichissement local | Solde par replay deterministe | Erreurs si memos incomplets/incoherents |
@@ -90,14 +90,13 @@ XRPL (account_tx full history)
 ## Sources code (audit)
 - `services/apiServer.js` (endpoints `/wallet/statement`, `/wallet/xrpl/payments`, allocations, conversions, pending)
 - `services/walletStatement.js` (calculs de delta et running balance)
-- `services/xrplPaymentSyncWorker.js` (sync XRPL -> mouvements)
 - `Xcannes-/src/components/wallet/modals/WalletDashboardStatementModals.jsx` (chargement UI)
 - `Xcannes-/src/components/wallet/statements/GlobalStatement.jsx`
 - `Xcannes-/src/components/wallet/statements/CurrencyStatement.jsx`
 - `Xcannes-/src/utils/statementExport.js`
 
-## Donnees principales
-### Collection `wallet_movements`
+## Donnees principales (legacy DB)
+### Collection `wallet_movements` (obsolete)
 Mouvement unifie (utilise par le releve global + filtre par devise).
 Champs observees:
 - `movementId` (unique)
@@ -111,39 +110,32 @@ Champs observees:
 - `txHash` (optionnel)
 - `createdAt`
 
-### Collection `wallet_currency_lines`
+### Collection `wallet_currency_lines` (obsolete)
 - `allocatedRlusd` par devise (allocation off-chain)
 - `active` (ligne active ou non)
 
-### Collection `wallet_xrpl_payments`
-- paiements XRPL indexes pour l onglet ledger du releve devise.
+### Collection `wallet_xrpl_payments` (obsolete)
+- Collection supprimee: l onglet ledger lit maintenant directement `account_tx` via `/wallet/xrpl/payments`.
 
 ## Generation des mouvements (resume)
-1. **Allocation manuelle** (`POST /wallet/currency-lines`)
-   - delta allocation = `ALLOCATE_SET` (credit) ou `DEALLOCATE_SET` (debit)
-   - movement enregistre dans `wallet_movements`
-
-2. **Conversion interne** (`POST /wallet/convert`)
-   - `kind = CONVERT` (conversion entre 2 lignes)
-   - `kind = ALLOCATE_CONVERT` ou `DEALLOCATE_CONVERT` quand la conversion implique le pool RLUSD
-   - movement enregistre dans `wallet_movements`
-
-3. **Sync XRPL (worker)**
-   - `PAYMENT_IN` quand un paiement RLUSD entrant est attribue a une ligne active
-   - `PAYMENT_OUT` quand un paiement RLUSD sortant debite une ligne choisie
-   - `CONVERSION` quand un memo XRPL indique une conversion on-chain
-   - si la ligne cible est inactive: `wallet_pending_allocations` puis activation manuelle (voir point 4)
-
-4. **Activation de pending allocations** (`POST /wallet/pending-allocations/activate`)
-   - creation de mouvements `PAYMENT_IN` a partir des `pending` puis suppression des pending
+1. **Replay memos currency_line / allocation_adjust**
+   - `ALLOCATE_SET` / `DEALLOCATE_SET` derives du replay (pas de DB).
+2. **Replay memos conversion**
+   - `CONVERT` quand un memo XRPL indique une conversion on-chain.
+3. **Replay paiements RLUSD**
+   - `PAYMENT_IN` pour paiement entrant attribue a une ligne active.
+   - `PAYMENT_OUT` pour paiement sortant debite sur une ligne.
+   - si la ligne cible est inactive: pending derive du replay (payreq).
+4. **Activation pending (on-chain)**
+   - activation via une tx avec memos `currency_line` + `allocation_adjust` (plus d endpoint DB).
 
 ## Releve global
 ### API
 `GET /wallet/statement` sans `currencyCode`
-- params: `address` (requis), `limit` (1..500, defaut 100), `cursor` (ObjectId)
-- filtre: `{ address }`
-- tri: `sort({ _id: -1 })`
-- response: `{ movements, hasMore, cursorNext }`
+- params: `address` (requis), `limit` (defaut 100), `cursor`/`marker` (XRPL marker), `maxPages` (optionnel)
+- source: replay on-chain (`account_tx` + memos)
+- tri: `ledgerIndex` desc (plus recent -> plus ancien)
+- response: `{ source: "onchain", movements, hasMore, cursorNext }`
 
 ### UI
 - charge via `WalletDashboardStatementModals` (100 items/page)
@@ -156,10 +148,10 @@ Champs observees:
 ## Releve par ligne de compte (devise)
 ### API
 `GET /wallet/statement?currencyCode=XXX`
-- params: `address`, `currencyCode`, `limit`, `cursor`, `balanceAfterRlusd`
-- filtre: `{ address, currencyCodes: normalizedCurrency }`
-- tri: `sort({ _id: -1 })`
-- `currentBalanceRlusd` = `balanceAfterRlusd` (si fourni) sinon `wallet_currency_lines.allocatedRlusd`
+- params: `address`, `currencyCode`, `limit`, `cursor`/`marker`, `maxPages`
+- source: replay on-chain (`account_tx` + memos)
+- tri: `ledgerIndex` desc
+- `currentAllocatedRlusd` derive du replay (etat courant de la ligne)
 - response:
   - `currentAllocatedRlusd`, `hasCurrencyLine`
   - `movements` enrichis
@@ -190,9 +182,9 @@ Champs observees:
 
 ## Releve XRPL (onglet ledger)
 `GET /wallet/xrpl/payments`
-- params: `address`, `currencyCode`, `direction` (send|receive), `limit`, `cursor`, `days` (defaut 365), `since`
-- tri: `sort({ _id: -1 })`
-- source: `wallet_xrpl_payments` (alimente par `xrplPaymentSyncWorker`)
+- params: `address`, `currencyCode`, `direction` (send|receive), `limit`, `cursor`/`marker`, `days` (defaut 365), `since`, `maxPages`
+- source: `account_tx` (XRPL on-chain)
+- tri: `ledgerIndex` desc, pagination via marker XRPL
 
 ## Exports et hash
 - `sha256Hex` via `window.crypto.subtle` (fallback FNV)
@@ -202,9 +194,9 @@ Champs observees:
 - CSV devise: champs `date`, `type`, `category`, `description`, `amount`, `running_balance`, `statement_balance`, `counterparty`, `currency`, `ledger_status`, `ledger_index`, `doc_hash`
 
 ## Points d audit (ecarts / risques)
-- **Ordre chronologique**: les listes sont triees par `_id` (ordre d insertion), pas par `createdAt`. Les evenements backfill (pending) peuvent apparaitre hors chronologie.
+- **Ordre chronologique**: tri par `ledgerIndex` puis `txHash`; un replay limite aux pages chargees peut rester partiel.
 - **Conversions filtrees**: `ALLOCATE_CONVERT` / `DEALLOCATE_CONVERT` sont exclus des transactions (filtre `ALLOCATE*`). Ces conversions ne s affichent pas dans le releve devise.
 - **Unites affichees**: les transactions utilisent `amountRlusd` mais l UI les affiche comme montant de la devise courante (risque de confusion si la ligne est denominee en units locales).
 - **Balance UI**: `balance` provient de `selectedStatementToken.value` (units locales pour les lignes off-chain). Les stats (opening/net) peuvent diverger des allocations RLUSD.
-- **Pagination et running balance**: la coherence depend du param `balanceAfterRlusd` renvoye au client. Si la ligne change entre deux pages, les running balances peuvent deriver.
+- **Pagination et running balance**: la coherence depend de `balanceAfterRlusdNext` entre pages. Si l etat on-chain change entre deux replays, les running balances peuvent deriver.
 - **Releve partiel**: export/hash ne couvrent que les pages chargees et le filtre courant. Un releve peut etre incomplet si l utilisateur ne charge pas toute l histoire.

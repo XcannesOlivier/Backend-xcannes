@@ -114,7 +114,7 @@ Etape 12 - /wallet/xrpl/payments on-chain
 Changements
 - `/wallet/xrpl/payments` bascule en on-chain direct (account_tx), pagination via marker XRPL.
 - Suppression de la collection `wallet_xrpl_payments` (code + indexes).
-- Le worker XRPL ne persiste plus les paiements en DB, il ne fait que traiter les memos utiles.
+- Les paiements ledger sont lus directement sur XRPL (plus de cache DB).
 
 Nettoyage
 - Suppression des references DB aux anciens paiements ledger.
@@ -133,7 +133,74 @@ Nettoyage
 - Le worker XRPL n enregistre plus de pending en DB; indexes Mongo supprimes.
 - Ajustement des tests replay pour couvrir le pending on-chain.
 
+Phase 6 - label on-chain
+
+Etape 14 - /wallet/label via replay
+Changements
+- `/wallet/label` lit maintenant le dernier memo `wallet_label` via replay on-chain (account_tx + memos).
+- La reponse expose `label`, `labelTxHash`, `labelLedgerIndex`, `labelUpdatedAt` issus du memo.
+
+Nettoyage
+- Aucun code DB supprime a ce stade.
+
+Phase 7 - currency lines on-chain
+
+Etape 15 - /wallet/currency-lines via replay
+Changements
+- `/wallet/currency-lines` (GET/POST/DELETE) lit maintenant les lignes via replay on-chain (account_tx + memos).
+- Suppression des ecritures DB sur `wallet_currency_lines` dans ces endpoints (read-only on-chain).
+- Le resume (`totalAllocatedRlusd`, `unallocatedRlusd`, `invariantOk`, `excessAllocatedRlusd`) est calcule a partir du replay + `account_lines`.
+
+Nettoyage
+- Aucun code DB supprime a ce stade (collections conservées pour d'autres endpoints).
+
+Phase 8 - conversion on-chain
+
+Etape 16 - /wallet/convert via replay
+Changements
+- `/wallet/convert` ne modifie plus les allocations en DB; l'etat est derive via replay on-chain (account_tx + memos).
+- La reponse renvoie `fromCurrencyCode`, `toCurrencyCode`, `amountRlusd` et le resume/lignes issus du replay.
+
+Nettoyage
+- Aucun code DB supprime a ce stade (les collections restent pour d'autres usages).
+
+Phase 9 - retrait /wallet/lines
+
+Etape 17 - suppression /wallet/lines + UI trustlines internes
+Changements
+- Suppression de l'endpoint `/wallet/lines` (feature retiree).
+- Suppression de l'UI de gestion des trustlines internes.
+- Suppression des indexes Mongo associes a `wallet_lines`.
+
+Nettoyage
+- Aucune migration DB automatique (collection obsolete si encore presente).
+
+Phase 10 - retrait worker XRPL
+
+Etape 18 - suppression xrplPaymentSyncWorker
+Changements
+- Suppression de `services/xrplPaymentSyncWorker.js` (plus de sync DB).
+- Retrait du process `xrpl-payment-sync` dans `ecosystem.config.js`.
+- Suppression des indexes Mongo `wallet_xrpl_sync_state`, `wallet_currency_line_events`,
+  `wallet_conversion_events`, `wallet_fee_totals`.
+
+Nettoyage
+- Retrait des references DB obsoletes liees aux events/fees.
+
+Phase 11 - enforcement invariants on-chain
+
+Etape 19 - blocage des actions si invariant casse
+Changements
+- Ajout d un garde-fou pour verifier `totalAllocatedRlusd <= rlusdOnChain` avant
+  les actions sensibles (`/wallet/currency-lines`, `/wallet/convert`).
+- Retour 409 avec details du deficit si l invariant est casse.
+
+Nettoyage
+- Aucun code DB ajoute; verification basee sur `account_lines` + replay.
+
 Etat final (resume)
 - Source de verite: memos XRPL (on-chain).
 - `/wallet/statement` et `/wallet/xrpl/payments` en on-chain direct.
 - Suppression des collections DB historiques liees aux releves et pending.
+- Suppression du worker XRPL et des collections d events/fees associees.
+- Les actions sensibles sont bloquees si l invariant on-chain est casse.

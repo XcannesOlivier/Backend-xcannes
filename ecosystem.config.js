@@ -107,21 +107,6 @@ module.exports = {
       }
     },
     {
-      "name": "xrpl-payment-sync",
-      "script": rootPath("services", "xrplPaymentSyncWorker.js"),
-      "cwd": ROOT,
-      "instances": 1,
-      "autorestart": true,
-      "watch": false,
-      "max_memory_restart": "200M",
-      "error_file": "./logs/xrpl-payment-sync-error.log",
-      "out_file": "./logs/xrpl-payment-sync-out.log",
-      "env": {
-        "NODE_ENV": "production",
-        "XRPL_PAYMENT_SYNC_INTERVAL_MS": "4000"
-      }
-    },
-    {
       "name": "moonpay-service",
       "script": rootPath("moonpay-service", "server.js"),
       "cwd": rootPath("moonpay-service"),
