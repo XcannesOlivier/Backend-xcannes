@@ -19,6 +19,7 @@ const VALID_ORIGINS = new Set(['payreq', 'manual', 'spread']);
 const VALID_LINE_ACTIONS = new Set(['activate', 'delete']);
 const VALID_ALLOC_ACTIONS = new Set(['allocate', 'deallocate']);
 const VALID_MOONPAY_SIDES = new Set(['sell', 'buy']);
+const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD', 'XCS']);
 
 function isPlainObject(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -147,6 +148,13 @@ function normalizeConversionPayload(payload, errors) {
 
   const spreadTier = normalizeString(payload?.spreadTier);
   const fxSource = normalizeUpper(payload?.fxSource);
+
+  const hasGross = amountRlusdGrossRes.value != null;
+  const hasBaseFx = amountBaseRes.value != null && fxRateRes.value != null;
+  const isXrplPair = XRPL_ASSET_CODES.has(base) && XRPL_ASSET_CODES.has(quote);
+  if (!hasGross && !hasBaseFx && !isXrplPair) {
+    errors.push('conversion.amountRlusdGross');
+  }
 
   const normalized = {
     base,
@@ -308,10 +316,26 @@ function normalizeMoonpayPayload(payload, errors) {
   const provider = providerRaw ? providerRaw.toLowerCase() : null;
   if (!provider) errors.push('moonpay.provider');
 
-  return {
+  const currencyCode = normalizeCurrencyCode(payload?.currencyCode ?? payload?.currency);
+  if (payload?.currencyCode != null || payload?.currency != null) {
+    if (!currencyCode) errors.push('moonpay.currencyCode');
+  }
+
+  const amountRes = parseOptionalNumber(payload?.amount ?? payload?.displayAmount, { min: 0, minExclusive: true });
+  if (!amountRes.ok) errors.push('moonpay.amount');
+
+  const amountRlusdRes = parseOptionalNumber(payload?.amountRlusd, { min: 0, minExclusive: true });
+  if (!amountRlusdRes.ok) errors.push('moonpay.amountRlusd');
+
+  const normalized = {
     side,
     provider,
   };
+  if (currencyCode) normalized.currencyCode = currencyCode;
+  if (amountRes.provided) normalized.amount = amountRes.value;
+  if (amountRlusdRes.provided) normalized.amountRlusd = amountRlusdRes.value;
+
+  return normalized;
 }
 
 function validateXcannesMemoPayload(payload, options = {}) {

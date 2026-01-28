@@ -54,6 +54,15 @@ Format memo XRPL
 Exemple MemoData (JSON avant encodage hex):
 { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 108.5, amountRlusd: 108.5, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.5, spreadTier: "A" }
 
+Observabilite memo (encodage/decodage)
+- Backend replay: logs agreges JSON avec compteurs (ex: hex invalide, JSON invalide, schema invalide, legacy accepte, parse OK).
+- Frontend: logs agreges JSON sur erreurs d encodage/validation (schema invalide, JSON.stringify/hex encode).
+- Activation/rythme:
+  - `MEMO_METRICS_LOG_ENABLED` (backend, defaut true hors tests)
+  - `MEMO_METRICS_LOG_INTERVAL_MS` (backend, defaut 60000)
+  - `NEXT_PUBLIC_MEMO_METRICS_LOG_ENABLED` (frontend)
+  - `NEXT_PUBLIC_MEMO_METRICS_LOG_INTERVAL_MS` (frontend)
+
 Types de memos (payload JSON)
 1) wallet_label
    - schema: "xcannes-wallet-label-v1"
@@ -65,6 +74,9 @@ Types de memos (payload JSON)
    - schema: "xcannes-convert-v1"
    - champs cles:
      base, quote, amountRlusd (net), amountRlusdGross (gross), amountBase, amountQuote, fxRate, fxSource, spreadRlusd, spreadTier
+   - Note: si base/quote sont des actifs XRPL (XRP, RLUSD, XCS), il n y a pas de spread (hors frais XRPL)
+     et le memo peut omettre amountRlusdGross et amountBase/fxRate; le debit utilise alors amountRlusd.
+     Hors actifs XRPL, au moins amountRlusdGross OU (amountBase + fxRate) est requis.
 4) payreq / manual / spread
    - schema: "xcannes-payreq-v1"
    - champs cles:
@@ -89,7 +101,7 @@ Tableau explicatif des termes (memos)
 | amountBase | Montant saisi dans la devise source | 100 (EUR) |
 | amountQuote | Montant calcule dans la devise cible | 108.5 (USD) |
 | amountRlusd | Montant RLUSD net (credit) | 108.5 |
-| amountRlusdGross | Montant RLUSD brut (debit avant frais) | 110 |
+| amountRlusdGross | Montant RLUSD brut (debit avant frais) | 110 (obligatoire hors actifs XRPL) |
 | spreadRlusd | Frais de conversion en RLUSD | 1.5 |
 | spreadTier | Palier de frais applique | "A", "B", "C" |
 | fxRate | Taux de change utilise | 1.085 |
@@ -106,21 +118,25 @@ Tableau explicatif des termes (memos)
 
 MoonPay (achat/vente) - tracabilite on-chain sans stockage local
 - Objectif: identifier les flux MoonPay uniquement via XRPL (pas de localstorage, pas de DB).
-- SELL (crypto -> fiat):
-  - La transaction est signee par le wallet utilisateur.
-  - Ajouter un memo explicite dans la transaction sortante:
-    { xcannes: "moonpay", schema: "xcannes-moonpay-v1", v: 1, side: "sell", provider: "moonpay" }
-  - Replay: tx.direction == "send" + memo moonpay -> classer "MoonPay SELL".
 - BUY (fiat -> crypto):
-  - MoonPay envoie vers l adresse du wallet + un DestinationTag fixe.
-  - A la creation de l URL MoonPay, passer walletAddressTag = MOONPAY_TAG (tag fixe).
-  - Replay: tx.direction == "receive" + currency == RLUSD + DestinationTag == MOONPAY_TAG
-    -> classer "MoonPay BUY".
+  - L utilisateur choisit l actif (XRP ou RLUSD).
+  - A la creation de l URL MoonPay, passer un DestinationTag numerique (walletAddressTag).
+  - Tags fixes:
+    - XRP: 589
+    - RLUSD: 590
+  - Detection ledger (onglet XRPL): tx.direction == "receive" + DestinationTag == tag correspondant.
+  - Replay releve on-chain: utilise les paiements RLUSD avec tag 590 pour classer "MoonPay BUY".
   - Le tag est numerique (pas de memo libre), donc il sert seulement d identifiant de provenance.
-  - Optionnel: verifier issuer RLUSD et (si disponible) l adresse source MoonPay.
+- SELL (crypto -> fiat):
+  - La transaction est signee par le wallet utilisateur vers un wallet MoonPay.
+  - Ajouter un memo explicite dans la transaction sortante:
+    { xcannes: "moonpay", schema: "xcannes-moonpay-v1", v: 1, side: "sell", provider: "moonpay",
+      currencyCode, amount, amountRlusd }
+  - Replay: tx.direction == "send" + memo moonpay -> classer "MoonPay SELL" (devise + montant).
+  - Le memo sert a afficher le montant et la devise utilises pour la vente.
 Mini-exemple de replay (MoonPay)
 - BUY:
-  - tx receive RLUSD vers wallet user, DestinationTag = MOONPAY_TAG
+  - tx receive RLUSD vers wallet user, DestinationTag = 590
   - classification: MoonPay BUY (credit RLUSD dans le pool ou ligne RLUSD)
 - SELL:
   - tx send RLUSD depuis wallet user, memo moonpay (side="sell")
@@ -130,7 +146,7 @@ Algorithme de replay (deterministe)
 1) Charger toutes les transactions XRPL du wallet (send + receive).
 2) Garder uniquement:
    - paiements RLUSD avec memo XCANNES
-   - paiements RLUSD sans memo (pour le pool RLUSD)
+   - paiements RLUSD sans memo uniquement si tag MoonPay (buy)
 3) Trier par ledgerIndex croissant (puis tx index si dispo), dedupliquer par txHash.
 4) Rejouer chaque transaction pour mettre a jour l etat:
    - label
@@ -156,6 +172,8 @@ Regles d application (precises)
 
 - conversion:
   - debit base: amountRlusdGross (ou amountBase * fxRate si gross absent)
+  - exception XRPL (XRP/RLUSD/XCS): si gross et amountBase/fxRate absents, debit = amountRlusd (net)
+  - hors XRPL: si gross ET amountBase/fxRate absents, la conversion est rejetee
   - credit quote: amountRlusd (net)
   - si base == RLUSD: diminuer pool RLUSD puis crediter la ligne quote
   - si quote == RLUSD: debiter la ligne base puis augmenter pool RLUSD
@@ -261,6 +279,7 @@ Exemple chiffre (reconciliation)
 Contraintes
 - Necessite un noeud XRPL full-history ou un indexer.
 - Sans cache, le replay complet est plus lent (a optimiser par snapshot local si besoin).
+- Fenetre replay par defaut: 13 derniers mois (since) pour `/wallet/statement`, `/wallet/xrpl/payments` et `/wallet/label`.
 
 Pseudo-code (replay)
 ```

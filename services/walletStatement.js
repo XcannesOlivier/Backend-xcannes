@@ -45,7 +45,8 @@ function attachRunningBalances({ movements, currencyCode, currentBalanceRlusd })
 
 function movementToTransaction(movement) {
   const delta = Number.parseFloat(movement?.deltaRlusd ?? 0);
-  const amount = Math.abs(delta);
+  const displayAmount = Number.parseFloat(movement?.displayAmount ?? NaN);
+  const amount = Number.isFinite(displayAmount) ? Math.abs(displayAmount) : Math.abs(delta);
   const type = delta < 0 ? 'debit' : 'credit';
 
   const kind = normalizeCurrencyCode(movement?.kind);
@@ -79,9 +80,17 @@ function movementToTransaction(movement) {
     description = `Payment received (line inactive${target ? `: ${target}` : ''})${displayLabel}`.trim();
   } else if (kind === 'PAYMENT_OUT') {
     description = `Payment sent (${from || ''} → RLUSD)`.trim();
+  } else if (kind === 'MOONPAY_BUY') {
+    description = 'MoonPay buy'.trim();
+    category = 'receive';
+  } else if (kind === 'MOONPAY_SELL') {
+    description = 'MoonPay sell'.trim();
+    category = 'send';
   } else {
     description = `Convert ${from || ''} → ${to || ''}`.trim();
   }
+
+  const displayCurrencyCode = normalizeCurrencyCode(movement?.displayCurrencyCode);
 
   return {
     date,
@@ -89,6 +98,9 @@ function movementToTransaction(movement) {
     category,
     type,
     amount,
+    kind,
+    displayAmount: Number.isFinite(displayAmount) ? displayAmount : null,
+    displayCurrencyCode: displayCurrencyCode || null,
     counterparty: 'XCANNES',
     runningBalance: Number.parseFloat(movement?.balanceAfterRlusd ?? 0) || 0,
   };

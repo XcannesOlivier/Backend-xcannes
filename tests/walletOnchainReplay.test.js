@@ -161,6 +161,223 @@ test('replayWalletTransactions applies payreq receive + conversion allocations',
   assert.equal(state.totalConversionFeesRlusd, 1.5);
 });
 
+test('replayWalletTransactions applies manual payreq receive when line active', () => {
+  const txs = [
+    {
+      txHash: 'M1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'M2',
+      ledgerIndex: 2,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'manual',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 25,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  assert.ok(eur);
+  assert.equal(eur.allocatedRlusd, 25);
+});
+
+test('replayWalletTransactions debits line on spread payreq send', () => {
+  const txs = [
+    {
+      txHash: 'S1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'S2',
+      ledgerIndex: 2,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 50,
+      }),
+    },
+    {
+      txHash: 'S3',
+      ledgerIndex: 3,
+      direction: 'send',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'spread',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 5,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  assert.ok(eur);
+  assert.equal(eur.allocatedRlusd, 45);
+});
+
+test('replayWalletTransactions uses amountBase * fxRate when amountRlusdGross is missing', () => {
+  const txs = [
+    {
+      txHash: 'C4',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'C5',
+      ledgerIndex: 2,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 200,
+      }),
+    },
+    {
+      txHash: 'C6',
+      ledgerIndex: 3,
+      memos: buildMemo({
+        xcannes: 'conversion',
+        schema: 'xcannes-convert-v1',
+        v: 1,
+        base: 'EUR',
+        quote: 'USD',
+        amountBase: 100,
+        fxRate: 1.1,
+        amountRlusd: 108.5,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  const usd = state.lines.get('USD');
+  assert.ok(eur);
+  assert.ok(usd);
+  assert.equal(eur.allocatedRlusd, 90);
+  assert.equal(usd.allocatedRlusd, 108.5);
+});
+
+test('replayWalletTransactions ignores conversion missing gross and base/fxRate for non-XRPL pair', () => {
+  const txs = [
+    {
+      txHash: 'C7',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'C8',
+      ledgerIndex: 2,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 100,
+      }),
+    },
+    {
+      txHash: 'C9',
+      ledgerIndex: 3,
+      memos: buildMemo({
+        xcannes: 'conversion',
+        schema: 'xcannes-convert-v1',
+        v: 1,
+        base: 'EUR',
+        quote: 'USD',
+        amountRlusd: 10,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  const usd = state.lines.get('USD');
+  assert.ok(eur);
+  assert.equal(eur.allocatedRlusd, 100);
+  assert.equal(usd, undefined);
+});
+
+test('replayWalletTransactions accepts XRPL asset conversion without gross/base/fxRate', () => {
+  const txs = [
+    {
+      txHash: 'X1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'allocation_adjust',
+        schema: 'xcannes-allocation-v1',
+        v: 1,
+        action: 'allocate',
+        currencyCode: 'XRP',
+        amountRlusd: 20,
+      }),
+    },
+    {
+      txHash: 'X2',
+      ledgerIndex: 2,
+      memos: buildMemo({
+        xcannes: 'conversion',
+        schema: 'xcannes-convert-v1',
+        v: 1,
+        base: 'XRP',
+        quote: 'XCS',
+        amountRlusd: 5,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const xrp = state.lines.get('XRP');
+  const xcs = state.lines.get('XCS');
+  assert.ok(xrp);
+  assert.ok(xcs);
+  assert.equal(xrp.allocatedRlusd, 15);
+  assert.equal(xcs.allocatedRlusd, 5);
+});
+
 test('replayWalletTransactions ignores payreq receive when line inactive', () => {
   const txs = [
     {

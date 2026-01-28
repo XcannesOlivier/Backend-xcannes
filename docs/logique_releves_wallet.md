@@ -37,7 +37,7 @@ Ce document decrit la logique des releves du wallet XCANNES :
 ### Schema de replay (memos)
 ```
 XRPL (account_tx full history)
-  -> filtrer paiements RLUSD
+  -> filtrer paiements RLUSD (memos XCANNES + MoonPay buy par tag)
   -> extraire memos XCANNES
   -> trier par ledgerIndex (+ tx index)
   -> dedupliquer par txHash
@@ -47,6 +47,7 @@ XRPL (account_tx full history)
        - conversion (gross/net)
        - payreq/manual/spread
        - allocation_adjust
+       - moonpay (buy/sell)
   -> etat reconstruit
        - walletLabel
        - lignes (active, allocatedRlusd)
@@ -59,6 +60,7 @@ XRPL (account_tx full history)
 - Remplacer la source `/wallet/statement` (DB) par un endpoint de replay XRPL (ou service interne).
 - Ajouter un mode de pagination base sur `ledgerIndex`/`txHash` (au lieu du cursor Mongo).
 - Exposer un parametre de periode (since/until) pour limiter le replay.
+- Fenetre par defaut: 13 derniers mois pour `/wallet/statement`, `/wallet/xrpl/payments` et `/wallet/label`.
 - Clarifier les champs renvoyes: `amountRlusd` vs `displayAmount` (memo).
 
 #### UI
@@ -66,6 +68,7 @@ XRPL (account_tx full history)
 - Relevé devise: distinguer montants RLUSD vs montants devise (si memo fournit `displayAmount`).
 - Onglet XRPL: pourrait devenir la source principale (plus besoin de double affichage).
 - Exports/hash: baser sur le replay complet ou indiquer "relevé partiel" si periode limitee.
+- MoonPay: afficher "MoonPay buy/sell" dans l onglet XRPL, avec le montant signe.
 
 ### Plan de migration (par etapes)
 1. **Spec memos unique**
@@ -129,14 +132,18 @@ Champs observees:
    - `PAYMENT_IN` pour paiement entrant attribue a une ligne active.
    - `PAYMENT_OUT` pour paiement sortant debite sur une ligne.
    - si la ligne cible est inactive: mouvement RLUSD `PAYMENT_IN_PENDING` (trace "ligne inactive").
+4. **Replay MoonPay**
+   - `MOONPAY_BUY`: paiement RLUSD entrant avec DestinationTag MoonPay (589 pour XRP, 590 pour RLUSD).
+   - `MOONPAY_SELL`: paiement sortant avec memo moonpay (side="sell", currencyCode, amount, amountRlusd).
 
 ## Releve global
 ### API
 `GET /wallet/statement` sans `currencyCode`
-- params: `address` (requis), `limit` (defaut 100), `cursor`/`marker` (XRPL marker), `maxPages` (optionnel)
+- params: `address` (requis), `limit` (defaut 100), `cursor`/`marker` (XRPL marker), `maxPages` (optionnel), `since` (optionnel)
 - source: replay on-chain (`account_tx` + memos)
 - tri: `ledgerIndex` desc (plus recent -> plus ancien)
 - response: `{ source: "onchain", movements, hasMore, cursorNext }`
+- par defaut: since = 13 derniers mois si `since` absent
 
 ### UI
 - charge via `WalletDashboardStatementModals` (100 items/page)
@@ -149,7 +156,7 @@ Champs observees:
 ## Releve par ligne de compte (devise)
 ### API
 `GET /wallet/statement?currencyCode=XXX`
-- params: `address`, `currencyCode`, `limit`, `cursor`/`marker`, `maxPages`
+- params: `address`, `currencyCode`, `limit`, `cursor`/`marker`, `maxPages`, `since` (optionnel)
 - source: replay on-chain (`account_tx` + memos)
 - tri: `ledgerIndex` desc
 - `currentAllocatedRlusd` derive du replay (etat courant de la ligne)
@@ -158,6 +165,7 @@ Champs observees:
   - `movements` enrichis
   - `transactions` derives
   - `hasMore`, `cursorNext`, `balanceAfterRlusdNext`
+- par defaut: since = 13 derniers mois si `since` absent
 
 ### Calculs (`buildCurrencyStatement`)
 - `deltaRlusd` pour une devise:
@@ -170,7 +178,7 @@ Champs observees:
 - `transactions` = mouvements avec `delta != 0` **hors** kinds `ALLOCATE*` / `DEALLOCATE*`
   - `category`: receive / send / exchange
   - `type`: credit / debit
-  - `amount`: `abs(deltaRlusd)`
+  - `amount`: `abs(displayAmount)` si present, sinon `abs(deltaRlusd)`
   - `runningBalance`: `balanceAfterRlusd`
   - `counterparty`: toujours `XCANNES`
 
@@ -179,13 +187,16 @@ Champs observees:
 - filtrage local (all/credit/debit/conversion)
 - export CSV/PDF base sur le **filtre actif**
 - hash document base sur le **filtre actif**
+- MoonPay: dans le releve devise, le solde affiche se met a jour sur les buys uniquement et s arrete au moment du sell.
 - onglet XRPL (ledger) utilise `/wallet/xrpl/payments` pour `XRP|RLUSD|XCS`
 
 ## Releve XRPL (onglet ledger)
 `GET /wallet/xrpl/payments`
-- params: `address`, `currencyCode`, `direction` (send|receive), `limit`, `cursor`/`marker`, `days` (defaut 365), `since`, `maxPages`
+- params: `address`, `currencyCode`, `direction` (send|receive), `limit`, `cursor`/`marker`, `since` (ISO) ou `days` (optionnel), `maxPages`
 - source: `account_tx` (XRPL on-chain)
 - tri: `ledgerIndex` desc, pagination via marker XRPL
+- par defaut: since = 13 derniers mois si aucun `since`/`days`
+- UI ledger: "MoonPay buy" si DestinationTag correspond (589 XRP, 590 RLUSD), "MoonPay sell" si memo moonpay side="sell" (montant affiche si present).
 
 ## Exports et hash
 - `sha256Hex` via `window.crypto.subtle` (fallback FNV)
@@ -197,7 +208,7 @@ Champs observees:
 ## Points d audit (ecarts / risques)
 - **Ordre chronologique**: tri par `ledgerIndex` puis `txHash`; un replay limite aux pages chargees peut rester partiel.
 - **Conversions filtrees**: `ALLOCATE_CONVERT` / `DEALLOCATE_CONVERT` sont exclus des transactions (filtre `ALLOCATE*`). Ces conversions ne s affichent pas dans le releve devise.
-- **Unites affichees**: les transactions utilisent `amountRlusd` mais l UI les affiche comme montant de la devise courante (risque de confusion si la ligne est denominee en units locales).
+- **Unites affichees**: `displayAmount` est prioritaire quand present (payreq/moonpay), sinon l UI affiche `amountRlusd` dans la devise courante (risque de confusion si la ligne est denominee en units locales).
 - **Balance UI**: `balance` provient de `selectedStatementToken.value` (units locales pour les lignes off-chain). Les stats (opening/net) peuvent diverger des allocations RLUSD.
 - **Pagination et running balance**: la coherence depend de `balanceAfterRlusdNext` entre pages. Si l etat on-chain change entre deux replays, les running balances peuvent deriver.
 - **Releve partiel**: export/hash ne couvrent que les pages chargees et le filtre courant. Un releve peut etre incomplet si l utilisateur ne charge pas toute l histoire.

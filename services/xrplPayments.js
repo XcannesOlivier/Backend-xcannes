@@ -96,6 +96,8 @@ function parsePaymentForAddress(accountTxEntry, address) {
 
   const txHash = String(tx.hash || '').trim();
   const ledgerIndex = Number.parseInt(tx.ledger_index, 10);
+  const destinationTagRaw = tx.DestinationTag != null ? Number(tx.DestinationTag) : null;
+  const destinationTag = Number.isFinite(destinationTagRaw) ? destinationTagRaw : null;
 
   const createdAt = xrplDateToJsDate(tx.date) || null;
 
@@ -108,6 +110,7 @@ function parsePaymentForAddress(accountTxEntry, address) {
     counterparty,
     account,
     destination,
+    destinationTag,
     currencyCode: amount.currencyCode,
     issuer: amount.issuer,
     value: amount.value,

@@ -146,6 +146,8 @@ Validation de la conversion
 Pour valider la conversion, Xcannes génère une transaction en RLUSD pour régler les frais de conversion uniquement.
 La conversion elle-même est faite en interne : on débite la ligne de base en RLUSD brut et on crédite la ligne cible en RLUSD net (après frais). Le RLUSD de la conversion ne quitte pas le wallet.
 Le taux de frais dépend de la catégorie de la devise de destination.
+Exception XRPL: pour les conversions entre actifs XRPL (XRP, RLUSD, XCS), il n y a pas de spread (hors frais XRPL).
+Si un memo conversion est emis, amountRlusdGross et amountBase/fxRate peuvent etre omis; hors XRPL, au moins l un des deux est requis.
 
 Le mémo de la transaction contient :
 
@@ -378,3 +380,8 @@ les informations du mémo sont automatiquement reprises dans le relevé,
 ce qui permet d’identifier clairement la nature de chaque opération (envoi, réception, conversion, frais, activation, suppression, etc.).
 
 Les relevés offrent ainsi une lecture claire et structurée de l’historique du wallet, ligne de compte par ligne de compte, avec une traçabilité complète basée sur la blockchain.
+
+Cas MoonPay (achat/vente)
+- Buy: identification par DestinationTag (XRP=589, RLUSD=590), affiche "MoonPay buy" dans l onglet XRPL.
+- Sell: identification par memo moonpay (side="sell" + devise/montant), affiche "MoonPay sell" dans l onglet XRPL.
+- Releve individuel: les colonnes Montant/Solde reprennent le montant; le solde affiche se met a jour sur les buys uniquement et s arrete au moment du sell.

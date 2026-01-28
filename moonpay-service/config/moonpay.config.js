@@ -35,6 +35,9 @@ module.exports = {
     
     // URLs de redirection
     redirectUrl: process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:2500',
+
+    // Tag XRPL pour identifier les achats MoonPay on-chain (fallback XRP)
+    walletAddressTag: process.env.MOONPAY_TAG_XRP || process.env.MOONPAY_TAG || '589',
   },
 
   // MongoDB configuration

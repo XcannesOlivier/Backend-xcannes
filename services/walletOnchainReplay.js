@@ -4,16 +4,24 @@ const {
   inferXcannesMemoType,
   validateXcannesMemoPayload,
 } = require('../utils/xcannesMemoSchemas');
+const { recordMemoMetric } = require('../utils/memoMetrics');
+
+function decodeHexToUtf8Detailed(hex) {
+  const raw = String(hex || '').trim();
+  if (!raw) return { ok: false, value: '', reason: 'empty' };
+  if (!/^[0-9A-Fa-f]+$/.test(raw) || raw.length % 2 !== 0) {
+    return { ok: false, value: '', reason: 'invalid_hex' };
+  }
+  try {
+    return { ok: true, value: Buffer.from(raw, 'hex').toString('utf8'), reason: null };
+  } catch {
+    return { ok: false, value: '', reason: 'decode_error' };
+  }
+}
 
 function decodeHexToUtf8(hex) {
-  const raw = String(hex || '').trim();
-  if (!raw) return '';
-  if (!/^[0-9A-Fa-f]+$/.test(raw) || raw.length % 2 !== 0) return '';
-  try {
-    return Buffer.from(raw, 'hex').toString('utf8');
-  } catch {
-    return '';
-  }
+  const result = decodeHexToUtf8Detailed(hex);
+  return result.value;
 }
 
 function decodeMemoFieldHex(value) {
@@ -50,19 +58,42 @@ function extractXcannesMemoEntries(memos, options = {}) {
     const memo = entry?.Memo || entry?.memo || null;
     if (!isXcannesMemo(memo, options)) continue;
 
-    const text = decodeHexToUtf8(memo.MemoData);
-    if (!text) continue;
+    const decoded = decodeHexToUtf8Detailed(memo.MemoData);
+    if (!decoded.ok || !decoded.value) {
+      if (decoded.reason === 'empty') {
+        recordMemoMetric('memo_decode_empty');
+      } else if (decoded.reason === 'decode_error') {
+        recordMemoMetric('memo_decode_error');
+      } else {
+        recordMemoMetric('memo_decode_invalid_hex');
+      }
+      continue;
+    }
+    const text = decoded.value;
     const trimmed = text.trim();
-    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) continue;
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+      recordMemoMetric('memo_json_invalid');
+      continue;
+    }
 
     try {
       const payload = JSON.parse(trimmed);
-      if (!payload) continue;
+      if (!payload) {
+        recordMemoMetric('memo_json_invalid');
+        continue;
+      }
       const validation = validateXcannesMemoPayload(payload, {
         mode: 'parse',
         allowLegacy: options.allowLegacySchema !== false,
       });
-      if (!validation.ok) continue;
+      if (!validation.ok) {
+        recordMemoMetric('memo_schema_invalid');
+        continue;
+      }
+      if (validation.legacy) {
+        recordMemoMetric('memo_legacy_accepted');
+      }
+      recordMemoMetric('memo_parsed_ok');
       entries.push({
         type: validation.type,
         payload: validation.payload,
@@ -73,6 +104,7 @@ function extractXcannesMemoEntries(memos, options = {}) {
         memoFormat: decodeMemoFieldHex(memo.MemoFormat),
       });
     } catch {
+      recordMemoMetric('memo_json_invalid');
       continue;
     }
   }
@@ -89,6 +121,8 @@ function findXcannesMemoByType(memos, desiredType, options = {}) {
 function normalizeCurrencyCode(code) {
   return String(code || '').trim().toUpperCase();
 }
+
+const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD', 'XCS']);
 
 function parseNumber(value) {
   const num = Number.parseFloat(value);
@@ -271,8 +305,10 @@ function applyConversionMemo(state, payload, meta = {}, options = {}) {
   if (!Number.isFinite(debitAmount)) {
     if (Number.isFinite(amountBase) && Number.isFinite(fxRate)) {
       debitAmount = amountBase * fxRate;
-    } else {
+    } else if (XRPL_ASSET_CODES.has(base) && XRPL_ASSET_CODES.has(quote)) {
       debitAmount = amountRlusd;
+    } else {
+      return false;
     }
   }
 
@@ -399,6 +435,46 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
   return false;
 }
 
+function applyMoonpayMemo(state, payload, meta = {}, options = {}) {
+  if (!payload) return false;
+  const side = String(payload?.side || '').trim().toLowerCase();
+  if (side !== 'buy' && side !== 'sell') return false;
+
+  const payloadCurrency = normalizeCurrencyCode(payload?.currencyCode || payload?.currency);
+  const amountRlusd = Number.isFinite(parseNumber(payload?.amountRlusd))
+    ? parseNumber(payload?.amountRlusd)
+    : parseNumber(meta?.amountRlusd);
+  if (!Number.isFinite(amountRlusd) || amountRlusd <= 0) return false;
+
+  if (typeof options.emitMovement === 'function') {
+    const kind = side === 'buy' ? 'MOONPAY_BUY' : 'MOONPAY_SELL';
+    const fromCurrencyCode =
+      side === 'buy' ? 'FIAT' : payloadCurrency || 'RLUSD';
+    const toCurrencyCode =
+      side === 'buy' ? payloadCurrency || 'RLUSD' : 'FIAT';
+    const movement = buildMovement({
+      kind,
+      fromCurrencyCode,
+      toCurrencyCode,
+      amountRlusd,
+      fxRate: null,
+      fxSource: null,
+      note: payload?.provider || null,
+      meta,
+    });
+    if (movement && payloadCurrency) {
+      const displayAmount = parseNumber(payload?.amount);
+      if (Number.isFinite(displayAmount) && displayAmount > 0) {
+        movement.displayAmount = displayAmount;
+        movement.displayCurrencyCode = payloadCurrency;
+      }
+    }
+    if (movement) options.emitMovement(movement);
+  }
+
+  return true;
+}
+
 function resolveAllocationActionSign(action) {
   const normalized = String(action || '').trim().toLowerCase();
   if (normalized === 'allocate') return 1;
@@ -478,6 +554,7 @@ function applyMemoEntry(state, entry, meta = {}, options = {}) {
   if (entry.type === 'conversion') return applyConversionMemo(state, entry.payload, meta, options);
   if (entry.type === 'payreq') return applyPayreqMemo(state, entry.payload, meta, options);
   if (entry.type === 'allocation_adjust') return applyAllocationAdjustMemo(state, entry.payload, meta, options);
+  if (entry.type === 'moonpay') return applyMoonpayMemo(state, entry.payload, meta, options);
   return false;
 }
 
@@ -643,7 +720,34 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
       txHash: txHash || null,
       direction: tx?.direction ? String(tx.direction).trim().toLowerCase() : null,
       createdAt: tx?.createdAt || null,
+      amountRlusd: Number.isFinite(Number.parseFloat(tx?.amountRlusd))
+        ? Number.parseFloat(tx.amountRlusd)
+        : null,
+      moonpayTag: Boolean(tx?.moonpayTag),
     };
+
+    const hasMoonpayMemo = entries.some((entry) => entry.type === 'moonpay');
+    if (
+      meta.moonpayTag &&
+      meta.direction === 'receive' &&
+      !hasMoonpayMemo &&
+      typeof options.emitMovement === 'function'
+    ) {
+      const amountRlusd = parseNumber(meta?.amountRlusd);
+      if (Number.isFinite(amountRlusd) && amountRlusd > 0) {
+        const movement = buildMovement({
+          kind: 'MOONPAY_BUY',
+          fromCurrencyCode: 'FIAT',
+          toCurrencyCode: 'RLUSD',
+          amountRlusd,
+          fxRate: null,
+          fxSource: null,
+          note: 'moonpay',
+          meta,
+        });
+        if (movement) options.emitMovement(movement);
+      }
+    }
 
     for (const entry of entries) {
       applyMemoEntry(state, entry, meta, {
@@ -685,6 +789,7 @@ module.exports = {
   applyCurrencyLineMemo,
   applyConversionMemo,
   applyPayreqMemo,
+  applyMoonpayMemo,
   applyAllocationAdjustMemo,
   applyMemoEntry,
   computeReplayInvariants,

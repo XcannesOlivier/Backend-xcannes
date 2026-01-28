@@ -19,6 +19,7 @@ Note: les schemas/version des memos sont centralises dans `utils/xcannesMemoSche
 
 
 Note: aujourd hui, si le nom manque, les boutons Send/Receive/Convert/Buy-Sell sont bloques. A modifier: garder Buy-Sell (achat/vente fiat) accessible, et bloquer le reste.
+Note: MoonPay buy ajoute un DestinationTag (589 pour XRP, 590 pour RLUSD); MoonPay sell ajoute un memo moonpay avec devise/montant.
 Note: la CSP est ajoutee en mode report-only pour l instant. On l activera plus tard en mode bloquant.
 Note: si on passe au WebSocket XUMM, la CSP doit autoriser les WebSocket (connect-src wss:/ws:).
 Note: on prevoit de passer a WebSocket XUMM pour eviter le polling trop frequent sur /xumm/check.
@@ -32,6 +33,8 @@ Parcours conversion (allocation RLUSD)
 5) L ecran se rafraichit avec les nouveaux soldes.
 Note: la conversion est interne; sur XRPL on ne voit que le paiement des frais, le memo sert de preuve.
 Note: pour XRP/XCS <-> RLUSD, on passe par le DEX (`/dex/orders/preview` -> `/dex/orders` -> `/dex/orders/confirm`).
+Note: pour les conversions entre actifs XRPL (XRP, RLUSD, XCS), pas de spread (hors frais XRPL).
+Si un memo conversion est emis, amountRlusdGross et amountBase/fxRate peuvent etre omis; hors XRPL, au moins l un des deux est requis.
 Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 108.5, amountRlusd: 108.5, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.5, spreadTier: "A" }.
 
 Parcours deconnexion (simple)

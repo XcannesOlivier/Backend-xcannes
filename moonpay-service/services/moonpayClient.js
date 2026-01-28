@@ -122,6 +122,11 @@ class MoonPayClient {
       showWalletAddressForm: 'false',
     };
 
+    const walletAddressTag = options.walletAddressTag ?? config.moonpay.walletAddressTag;
+    if (walletAddressTag != null && walletAddressTag !== '') {
+      params.walletAddressTag = String(walletAddressTag);
+    }
+
     // Ajouter le montant si spécifié
     if (!baseCurrencyCode) {
       throw new Error('baseCurrencyCode is required for MoonPay buy');

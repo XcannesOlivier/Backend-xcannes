@@ -211,6 +211,25 @@ Changements
 Nettoyage
 - Aucun impact sur l etat wallet (replay on-chain inchangé).
 
+Addendum 2026-01-28 - securite memo (encodage/decodage)
+Changements
+- Encodage/decodage memo renforce avec gestion d erreurs (hex/JSON/schema) et compteurs agreges.
+- Logs JSON periodiques pour suivre les rejets/acceptations de memos (backend + frontend).
+
+Nettoyage
+- Aucun changement du format memo on-chain.
+
+Addendum 2026-01-28 - MoonPay + fenetre 13 mois
+Changements
+- MoonPay buy: ajout des tags XRPL (589 pour XRP, 590 pour RLUSD) lors de la generation d URL MoonPay.
+- MoonPay sell: memo explicite avec devise/montant (currencyCode, amount, amountRlusd).
+- Replay: detection buy par tag (RLUSD) et sell par memo moonpay.
+- UI: onglet XRPL affiche "MoonPay buy/sell" avec montant; releve devise utilise montant/solde et stoppe le calcul au moment du sell.
+- Historique API: since par defaut = 13 mois pour `/wallet/statement`, `/wallet/xrpl/payments` et `/wallet/label`.
+
+Nettoyage
+- Aucun code mort supprime a ce stade.
+
 Etat final (resume)
 - Source de verite: memos XRPL (on-chain).
 - `/wallet/statement` et `/wallet/xrpl/payments` en on-chain direct.

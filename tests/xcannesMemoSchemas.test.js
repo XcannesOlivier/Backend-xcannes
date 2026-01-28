@@ -50,6 +50,38 @@ test('payreq memo requires origin in create mode', () => {
   assert.ok(result.errors.includes('payreq.origin'));
 });
 
+test('payreq memo accepts manual/spread origins in create mode', () => {
+  for (const origin of ['manual', 'spread']) {
+    const payload = {
+      xcannes: 'payreq',
+      schema: 'xcannes-payreq-v1',
+      v: 1,
+      origin,
+      targetCurrencyCode: 'EUR',
+      amountRlusd: 10,
+    };
+
+    const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+    assert.equal(result.ok, true);
+    assert.equal(result.payload.origin, origin);
+  }
+});
+
+test('payreq memo rejects unknown origin in create mode', () => {
+  const payload = {
+    xcannes: 'payreq',
+    schema: 'xcannes-payreq-v1',
+    v: 1,
+    origin: 'foo',
+    targetCurrencyCode: 'EUR',
+    amountRlusd: 10,
+  };
+
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('payreq.origin'));
+});
+
 test('payreq legacy payload is accepted in parse mode', () => {
   const payload = {
     targetCurrencyCode: 'EUR',
@@ -77,6 +109,35 @@ test('conversion memo rejects non-positive amountRlusd', () => {
   const result = validateXcannesMemoPayload(payload, { mode: 'create' });
   assert.equal(result.ok, false);
   assert.ok(result.errors.includes('conversion.amountRlusd'));
+});
+
+test('conversion memo rejects missing gross and base/fxRate for non-XRPL pair', () => {
+  const payload = {
+    xcannes: 'conversion',
+    schema: 'xcannes-convert-v1',
+    v: 1,
+    base: 'EUR',
+    quote: 'USD',
+    amountRlusd: 12,
+  };
+
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('conversion.amountRlusdGross'));
+});
+
+test('conversion memo allows missing gross/base/fxRate for XRPL assets', () => {
+  const payload = {
+    xcannes: 'conversion',
+    schema: 'xcannes-convert-v1',
+    v: 1,
+    base: 'XRP',
+    quote: 'XCS',
+    amountRlusd: 5,
+  };
+
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, true);
 });
 
 test('allocation_adjust adjustments array validates each entry', () => {
@@ -108,6 +169,7 @@ test('builders return normalized payloads', () => {
     base: 'EUR',
     quote: 'USD',
     amountRlusd: 12,
+    amountRlusdGross: 12,
   });
   assert.equal(conversion.schema, 'xcannes-convert-v1');
 

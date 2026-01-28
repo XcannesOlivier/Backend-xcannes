@@ -97,6 +97,14 @@ function resolveReturnUrl(candidate) {
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
 const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
+const MOONPAY_TAG_XRP_RAW = process.env.MOONPAY_TAG_XRP || process.env.MOONPAY_TAG;
+const MOONPAY_TAG_RLUSD_RAW = process.env.MOONPAY_TAG_RLUSD;
+const MOONPAY_TAG_XRP = Number.isFinite(Number.parseInt(MOONPAY_TAG_XRP_RAW, 10))
+  ? Number.parseInt(MOONPAY_TAG_XRP_RAW, 10)
+  : 589;
+const MOONPAY_TAG_RLUSD = Number.isFinite(Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10))
+  ? Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10)
+  : 590;
 const DEFAULT_XCS_ISSUER =
   (settings.pairs || []).find((p) => p.base === 'XCS' && (p.issuer || p.baseIssuer))?.issuer ||
   (settings.pairs || []).find((p) => p.base === 'XCS' && (p.issuer || p.baseIssuer))?.baseIssuer ||
@@ -947,11 +955,23 @@ function parseXrplMarkerParam(value) {
   }
 }
 
+const WALLET_HISTORY_MONTHS = 13;
+
+function computeDateMonthsAgo(months) {
+  const date = new Date();
+  const safeMonths = Number.isFinite(Number(months)) ? Number(months) : 0;
+  if (safeMonths > 0) {
+    date.setMonth(date.getMonth() - safeMonths);
+  }
+  return date;
+}
+
 async function collectRlusdMemoTransactions({
   address,
   limit,
   marker,
   maxPages,
+  sinceDate,
   fallbackLimit = 200,
   fallbackMaxPages = 5,
   maxLimit = 1000,
@@ -970,6 +990,7 @@ async function collectRlusdMemoTransactions({
   const collected = [];
   let nextMarker = parseXrplMarkerParam(marker);
   let pagesUsed = 0;
+  let stopEarly = false;
 
   while (collected.length < safeLimit && pagesUsed < safeMaxPages) {
     const pageLimit = Math.min(200, safeLimit - collected.length);
@@ -991,9 +1012,23 @@ async function collectRlusdMemoTransactions({
     for (const entry of txs) {
       const payment = parsePaymentForAddress(entry, address);
       if (!payment) continue;
+      const createdAt = payment.createdAt instanceof Date
+        ? payment.createdAt
+        : payment.createdAt
+        ? new Date(payment.createdAt)
+        : null;
+      if (sinceDate && createdAt && createdAt < sinceDate) {
+        stopEarly = true;
+        break;
+      }
       if (payment.currencyCode !== 'RLUSD') continue;
       if (RLUSD_ISSUER && payment.issuer !== RLUSD_ISSUER) continue;
-      if (!Array.isArray(payment.memos) || payment.memos.length === 0) continue;
+      const hasMemos = Array.isArray(payment.memos) && payment.memos.length > 0;
+      const hasMoonpayTag =
+        Number.isFinite(MOONPAY_TAG_RLUSD) &&
+        Number.isFinite(payment.destinationTag) &&
+        payment.destinationTag === MOONPAY_TAG_RLUSD;
+      if (!hasMemos && !hasMoonpayTag) continue;
 
       collected.push({
         txHash: payment.txHash,
@@ -1001,6 +1036,9 @@ async function collectRlusdMemoTransactions({
         memos: payment.memos,
         direction: payment.direction,
         createdAt: payment.createdAt || null,
+        amountRlusd: Number.isFinite(payment.value) ? payment.value : null,
+        destinationTag: payment.destinationTag ?? null,
+        moonpayTag: hasMoonpayTag,
       });
 
       if (collected.length >= safeLimit) break;
@@ -1008,7 +1046,11 @@ async function collectRlusdMemoTransactions({
 
     pagesUsed += 1;
     nextMarker = response?.result?.marker || null;
-    if (!nextMarker || txs.length === 0) break;
+    if (stopEarly || !nextMarker || txs.length === 0) break;
+  }
+
+  if (stopEarly) {
+    nextMarker = null;
   }
 
   return {
@@ -1026,8 +1068,10 @@ async function buildOnchainReplayPayload({
   marker,
   maxPages,
   currencyCode,
+  sinceDate,
 } = {}) {
   const normalizedCurrency = currencyCode ? normalizeCurrencyCode(currencyCode) : null;
+  const resolvedSinceDate = sinceDate || computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
 
   const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
     command: 'account_lines',
@@ -1049,6 +1093,7 @@ async function buildOnchainReplayPayload({
     limit,
     marker,
     maxPages,
+    sinceDate: resolvedSinceDate,
     fallbackLimit: 200,
     fallbackMaxPages: 5,
   });
@@ -1143,7 +1188,9 @@ async function buildOnchainCurrencyLinesPayload({
   limit,
   marker,
   maxPages,
+  sinceDate,
 } = {}) {
+  const resolvedSinceDate = sinceDate || computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
   const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
     command: 'account_lines',
     account: address,
@@ -1160,6 +1207,7 @@ async function buildOnchainCurrencyLinesPayload({
     limit,
     marker,
     maxPages,
+    sinceDate: resolvedSinceDate,
     fallbackLimit: 2000,
     fallbackMaxPages: 20,
     maxLimit: 20000,
@@ -1752,11 +1800,13 @@ app.get('/wallet/label', rateLimiters.walletCurrencyLines, requireWalletSession,
   }
 
   try {
+    const sinceDate = computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
     const { collected } = await collectRlusdMemoTransactions({
       address,
       limit: req.query?.limit,
       marker: req.query?.marker,
       maxPages: req.query?.maxPages,
+      sinceDate,
       fallbackLimit: 200,
       fallbackMaxPages: 5,
     });
@@ -2030,12 +2080,14 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSess
   }
 
   try {
+    const sinceDate = computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
     const payload = await buildOnchainReplayPayload({
       address,
       currencyCode: normalizedCurrency,
       limit,
       marker: req.query?.marker ?? cursor,
       maxPages: req.query?.maxPages,
+      sinceDate,
     });
     return res.json({ source: 'onchain', ...payload });
   } catch (error) {
@@ -2118,6 +2170,9 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWallet
       const safeDays = Math.min(Math.max(parsedDays, 1), 3650);
       sinceDate = new Date(Date.now() - safeDays * 24 * 3600 * 1000);
     }
+  }
+  if (!sinceDate) {
+    sinceDate = computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
   }
 
   try {
