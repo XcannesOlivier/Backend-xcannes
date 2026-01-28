@@ -295,6 +295,69 @@ test('replayWalletTransactionsDetailed tracks pending payreq and consumes on all
   assert.ok(Math.abs(result.pending[0].amountRlusd - 20) < 1e-9);
 });
 
+test('replayWalletTransactionsDetailed keeps payreq pending when line deactivated before receive', () => {
+  const txs = [
+    {
+      txHash: 'HPD1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'HPD2',
+      ledgerIndex: 2,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'delete',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'HPD3',
+      ledgerIndex: 3,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 42,
+        displayAmount: 38,
+        displayCurrencyCode: 'EUR',
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs);
+  const eur = result.state.lines.get('EUR');
+  assert.ok(eur);
+  assert.equal(eur.active, false);
+  assert.equal(eur.allocatedRlusd, 0);
+  assert.equal(result.pending.length, 1);
+  assert.equal(result.pending[0].currencyCode, 'EUR');
+  assert.equal(result.pending[0].amountRlusd, 42);
+  const paymentIn = result.movements.find((m) => m.kind === 'PAYMENT_IN');
+  assert.equal(paymentIn, undefined);
+  const pendingMovement = result.movements.find((m) => m.kind === 'PAYMENT_IN_PENDING');
+  assert.ok(pendingMovement);
+  assert.equal(pendingMovement.fromCurrencyCode, 'RLUSD');
+  assert.equal(pendingMovement.toCurrencyCode, 'RLUSD');
+  assert.equal(pendingMovement.amountRlusd, 42);
+  assert.equal(pendingMovement.targetCurrencyCode, 'EUR');
+  assert.equal(pendingMovement.displayAmount, 38);
+  assert.equal(pendingMovement.displayCurrencyCode, 'EUR');
+  assert.equal(pendingMovement.allocationStatus, 'pending');
+  assert.equal(pendingMovement.lineActiveAtTx, false);
+});
+
 test('replayWalletTransactionsDetailed emits CONVERSION movement', () => {
   const txs = [
     {
@@ -441,4 +504,110 @@ test('replayWalletTransactions applies allocation_adjust adjustments array', () 
   assert.ok(usd);
   assert.equal(eur.allocatedRlusd, 40);
   assert.equal(usd.allocatedRlusd, 15);
+});
+
+test('replayWalletTransactions tracks last* on state changes only (option B)', () => {
+  const txs = [
+    {
+      txHash: 'L1',
+      ledgerIndex: 1,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'L2',
+      ledgerIndex: 2,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'delete',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'L3',
+      ledgerIndex: 3,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'payreq',
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 25,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  assert.ok(eur);
+  assert.equal(eur.active, false);
+  assert.equal(eur.allocatedRlusd, 0);
+  assert.equal(eur.lastLedgerIndex, 2);
+  assert.equal(eur.lastTxHash, 'L2');
+});
+
+test('replayWalletTransactions updates last* for conversion base and quote', () => {
+  const txs = [
+    {
+      txHash: 'C10',
+      ledgerIndex: 10,
+      memos: buildMemo({
+        xcannes: 'conversion',
+        schema: 'xcannes-convert-v1',
+        v: 1,
+        base: 'EUR',
+        quote: 'USD',
+        amountRlusd: 90,
+        amountRlusdGross: 100,
+        fxRate: 1.1,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  const usd = state.lines.get('USD');
+  assert.ok(eur);
+  assert.ok(usd);
+  assert.equal(eur.lastLedgerIndex, 10);
+  assert.equal(eur.lastTxHash, 'C10');
+  assert.equal(usd.lastLedgerIndex, 10);
+  assert.equal(usd.lastTxHash, 'C10');
+});
+
+test('replayWalletTransactions updates last* for allocation_adjust adjustments', () => {
+  const txs = [
+    {
+      txHash: 'A10',
+      ledgerIndex: 5,
+      memos: buildMemo({
+        xcannes: 'allocation_adjust',
+        schema: 'xcannes-allocation-v1',
+        v: 1,
+        action: 'allocate',
+        adjustments: [
+          { currencyCode: 'EUR', amountRlusd: 10 },
+          { currencyCode: 'MXN', amountRlusd: 5 },
+        ],
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  const mxn = state.lines.get('MXN');
+  assert.ok(eur);
+  assert.ok(mxn);
+  assert.equal(eur.lastLedgerIndex, 5);
+  assert.equal(eur.lastTxHash, 'A10');
+  assert.equal(mxn.lastLedgerIndex, 5);
+  assert.equal(mxn.lastTxHash, 'A10');
 });

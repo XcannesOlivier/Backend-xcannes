@@ -88,7 +88,7 @@ XRPL (account_tx full history)
    - Documentation finale + suppression code DB obsolete.
 
 ## Sources code (audit)
-- `services/apiServer.js` (endpoints `/wallet/statement`, `/wallet/xrpl/payments`, allocations, conversions, pending)
+- `services/apiServer.js` (endpoints `/wallet/statement`, `/wallet/xrpl/payments`, allocations, conversions)
 - `services/walletStatement.js` (calculs de delta et running balance)
 - `Xcannes-/src/components/wallet/modals/WalletDashboardStatementModals.jsx` (chargement UI)
 - `Xcannes-/src/components/wallet/statements/GlobalStatement.jsx`
@@ -125,9 +125,7 @@ Champs observees:
 3. **Replay paiements RLUSD**
    - `PAYMENT_IN` pour paiement entrant attribue a une ligne active.
    - `PAYMENT_OUT` pour paiement sortant debite sur une ligne.
-   - si la ligne cible est inactive: pending derive du replay (payreq).
-4. **Activation pending (on-chain)**
-   - activation via une tx avec memos `currency_line` + `allocation_adjust` (plus d endpoint DB).
+   - si la ligne cible est inactive: mouvement RLUSD `PAYMENT_IN_PENDING` (trace "ligne inactive").
 
 ## Releve global
 ### API

@@ -1218,79 +1218,6 @@ function enforceOnchainInvariant(payload, res, { action } = {}) {
   return true;
 }
 
-function summarizePendingAllocations(pendingEntries = []) {
-  const grouped = new Map();
-  let totalCount = 0;
-  let totalAmountRlusd = 0;
-
-  pendingEntries.forEach((entry) => {
-    const code = normalizeCurrencyCode(entry?.currencyCode);
-    if (!code) return;
-
-    const amount = Number(entry?.amountRlusd ?? 0);
-    if (!Number.isFinite(amount) || amount <= 0) return;
-
-    totalCount += 1;
-    totalAmountRlusd += amount;
-
-    const existing = grouped.get(code) || {
-      currencyCode: code,
-      count: 0,
-      totalAmountRlusd: 0,
-      totalDisplayAmount: 0,
-      displayAmountCount: 0,
-      displayCurrencyCode: code,
-      fxRate: null,
-      fxSource: null,
-      latestAt: null,
-    };
-
-    const displayAmount = Number(entry?.displayAmount);
-    if (Number.isFinite(displayAmount)) {
-      existing.totalDisplayAmount += displayAmount;
-      existing.displayAmountCount += 1;
-      if (entry?.displayCurrencyCode) {
-        existing.displayCurrencyCode = normalizeCurrencyCode(entry.displayCurrencyCode) || existing.displayCurrencyCode;
-      }
-    }
-
-    existing.totalAmountRlusd += amount;
-    existing.count += 1;
-
-    const createdAt = entry?.createdAt ? new Date(entry.createdAt) : null;
-    if (!existing.latestAt || (createdAt && createdAt > existing.latestAt)) {
-      existing.latestAt = createdAt;
-      const fxRate = Number(entry?.fxRate);
-      existing.fxRate = Number.isFinite(fxRate) && fxRate > 0 ? fxRate : existing.fxRate;
-      existing.fxSource = entry?.fxSource || existing.fxSource;
-      if (entry?.displayCurrencyCode) {
-        existing.displayCurrencyCode = normalizeCurrencyCode(entry.displayCurrencyCode) || existing.displayCurrencyCode;
-      }
-    }
-
-    grouped.set(code, existing);
-  });
-
-  const pending = Array.from(grouped.values())
-    .map((entry) => ({
-      currencyCode: entry.currencyCode,
-      count: entry.count,
-      totalAmountRlusd: entry.totalAmountRlusd,
-      totalDisplayAmount: entry.displayAmountCount > 0 ? entry.totalDisplayAmount : null,
-      displayCurrencyCode: entry.displayAmountCount > 0 ? entry.displayCurrencyCode : null,
-      fxRate: entry.fxRate || null,
-      fxSource: entry.fxSource || null,
-      latestAt: entry.latestAt || null,
-    }))
-    .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
-
-  return {
-    totalCount,
-    totalAmountRlusd,
-    pending,
-  };
-}
-
 async function touchWalletAddress(walletDb, address) {
   if (!walletDb || !address) return;
   try {
@@ -2317,50 +2244,6 @@ app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWa
   } catch (error) {
     console.error('❌ wallet/currency-lines DELETE failed', error);
     res.status(500).json({ error: 'Failed to delete wallet currency line' });
-  }
-});
-
-// -------------------------------------------------------------------
-// Wallet pending allocations (payments received before activation)
-// -------------------------------------------------------------------
-
-app.get('/wallet/pending-allocations', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
-  const { address } = req.query;
-  if (!address) {
-    return res.status(400).json({ error: 'Missing address parameter' });
-  }
-  if (!isValidXrplAddress(address)) {
-    return res.status(400).json({ error: 'Invalid XRPL address format' });
-  }
-
-  try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-    await touchWalletAddressIfAuthenticated(req, walletDb, address);
-
-    const { collected } = await collectRlusdMemoTransactions({
-      address,
-      limit: req.query.limit,
-      marker: req.query.marker,
-      maxPages: req.query.maxPages,
-      fallbackLimit: 1000,
-      fallbackMaxPages: 10,
-    });
-
-    const { pending: pendingEntries } = replayWalletTransactionsDetailed(collected);
-    const summary = summarizePendingAllocations(pendingEntries);
-
-    res.json({
-      address,
-      totalCount: summary.totalCount,
-      totalAmountRlusd: summary.totalAmountRlusd,
-      pending: summary.pending,
-    });
-  } catch (error) {
-    console.error('❌ wallet/pending-allocations GET failed', error);
-    res.status(500).json({ error: 'Failed to fetch pending allocations' });
   }
 });
 

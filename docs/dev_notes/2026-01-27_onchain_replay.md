@@ -99,17 +99,10 @@ Etape 10 - suppression wallet_movements
 Changements
 - Suppression des ecritures `wallet_movements` (API + worker XRPL).
 - Suppression des indexes `wallet_movements` dans l initialisation Mongo.
-- Nettoyage des mouvements DB lors des activations pending et conversions.
+- Nettoyage des mouvements DB lors des activations et conversions.
 
 Nettoyage
 - Retrait du code mort lie aux mouvements DB.
-
-Etape 11 - nettoyage pending allocations
-Changements
-- Suppression du champ `movementId` dans `wallet_pending_allocations` (plus lie aux anciens releves DB).
-
-Nettoyage
-- Nettoyage des traces DB restantes associees aux anciens releves.
 
 Phase 4 - ledger tab on-chain
 
@@ -122,19 +115,17 @@ Changements
 Nettoyage
 - Suppression des references DB aux anciens paiements ledger.
 
-Phase 5 - pending allocations on-chain
+Phase 5 - trace RLUSD pending (sans endpoint)
 
-Etape 13 - pending allocations derivees du replay
+Etape 13 - payment_in_pending via replay
 Changements
-- Les "pending allocations" sont maintenant derivees on-chain (replay des memos payreq) au lieu d une collection Mongo.
-- Le replay emet des pending pour payreq sur ligne inactive et les consomme quand une allocation_adjust alloue la ligne.
-- `/wallet/pending-allocations` calcule le regroupement a partir du replay on-chain.
-- L UI declenche une seule tx d activation avec 2 memos (currency_line + allocation_adjust) pour solder le pending.
+- Le replay emet un mouvement RLUSD `PAYMENT_IN_PENDING` quand un payreq arrive sur ligne inactive.
+- Le relevé RLUSD expose la trace "ligne inactive" (targetCurrencyCode, displayAmount, displayCurrencyCode, origin).
 
 Nettoyage
-- Suppression de l endpoint POST `/wallet/pending-allocations/activate` et du stockage `wallet_pending_allocations`.
 - Le worker XRPL n enregistre plus de pending en DB; indexes Mongo supprimes.
 - Ajustement des tests replay pour couvrir le pending on-chain.
+- Test replay: payreq recu apres suppression de la ligne => pending (pas d allocation).
 
 Phase 6 - label on-chain
 
@@ -214,6 +205,6 @@ Nettoyage
 Etat final (resume)
 - Source de verite: memos XRPL (on-chain).
 - `/wallet/statement` et `/wallet/xrpl/payments` en on-chain direct.
-- Suppression des collections DB historiques liees aux releves et pending.
+- Suppression des collections DB historiques liees aux releves.
 - Suppression du worker XRPL et des collections d events/fees associees.
 - Les actions sensibles sont bloquees si l invariant on-chain est casse.

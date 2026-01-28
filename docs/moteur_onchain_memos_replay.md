@@ -21,7 +21,7 @@ Ce qui est on-chain vs DB (etat actuel)
   - `/wallet/label`, `/wallet/currency-lines`, `/wallet/convert`
   - `/wallet/statement` (releve global + par devise)
   - `/wallet/xrpl/payments` (ledger)
-  - pending allocations derivees du replay (pas de stockage)
+  - trace RLUSD "PAYMENT_IN_PENDING" derivee du replay (pas d endpoint)
   - `totalConversionFeesRlusd` et invariants derives du replay + `account_lines`
 - DB (hors etat wallet):
   - sessions + meta adresses (ex: `wallet_addresses` pour lastSeen/session)
@@ -137,6 +137,15 @@ Regles d application (precises)
 - wallet_label:
   - le dernier memo gagne (label = payload.label)
 
+- lastLedgerIndex / lastTxHash (par ligne):
+  - mis a jour uniquement quand la ligne change d etat:
+    - currency_line activate/delete
+    - allocation_adjust allocate/deallocate
+    - conversion (base/quote touches)
+    - payreq send/receive **uniquement si** allocation appliquee (ligne active)
+  - **pas** de mise a jour lors d un payreq recu sur ligne inactive
+    (pas d allocation, donc pas de changement d etat)
+
 - currency_line activate/delete:
   - activate: line.active = true (ne change pas l allocation)
   - delete: line.active = false (allocation supposee a 0)
@@ -152,7 +161,10 @@ Regles d application (precises)
 - payreq / manual (paiement RLUSD avec memo):
   - si la transaction est receive:
     - si ligne active: crediter amountRlusd sur targetCurrencyCode
-    - sinon: rester en RLUSD (pool), et proposer l activation de la ligne cible via l UI
+    - sinon: rester en RLUSD (pool)
+      - generer un mouvement de relevé RLUSD "PAYMENT_IN_PENDING" (credit RLUSD)
+        avec metadata: targetCurrencyCode, displayAmount, displayCurrencyCode, origin,
+        lineActiveAtTx=false (trace "ligne inactive" pour l UI)
   - si la transaction est send:
     - debiter amountRlusd de la ligne targetCurrencyCode
     - si origin = "spread", considerer comme frais (pas de credit en face)
@@ -166,16 +178,13 @@ Calculs de sortie
 - invariant: totalAllocatedRlusd <= rlusdOnChain (sinon etat invalide)
 - enforcement: les actions sensibles sont bloquees si l invariant est casse (deficit on-chain).
 
-Reception sans ligne active (pending derivees du replay, pas de DB)
+Reception sans ligne active (trace RLUSD pending, pas d endpoint)
 - Si un paiement RLUSD avec memo XCANNES cible une devise dont la ligne n est pas active:
   - Le montant reste en RLUSD (pool), aucune allocation n est creee.
-  - L app detecte la devise cible (targetCurrencyCode) et ouvre un modal:
-    "Voulez-vous activer la ligne {{DEV}} ?"
-    - Si NON: rien ne change, le montant reste en RLUSD.
-    - Si OUI: l app declenche la transaction d activation (1 RLUSD + memo currency_line/activate).
-      Ensuite, l app peut re-crediter automatiquement la ligne a partir des transactions recues
-      (le memo payreq contient deja la devise et le montant).
-      Option: utiliser allocation_adjust pour ancrer l ajustement en on-chain.
+  - Relevé RLUSD: ajouter une ligne "credit RLUSD (ligne inactive)" basee sur le memo
+    (targetCurrencyCode, displayAmount, displayCurrencyCode, origin).
+  - Important: aucune re-allocation retroactive; le pending reste en RLUSD
+    tant qu une allocation_adjust explicite n est pas rejouee.
 
 Reconciliation (depense RLUSD hors XCANNES / sans memo)
 - Principe: un paiement RLUSD sans memo reduit seulement rlusdOnChain (pool), sans toucher aux lignes.

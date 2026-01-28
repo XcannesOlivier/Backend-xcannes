@@ -12,6 +12,11 @@ function movementDeltaForCurrency(movement, currencyCode) {
   const safeAmount = Number.isFinite(amount) ? amount : 0;
   if (safeAmount === 0) return 0;
 
+  const kind = normalizeCurrencyCode(movement?.kind);
+  if (kind === 'PAYMENT_IN_PENDING') {
+    return currency === 'RLUSD' ? safeAmount : 0;
+  }
+
   if (from === currency && to === currency) return 0;
   if (to === currency) return safeAmount;
   if (from === currency) return -safeAmount;
@@ -57,15 +62,26 @@ function movementToTransaction(movement) {
   const date = Number.isFinite(createdAt.getTime()) ? createdAt.toISOString().slice(0, 10) : '';
 
   let category = 'exchange';
-  if (kind === 'PAYMENT_IN') category = 'receive';
+  if (kind === 'PAYMENT_IN' || kind === 'PAYMENT_IN_PENDING') category = 'receive';
   if (kind === 'PAYMENT_OUT') category = 'send';
 
-  const description =
-    kind === 'PAYMENT_IN'
-      ? `Payment received (RLUSD → ${to || ''})`.trim()
-      : kind === 'PAYMENT_OUT'
-      ? `Payment sent (${from || ''} → RLUSD)`.trim()
-      : `Convert ${from || ''} → ${to || ''}`.trim();
+  let description = '';
+  if (kind === 'PAYMENT_IN') {
+    description = `Payment received (RLUSD → ${to || ''})`.trim();
+  } else if (kind === 'PAYMENT_IN_PENDING') {
+    const target = normalizeCurrencyCode(movement?.targetCurrencyCode);
+    const displayAmount = Number.parseFloat(movement?.displayAmount ?? 0);
+    const displayCurrency = normalizeCurrencyCode(movement?.displayCurrencyCode || target);
+    const displayLabel =
+      Number.isFinite(displayAmount) && displayAmount > 0 && displayCurrency
+        ? ` (~${displayAmount} ${displayCurrency})`
+        : '';
+    description = `Payment received (line inactive${target ? `: ${target}` : ''})${displayLabel}`.trim();
+  } else if (kind === 'PAYMENT_OUT') {
+    description = `Payment sent (${from || ''} → RLUSD)`.trim();
+  } else {
+    description = `Convert ${from || ''} → ${to || ''}`.trim();
+  }
 
   return {
     date,

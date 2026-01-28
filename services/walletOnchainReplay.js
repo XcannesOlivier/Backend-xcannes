@@ -326,6 +326,7 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
   if (direction === 'receive') {
     const line = ensureLine(state, target);
     const isActive = Boolean(line?.active);
+    const displayMeta = extractDisplayMeta(payload, target, amountRlusd);
     if (isActive) {
       adjustLineAllocation(state, target, amountRlusd, meta);
     }
@@ -343,7 +344,6 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
       if (movement) options.emitMovement(movement);
     }
     if (!isActive && typeof options.emitPending === 'function') {
-      const displayMeta = extractDisplayMeta(payload, target, amountRlusd);
       options.emitPending({
         currencyCode: target,
         amountRlusd,
@@ -356,6 +356,27 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
         ledgerIndex: Number.isFinite(meta?.ledgerIndex) ? meta.ledgerIndex : null,
         createdAt: meta?.createdAt || null,
       });
+    }
+    if (!isActive && typeof options.emitMovement === 'function') {
+      const pendingMovement = buildMovement({
+        kind: 'PAYMENT_IN_PENDING',
+        fromCurrencyCode: 'RLUSD',
+        toCurrencyCode: 'RLUSD',
+        amountRlusd,
+        fxRate: payload?.fxRate,
+        fxSource: payload?.fxSource,
+        note: payload?.note || null,
+        meta,
+      });
+      if (pendingMovement) {
+        pendingMovement.allocationStatus = 'pending';
+        pendingMovement.targetCurrencyCode = target;
+        pendingMovement.displayAmount = displayMeta.displayAmount;
+        pendingMovement.displayCurrencyCode = displayMeta.displayCurrencyCode;
+        pendingMovement.origin = payload?.origin || null;
+        pendingMovement.lineActiveAtTx = false;
+        options.emitMovement(pendingMovement);
+      }
     }
     return true;
   }
