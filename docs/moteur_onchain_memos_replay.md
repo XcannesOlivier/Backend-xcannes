@@ -27,10 +27,16 @@ Ce qui est on-chain vs DB (etat actuel)
   - sessions + meta adresses (ex: `wallet_addresses` pour lastSeen/session)
   - autres features hors scope (ex: `wallet_dex_orders`, caches market data)
 
-Sources XRPL requises
+Sources XRPL requises (scope: replay wallet XCANNES)
 - Transactions du wallet avec historique complet (account_tx full history ou indexer).
 - account_lines pour le solde RLUSD on-chain (source de verite du pool RLUSD).
 - Liste des wallets XCANNES (activation/spread) + issuers (RLUSD, XCS).
+
+Hors replay (etat natif XRPL)
+- account_info (activation wallet + reserve XRP).
+- account_lines (etat des trustlines RLUSD/XCS et autres actifs XRPL).
+
+Hors scope replay: donnees marche (charts/live/trades) qui restent sur le systeme actuel.
 
 Donnees internes reconstruites (etat)
 - walletLabel: string

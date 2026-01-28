@@ -133,6 +133,15 @@ const XUMM_SIGNATURE_MAX_AGE_SEC = resolveIntEnv('XUMM_SIGNATURE_MAX_AGE_SEC', 3
 const XUMM_TICKET_TTL_MS = resolveIntEnv('XUMM_TICKET_TTL_MS', 10 * 60 * 1000);
 const xummTicketStore = new Map();
 const WALLET_SESSION_TTL_MS = resolveTtlEnv('WALLET_SESSION_TTL_MS', 60 * 60 * 1000);
+const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
+const WALLET_ADDRESSES_INACTIVE_TTL_MS = resolveTtlEnv(
+  'WALLET_ADDRESSES_INACTIVE_TTL_MS',
+  48 * 60 * 60 * 1000
+);
+const WALLET_ADDRESSES_CLEANUP_INTERVAL_MS = resolveTtlEnv(
+  'WALLET_ADDRESSES_CLEANUP_INTERVAL_MS',
+  60 * 60 * 1000
+);
 
 function cleanupXummTickets(now = Date.now()) {
   if (xummTicketStore.size === 0) return;
@@ -140,6 +149,29 @@ function cleanupXummTickets(now = Date.now()) {
     if (!entry || now - entry.createdAt > XUMM_TICKET_TTL_MS) {
       xummTicketStore.delete(key);
     }
+  }
+}
+
+let walletAddressesCleanupRunning = false;
+async function cleanupInactiveWalletAddresses(now = Date.now()) {
+  if (WALLET_ADDRESSES_INACTIVE_TTL_MS <= 0) return;
+  if (walletAddressesCleanupRunning) return;
+  walletAddressesCleanupRunning = true;
+  try {
+    const walletDb = await mongoClient.connectWallet();
+    if (!walletDb) return;
+    const cutoff = new Date(now - WALLET_ADDRESSES_INACTIVE_TTL_MS);
+    const result = await walletDb.collection(WALLET_ADDRESSES_COLLECTION).deleteMany({
+      lastSeenAt: { $lt: cutoff },
+      isActive: { $ne: true },
+    });
+    if (result?.deletedCount) {
+      console.log(`🧹 wallet_addresses purgés: ${result.deletedCount}`);
+    }
+  } catch (error) {
+    console.warn('⚠️ wallet_addresses cleanup failed', error?.message || error);
+  } finally {
+    walletAddressesCleanupRunning = false;
   }
 }
 
@@ -901,7 +933,7 @@ const {
   computeCurrencyLineSummary,
 } = require('./walletCurrencyLines');
 
-const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
+// WALLET_ADDRESSES_COLLECTION already defined above.
 
 const { buildCurrencyStatement } = require('./walletStatement');
 const { replayWalletTransactionsDetailed } = require('./walletOnchainReplay');
@@ -2585,6 +2617,15 @@ app.use((err, _req, res, _next) => {
   console.error('❌ API server error', err);
   res.status(500).json({ error: 'Internal server error' });
 });
+
+if (WALLET_ADDRESSES_CLEANUP_INTERVAL_MS > 0) {
+  cleanupInactiveWalletAddresses();
+  const cleanupTimer = setInterval(
+    () => cleanupInactiveWalletAddresses(),
+    WALLET_ADDRESSES_CLEANUP_INTERVAL_MS
+  );
+  if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
+}
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`✅ API Server lancé sur http://0.0.0.0:${PORT}`);

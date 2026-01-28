@@ -2,6 +2,9 @@
 
 Contexte
 - Objectif: basculer le wallet en source de verite on-chain (memos XRPL), sans dependance DB pour les relevés.
+- Note scope:
+  - `account_info` / `account_lines` = sources XRPL pour etat natif (activation, trustlines), hors replay memos.
+  - Donnees marche (tickers/trades/candles) restent sur le systeme actuel (Mongo + workers).
 
 Phase 1 - Moteur de replay
 
@@ -197,6 +200,16 @@ Changements
 
 Nettoyage
 - Aucun code DB ajoute; verification basee sur `account_lines` + replay.
+
+Phase 12 - hygiene sessions
+
+Etape 20 - purge differée wallet_addresses (48h)
+Changements
+- Ajout d un nettoyage automatique des `wallet_addresses` inactifs apres 48h.
+- Job planifie dans `services/apiServer.js` (intervalle horaire, config via env).
+
+Nettoyage
+- Aucun impact sur l etat wallet (replay on-chain inchangé).
 
 Etat final (resume)
 - Source de verite: memos XRPL (on-chain).
