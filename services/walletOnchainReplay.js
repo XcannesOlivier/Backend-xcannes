@@ -1,5 +1,9 @@
-const XCANNES_MEMO_TYPE = 'XCANNES';
-const XCANNES_MEMO_FORMAT = 'application/json';
+const {
+  XCANNES_MEMO_TYPE,
+  XCANNES_MEMO_FORMAT,
+  inferXcannesMemoType,
+  validateXcannesMemoPayload,
+} = require('../utils/xcannesMemoSchemas');
 
 function decodeHexToUtf8(hex) {
   const raw = String(hex || '').trim();
@@ -18,20 +22,7 @@ function decodeMemoFieldHex(value) {
 }
 
 function resolveXcannesMemoType(payload) {
-  if (!payload || typeof payload !== 'object') return null;
-  const markerRaw = payload?.xcannes ?? payload?.xc ?? payload?.kind ?? payload?.type ?? '';
-  const marker = String(markerRaw || '').trim().toLowerCase();
-  const schema = String(payload?.schema || '').trim().toLowerCase();
-
-  if (marker === 'wallet_label' || schema.includes('wallet-label')) return 'wallet_label';
-  if (marker === 'currency_line' || schema.includes('currency-line')) return 'currency_line';
-  if (marker === 'conversion' || marker === 'convert' || schema.includes('convert')) return 'conversion';
-  if (marker === 'allocation_adjust' || schema.includes('allocation')) return 'allocation_adjust';
-  if (marker === 'moonpay' || schema.includes('moonpay')) return 'moonpay';
-  if (marker === 'payreq' || schema.includes('payreq')) return 'payreq';
-  if (payload?.targetCurrency || payload?.targetCurrencyCode) return 'payreq';
-
-  return null;
+  return inferXcannesMemoType(payload);
 }
 
 function isXcannesMemo(memo, { allowMissingType = true } = {}) {
@@ -67,11 +58,17 @@ function extractXcannesMemoEntries(memos, options = {}) {
     try {
       const payload = JSON.parse(trimmed);
       if (!payload) continue;
-      const type = resolveXcannesMemoType(payload);
-      if (!type) continue;
+      const validation = validateXcannesMemoPayload(payload, {
+        mode: 'parse',
+        allowLegacy: options.allowLegacySchema !== false,
+      });
+      if (!validation.ok) continue;
       entries.push({
-        type,
-        payload,
+        type: validation.type,
+        payload: validation.payload,
+        schema: validation.schema,
+        version: validation.version,
+        legacy: validation.legacy,
         memoType: decodeMemoFieldHex(memo.MemoType),
         memoFormat: decodeMemoFieldHex(memo.MemoFormat),
       });

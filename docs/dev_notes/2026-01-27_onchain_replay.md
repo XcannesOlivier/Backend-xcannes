@@ -199,6 +199,15 @@ Changements
 - Ajout d un nettoyage automatique des `wallet_addresses` inactifs apres 48h.
 - Job planifie dans `services/apiServer.js` (intervalle horaire, config via env).
 
+Addendum 2026-01-28 - memos & payreq UX
+Changements
+- Centralisation des schemas memos + validation cote creation/parsing (legacy tolere au replay).
+- Ajout de tests de validation des schemas de memos.
+- Payreq: libelle/nom du beneficiaire porte par la demande off-chain (QR/code), jamais dans le memo on-chain.
+- Payreq: paiement possible via devise alternative ou pool RLUSD avec conversion interne; spread possible => 2 transactions RLUSD (frais puis paiement).
+- UI: affichage du "montant calculé" quand une devise alternative est choisie.
+- Validation nom wallet: 2 mots max, 6 lettres max par mot, lettres uniquement (pas de chiffres ni caracteres speciaux).
+
 Nettoyage
 - Aucun impact sur l etat wallet (replay on-chain inchangé).
 

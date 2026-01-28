@@ -70,6 +70,7 @@ XRPL (account_tx full history)
 ### Plan de migration (par etapes)
 1. **Spec memos unique**
    - Valider formats memos (schemas, champs obligatoires, version).
+   - Etat actuel: schemas centralises dans `utils/xcannesMemoSchemas.js`, validation cote creation (front) + parsing (backend); legacy tolere au replay.
    - Geler la logique de replay (regles deterministes).
 2. **Replay minimal (read-only)**
    - Creer un service/endpoint de replay XRPL en parallele (sans remplacer l actuel).
@@ -90,6 +91,8 @@ XRPL (account_tx full history)
 ## Sources code (audit)
 - `services/apiServer.js` (endpoints `/wallet/statement`, `/wallet/xrpl/payments`, allocations, conversions)
 - `services/walletStatement.js` (calculs de delta et running balance)
+- `utils/xcannesMemoSchemas.js` (schemas memos + validation)
+- `Xcannes-/src/utils/xrplMemo.js` (builders memo cote front)
 - `Xcannes-/src/components/wallet/modals/WalletDashboardStatementModals.jsx` (chargement UI)
 - `Xcannes-/src/components/wallet/statements/GlobalStatement.jsx`
 - `Xcannes-/src/components/wallet/statements/CurrencyStatement.jsx`

@@ -25,7 +25,7 @@ En haut de l’interface du wallet, une section affiche l’identifiant du walle
 
 L’utilisateur clique sur « Renommer ».
 
-Il saisit un nom pour son wallet, composé d’un ou deux mots maximum et maximum 6 lettres par mots, pas de chiffres , ni de caractêres spécials autorisés.
+Il saisit un nom pour son wallet, composé d’un ou deux mots maximum, 6 lettres max par mot, lettres uniquement (pas de chiffres ni de caractères spéciaux).
 
 Il valide le nom choisi.
 
@@ -34,6 +34,8 @@ L’utilisateur valide cette transaction.
 
 Cette transaction est enregistrée sur la blockchain et contient, dans son mémo, le nom du wallet choisi.cette transaction est envoyé sur le wallet de gestions de xcannes
 Cela permet d’avoir une preuve on-chain du nom attribué au wallet et de la validation associée.
+Note: les schemas/version des memos XRPL sont centralises dans `utils/xcannesMemoSchemas.js`
+(builders front dans `Xcannes-/src/utils/xrplMemo.js`) pour eviter les hardcodes.
 
 Modification du nom du wallet
 
@@ -41,7 +43,7 @@ Le nom du wallet enregistré sur la blockchain peut être modifié à tout momen
 
 Depuis l’interface du wallet, l’utilisateur clique sur « Renommer » (ou « Modifier le nom du wallet »).
 
-Il saisit un nouveau nom, composé d’un ou deux mots maximum et maximum 6 lettres par mots, pas de chiffres , ni de caractêres spécials autorisés.
+Il saisit un nouveau nom, composé d’un ou deux mots maximum, 6 lettres max par mot, lettres uniquement (pas de chiffres ni de caractères spéciaux).
 
 Il valide le changement.
 
@@ -187,13 +189,11 @@ Validation de l’envoi
 
 Xcannes génère ensuite une transaction préremplie contenant :
 
-la devise utilisée (ligne de compte sélectionnée),
+- **Cas ligne de compte locale (devises XCANNES)** : paiement RLUSD on-chain vers l’adresse XRPL du destinataire, avec un mémo `payreq` (origin=manual) qui indique la devise cible, le montant affiché, le montant RLUSD, le taux, etc.  
+- **Cas actif XRPL natif (XRP/XCS/actif trustline)** : transaction XRPL classique dans la devise sélectionnée.
 
-le montant envoyé,
-
-l’adresse XRP de destination.
-
-Le mémo de la transaction précise la ligne de compte utilisée pour l’envoi. Si le destinataire dispose également de cette ligne de compte active, les fonds reçus sont automatiquement crédités sur celle-ci.
+Le mémo de la transaction (cas ligne locale) précise la devise cible pour l’envoi. Si le destinataire dispose de cette ligne de compte active, les fonds reçus sont automatiquement crédités sur celle-ci.  
+Si un spread s’applique, une transaction de frais RLUSD précède le paiement principal.
 
 Après validation via l’application XUMM :
 
@@ -203,7 +203,11 @@ et sert de preuve on-chain de l’envoi effectué.
 
 Envoi de fonds – Smartphone
 
-Sur smartphone, l’envoi de fonds reprend les mêmes principes que sur desktop, avec une option supplémentaire.
+Sur smartphone, l’envoi de fonds reprend les mêmes principes que sur desktop :
+- **Cas ligne de compte locale (devises XCANNES)** : paiement RLUSD on-chain + mémo `payreq` (origin=manual), avec éventuelle transaction de frais si spread.
+- **Cas actif XRPL natif (XRP/XCS/actif trustline)** : transaction XRPL classique dans la devise sélectionnée.
+
+Avec une option supplémentaire :
 
 Pour la destination, deux possibilités sont proposées :
 
@@ -222,7 +226,9 @@ le montant à payer,
 
 la devise (ligne de compte) dans laquelle le paiement est attendu,
 
-le nom du wallet du bénéficiaire.
+un libellé/nom du bénéficiaire (off‑chain, pour l’UX).
+
+Note: le libellé/nom est porté par la demande (QR/code) et n’est pas envoyé on‑chain.
 
 Ces informations sont intégrées dans un QR code ou un code de demande de paiement.
 
@@ -238,7 +244,7 @@ Importer une image de QR code.
 
 Une fois le code ou l’image chargée :
 
-les informations de la demande s’affichent (montant, devise, nom du bénéficiaire),
+les informations de la demande s’affichent (montant, devise, libellé du bénéficiaire si fourni),
 
 l’utilisateur peut vérifier les détails,
 
@@ -246,9 +252,9 @@ puis valider le paiement.
 
 Validation du paiement
 
-Le paiement est effectué dans la devise demandée.
+Le paiement on-chain est un paiement RLUSD; le mémo indique la devise demandée et les paramètres techniques.
 
-La transaction générée par Xcannes inclut les informations de la demande dans le mémo (montant, devise, bénéficiaire).
+La transaction RLUSD générée par Xcannes inclut les informations techniques de la demande dans le mémo (montant RLUSD, devise cible, taux, source, note, etc.), **sans** le nom du bénéficiaire.
 
 Cas où la ligne de compte demandée n’est pas disponible
 
@@ -260,13 +266,17 @@ Xcannes peut proposer des options alternatives de paiement, par exemple :
 
 payer dans une autre devise disponible (comme EUR ou USD),
 
+payer via le pool RLUSD,
+
 selon les règles de conversion définies par la plateforme.
 
 L’utilisateur choisit alors s’il souhaite procéder au paiement avec une devise alternative ou non.
+L’UI affiche automatiquement un **montant calculé** dans la devise payeur.
 
-Si le paiement est effectué dans une devise différente de celle demandée, une conversion interne est appliquée et des frais de conversion s’appliquent (selon la catégorie de la devise de destination).
+Si le paiement est effectué dans une devise différente de celle demandée, une conversion interne est appliquée et des frais de conversion peuvent s’appliquer (selon la catégorie de la devise de destination).
 Quelle que soit la devise utilisée par le payeur, le bénéficiaire reçoit toujours le montant net dans la devise qu’il a demandée.
-La transaction RLUSD sert uniquement à payer les frais. Le mémo contient la devise payée, la devise reçue, le montant RLUSD brut, le montant RLUSD net, le montant des frais, le taux appliqué et la ligne de compte cible, pour garantir une traçabilité complète.
+Dans ce cas, il peut y avoir **2 transactions RLUSD** : une première pour régler les frais de conversion (si un spread s’applique), puis une seconde pour l’envoi de valeur au bénéficiaire. Si aucun spread ne s’applique, une seule transaction suffit.  
+Le mémo de la transaction principale contient les informations de la demande (origin=payreq, devise cible, montant affiché, montant RLUSD, taux, source, etc.) pour garantir la traçabilité.
 
 Paiement d’une demande de paiement – Smartphone
 
@@ -278,13 +288,13 @@ Il dispose également d’un champ lui permettant de saisir manuellement le code
 
 Une fois le QR code scanné ou le code saisi :
 
-les informations de la demande s’affichent (montant, devise demandée, nom du bénéficiaire),
+les informations de la demande s’affichent (montant, devise demandée, libellé du bénéficiaire si fourni),
 
 l’utilisateur peut vérifier les détails,
 
 puis valider le paiement.
 
-Les règles de conversion, de frais éventuels et de réception dans la devise demandée restent identiques à celles du parcours desktop.
+Les règles de conversion, de frais éventuels, de **montant calculé** et de réception dans la devise demandée restent identiques à celles du parcours desktop.
 
 8.Recevoir des fonds
 
@@ -352,7 +362,8 @@ via SMS, email ou messagerie,
 
 en transmettant le QR code, le code de demande, ou une présentation claire de la demande.
 
-Lors du paiement, le payeur retrouve automatiquement toutes les informations nécessaires (montant, devise, bénéficiaire), sans avoir à les saisir manuellement.
+Lors du paiement, le payeur retrouve automatiquement toutes les informations nécessaires (montant, devise, libellé du bénéficiaire), sans avoir à les saisir manuellement.
+Note: ce libellé reste off‑chain et n’est pas écrit dans le mémo XRPL.
 
 10.Utilisation des mémos pour les relevés de comptes
 

@@ -47,10 +47,10 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 - Lignes XRPL (trustlines) et lignes de compte locales (allocations RLUSD).
 - Activation d une ligne de compte via transaction de frais; la ligne apparait apres validation.
 - Conversion: signature Xumm, paiement spread RLUSD, refresh lignes apres signature.
-- Demande de paiement: selection d une devise/ligne cible, montant, note utilisateur optionnelle; memo technique payreq ajoute lors des paiements RLUSD; partage par QR ou code de paiement (copier/coller).
-- Envoi manuel (ligne de compte locale): choix d une ligne active, devise et montant; memo XCANNES avec devise/montant pour credit sur la bonne ligne chez le receveur (si la ligne n existe pas, credit en RLUSD); frais XRPL uniquement, pas de spread.
-- Paiement d une demande (payreq): scan ou collage d un code; le wallet pre-remplit devise/montant; apres paiement, le demandeur recoit les actifs dans la devise demandee (si la ligne n existe pas, credit en RLUSD); frais XRPL uniquement, pas de spread.
-- Recevoir: paiements XRPL; pour une demande payreq, le payeur passe par le code/QR dans le wallet (schema `xcannes-payreq-v1`); frais XRPL uniquement.
+- Demande de paiement: selection d une devise/ligne cible, montant, note utilisateur optionnelle; libelle/nom du beneficiaire possible dans la demande (off-chain, QR/code, pour l UX); memo technique payreq ajoute lors des paiements RLUSD (sans le libelle); partage par QR ou code de paiement (copier/coller).
+- Envoi manuel (ligne de compte locale): choix d une ligne active, devise et montant; paiement RLUSD on-chain + memo XCANNES (origin=manual) pour crediter la bonne ligne chez le receveur (si la ligne n existe pas, credit en RLUSD); si un spread FX s applique, 2 transactions RLUSD (frais puis paiement).
+- Paiement d une demande (payreq): scan ou collage d un code; le wallet pre-remplit devise/montant; le libelle/nom du beneficiaire s affiche si fourni (off-chain). Si la devise demandee n est pas active, l app peut proposer une devise alternative ou le pool RLUSD; conversion interne; spread possible selon categorie; paiement RLUSD + memo (sans libelle). Le beneficiaire recoit la devise demandee; 2 transactions RLUSD si spread.
+- Recevoir: paiements XRPL; pour une demande payreq, le payeur passe par le code/QR dans le wallet (schema `xcannes-payreq-v1`); le memo technique ne contient pas le libelle.
 - Releves globaux et par devise via endpoints `wallet/statement` + `wallet/xrpl/payments`.
 
 ## DEX / marches

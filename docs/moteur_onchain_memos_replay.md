@@ -48,6 +48,9 @@ Format memo XRPL
 - MemoType = "XCANNES" (hex)
 - MemoFormat = "application/json" (hex)
 - MemoData = JSON stringify encode en hex
+- Source unique des schemas/versioning + validation: `utils/xcannesMemoSchemas.js`
+  (front: builders dans `Xcannes-/src/utils/xrplMemo.js`).
+- Note: legacy tolere au replay (memos sans MemoType/MemoFormat ou schema/v manquants) tant que le payload permet d identifier le type.
 Exemple MemoData (JSON avant encodage hex):
 { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 108.5, amountRlusd: 108.5, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.5, spreadTier: "A" }
 
@@ -67,6 +70,7 @@ Types de memos (payload JSON)
    - champs cles:
      origin: "payreq" | "manual" | "spread"
      targetCurrencyCode, displayAmount, displayCurrencyCode, amountRlusd, fxRate, fxSource
+   - Note: targetCurrencyCode = devise demandee/creditee (meme si le payeur choisit une devise alternative); la devise payeur reste off-chain.
 5) allocation_adjust (reconciliation)
    - schema: "xcannes-allocation-v1"
    - champs cles:

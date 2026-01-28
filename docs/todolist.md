@@ -1,7 +1,8 @@
 # Todolist
 
 - [x] Definir et implementer l update de lastLedgerIndex/lastTxHash par ligne + tests de replay
-- [ ] Centraliser les schemas de memos (versionnes) et la validation cote creation + parsing
+- [x] Centraliser les schemas de memos (versionnes) et la validation cote creation + parsing
+- [x] Tests de validation des schemas de memos
 - [ ] Ajouter des tests pour origin=manual|spread et pour conversion sans amountRlusdGross
 - [ ] Securiser l encodage/decodage memo (hex + JSON) avec gestion d erreurs et metriques
 - [ ] Implementer ou clarifier since/until, maxPages et une strategie cache/snapshot du replay

@@ -40,6 +40,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Se connecter a un portefeuille existant (QR ou lien) et voir ses soldes.
 - Activer des devises locales.
 - Envoyer et recevoir des paiements (adresse ou QR), y compris des demandes de paiement.
+- Payer une demande meme si la devise demandee n est pas active, via une devise alternative ou le pool RLUSD, avec conversion automatique.
 - Convertir une devise vers une autre avec taux et frais affiches avant validation.
 - Acheter ou vendre via un partenaire de paiement carte ou banque, selon disponibilite.
 - Suivre un historique detaille des operations (date, montant, devise, contrepartie) et des releves par devise ou globalement.
@@ -71,9 +72,9 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Frais reseau XRPL sur chaque transaction on-chain (ex: Payment, TrustSet).
 - XCANNES ne preleve pas de frais separes: le cout est un spread FX.
 - Spread par paliers selon la devise (A/B/C), ex: 0.60 %, 1.00 %, 1.80 % .e
-- Conversions FX: spread applique uniquement lors d une conversion (ex: EUR -> GBP, RLUSD -> EUR); preleve en RLUSD et envoye on-chain vers un wallet XCANNES.
+- Conversions FX et paiements avec conversion: spread applique selon la devise (ex: EUR -> GBP, RLUSD -> EUR); preleve en RLUSD et envoye on-chain vers un wallet XCANNES.
 - Activation d une nouvelle devise: paiement unique en rlusd (1 rlusd), paye on-chain sur le wallet de l'entreprise xcannes.
-- Validation: conversion interne = 1 signature Xaman pour le spread en rlusd.
+- Validation: si spread applique, 2 signatures peuvent etre demandees (frais puis paiement principal).
 - Sources de taux: Pyth quand disponible, sinon FX EOD (1x/jour); le weekend, les prix temps reel peuvent ne pas etre disponibles.
 - XRPL est la source de verite des soldes; allocations totales <= RLUSD on-chain; montants locaux indicatifs, reference RLUSD.
 - Objectif: envoyer ou recevoir un montant exact dans la devise du destinataire.
@@ -103,12 +104,15 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - "Envoyer des actifs" en mode demo avec choix entre "Payer une demande" et "Envoi manuel".
 - Envoi manuel: choix de l actif, montant, adresse de destination (XRPL), puis envoi.
 - Payer une demande: scan d un code QR ou chargement d une image QR; champ pour coller un code de paiement (xcannes-payreq... / JSON), puis "Charger la demande".
+- La demande peut afficher un libellé/nom du bénéficiaire (off-chain) pour l UX, sans l écrire dans le mémo on-chain.
+- Si la devise demandee n est pas disponible, l app propose une devise alternative ou le pool RLUSD et affiche un "montant calculé" dans la devise payeur.
 - Messages associes: payer ou envoyer en quelques secondes, validation explicite avant chaque transaction, QR et demandes integrees pour aller plus vite.
 
 ### Wallet - recevoir / demander
 - "Recevoir des actifs" en mode demo avec deux onglets: "Recevoir" et "Demande de paiement".
 - Recevoir: partage d une adresse XRPL via QR code et bouton "Copier l adresse".
 - Demande de paiement: creation d une demande avec montant, devise, memo optionnel (sauf la partie memo creer par xcannes en interne obligatoire).
+- Optionnel: libellé/nom du bénéficiaire inclus dans la demande (QR/code), uniquement pour l UX, pas pour le mémo on-chain.
 - Envoi de la demande "Code QR" ou "code de demande" possible via mail, message, sms...
 - QR et code de paiement generes pour etre partages et scannes par le payeur.
 - Messages associes: creer une demande en un clic, partage rapide via QR ou code de paiement.

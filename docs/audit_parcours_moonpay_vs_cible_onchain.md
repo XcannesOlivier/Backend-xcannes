@@ -66,7 +66,7 @@ SELL (crypto -> fiat)
 
 ## Decisions a trancher
 1) Source de verite:
-   - decision prise: on-chain only (docs/07_onchain_engine.md)
+   - decision prise: on-chain only (docs/moteur_onchain_memos_replay.md)
 2) Tracabilite on-chain:
    - ajouter walletAddressTag (BUY)
    - ajouter memo moonpay (SELL)
@@ -82,7 +82,7 @@ SELL (crypto -> fiat)
 ## Fichiers consultes (principaux)
 - docs/00_context.md
 - docs/06_architecture.md
-- docs/07_onchain_engine.md
+- docs/moteur_onchain_memos_replay.md
 - docs/COMPREHENSION_OFFRE_CLIENTS.md
 - moonpay-service/*
 - Xcannes-/src/components/wallet/modals/*
