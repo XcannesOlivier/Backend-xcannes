@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { xrplRequest, xrplRequestOnServer } = require('./xrplClient');
 const {
   normalizeXrplCurrency,
+  xrplDateToJsDate,
   parsePaymentForAddress,
   shouldTrackPayment,
 } = require('./xrplPayments');
@@ -944,7 +945,11 @@ const {
 // WALLET_ADDRESSES_COLLECTION already defined above.
 
 const { buildCurrencyStatement } = require('./walletStatement');
-const { replayWalletTransactionsDetailed } = require('./walletOnchainReplay');
+const {
+  extractXcannesMemoEntries,
+  replayWalletTransactions,
+  replayWalletTransactionsDetailed,
+} = require('./walletOnchainReplay');
 
 function parseXrplMarkerParam(value) {
   if (!value) return null;
@@ -956,6 +961,8 @@ function parseXrplMarkerParam(value) {
 }
 
 const WALLET_HISTORY_MONTHS = 13;
+const WALLET_REPLAY_FULL_MAX_PAGES = 100;
+const WALLET_REPLAY_FULL_MAX_LIMIT = 20000;
 
 function computeDateMonthsAgo(months) {
   const date = new Date();
@@ -1062,6 +1069,173 @@ async function collectRlusdMemoTransactions({
   };
 }
 
+async function collectRlusdMemoTransactionsFull({ address, limit, maxPages } = {}) {
+  return collectRlusdMemoTransactions({
+    address,
+    limit: limit ?? WALLET_REPLAY_FULL_MAX_LIMIT,
+    marker: null,
+    maxPages: maxPages ?? WALLET_REPLAY_FULL_MAX_PAGES,
+    sinceDate: null,
+    fallbackLimit: WALLET_REPLAY_FULL_MAX_LIMIT,
+    fallbackMaxPages: WALLET_REPLAY_FULL_MAX_PAGES,
+    maxLimit: WALLET_REPLAY_FULL_MAX_LIMIT,
+    maxPageLimit: WALLET_REPLAY_FULL_MAX_PAGES,
+  });
+}
+
+function hasXcannesMemo(memos) {
+  const entries = extractXcannesMemoEntries(memos, { allowLegacySchema: true });
+  return Array.isArray(entries) && entries.length > 0;
+}
+
+function parseTrustlineEvent(entry, { currencyCode, issuer } = {}) {
+  const tx = entry?.tx || {};
+  if (tx.TransactionType !== 'TrustSet') return null;
+  const limit = tx.LimitAmount || null;
+  if (!limit || typeof limit !== 'object') return null;
+  const limitCurrency = normalizeXrplCurrency(limit.currency);
+  if (!limitCurrency || limitCurrency !== currencyCode) return null;
+  const limitIssuer = String(limit.issuer || '').trim();
+  if (issuer && limitIssuer !== issuer) return null;
+  const limitValue = Number.parseFloat(limit.value);
+  const action = Number.isFinite(limitValue) && limitValue <= 0 ? 'remove' : 'add';
+  const createdAt = xrplDateToJsDate(tx.date) || null;
+  const ledgerIndex = Number.parseInt(tx.ledger_index, 10);
+  const txHash = String(tx.hash || '').trim();
+  if (txHash && entry?.validated === false) return null;
+  return {
+    kind: action === 'remove' ? 'XRPL_TRUSTLINE_REMOVE' : 'XRPL_TRUSTLINE_ADD',
+    currencyCode: limitCurrency,
+    issuer: limitIssuer || null,
+    createdAt,
+    ledgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
+    txHash: txHash || null,
+  };
+}
+
+async function collectExternalCurrencyMovements({
+  address,
+  currencyCode,
+  sinceDate,
+  limit,
+  maxPages,
+  marker,
+} = {}) {
+  const normalizedCurrency = normalizeCurrencyCode(currencyCode);
+  if (!normalizedCurrency) return [];
+
+  const parsedLimit = Number.parseInt(limit, 10);
+  const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 200) : 100;
+
+  const parsedPages = Number.parseInt(maxPages, 10);
+  const safeMaxPages = Number.isFinite(parsedPages) ? Math.min(Math.max(parsedPages, 1), 10) : 5;
+
+  const movements = [];
+  let nextMarker = parseXrplMarkerParam(marker);
+  let pagesUsed = 0;
+  let stopEarly = false;
+
+  while (movements.length < safeLimit && pagesUsed < safeMaxPages) {
+    const pageLimit = Math.min(200, safeLimit - movements.length);
+    const response = await xrplRequestOnServer(XRPL_NETWORK, {
+      command: 'account_tx',
+      account: address,
+      ledger_index_min: -1,
+      ledger_index_max: -1,
+      limit: pageLimit,
+      marker: nextMarker || undefined,
+      binary: false,
+      forward: false,
+    });
+
+    const entries = Array.isArray(response?.result?.transactions)
+      ? response.result.transactions
+      : [];
+    const responseMarker = response?.result?.marker || null;
+
+    if (entries.length === 0) {
+      nextMarker = null;
+      break;
+    }
+
+    for (const entry of entries) {
+      const tx = entry?.tx || {};
+      const txType = String(tx.TransactionType || '').trim();
+
+      if (txType === 'Payment') {
+        const parsed = parsePaymentForAddress(entry, address);
+        if (!parsed || !parsed.validated || !parsed.txHash) continue;
+        if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER, xcsIssuer: XCS_ISSUER })) continue;
+        if (parsed.currencyCode !== normalizedCurrency) continue;
+        if (hasXcannesMemo(parsed.memos)) continue;
+        if (
+          normalizedCurrency === 'RLUSD' &&
+          Number.isFinite(MOONPAY_TAG_RLUSD) &&
+          Number.isFinite(parsed.destinationTag) &&
+          parsed.destinationTag === MOONPAY_TAG_RLUSD
+        ) {
+          continue;
+        }
+
+        const createdAt = parsed.createdAt ? new Date(parsed.createdAt) : null;
+        if (sinceDate && createdAt && createdAt < sinceDate) {
+          stopEarly = true;
+          break;
+        }
+
+        const direction = parsed.direction === 'receive' ? 'receive' : 'send';
+        movements.push({
+          kind: direction === 'receive' ? 'XRPL_PAYMENT_IN' : 'XRPL_PAYMENT_OUT',
+          fromCurrencyCode: direction === 'receive' ? 'EXTERNAL' : normalizedCurrency,
+          toCurrencyCode: direction === 'receive' ? normalizedCurrency : 'EXTERNAL',
+          amountRlusd: Number.isFinite(parsed.value) ? parsed.value : null,
+          createdAt,
+          ledgerIndex: parsed.ledgerIndex,
+          txHash: parsed.txHash,
+          counterparty: parsed.counterparty || null,
+          direction,
+        });
+        if (movements.length >= safeLimit) break;
+        continue;
+      }
+
+      if (txType === 'TrustSet') {
+        if (normalizedCurrency !== 'RLUSD' && normalizedCurrency !== 'XCS') continue;
+        const issuer = normalizedCurrency === 'RLUSD' ? RLUSD_ISSUER : XCS_ISSUER;
+        const trustline = parseTrustlineEvent(entry, { currencyCode: normalizedCurrency, issuer });
+        if (!trustline) continue;
+        const createdAt = trustline.createdAt ? new Date(trustline.createdAt) : null;
+        if (sinceDate && createdAt && createdAt < sinceDate) {
+          stopEarly = true;
+          break;
+        }
+
+        movements.push({
+          kind: trustline.kind,
+          fromCurrencyCode: normalizedCurrency,
+          toCurrencyCode: normalizedCurrency,
+          amountRlusd: 0,
+          createdAt,
+          ledgerIndex: trustline.ledgerIndex,
+          txHash: trustline.txHash,
+          counterparty: null,
+          includeInTransactions: true,
+        });
+        if (movements.length >= safeLimit) break;
+      }
+    }
+
+    pagesUsed += 1;
+    nextMarker = responseMarker;
+
+    if (stopEarly || movements.length >= safeLimit || !nextMarker) {
+      break;
+    }
+  }
+
+  return movements;
+}
+
 async function buildOnchainReplayPayload({
   address,
   limit,
@@ -1083,6 +1257,24 @@ async function buildOnchainReplayPayload({
     issuer: RLUSD_ISSUER,
     currencyCode: 'RLUSD',
   });
+  const xcsOnChain = extractRlusdBalanceFromAccountLines(accountLines?.result?.lines, {
+    issuer: XCS_ISSUER,
+    currencyCode: 'XCS',
+  });
+  let xrpOnChain = null;
+  if (normalizedCurrency === 'XRP') {
+    try {
+      const accountInfo = await xrplRequestOnServer(XRPL_NETWORK, {
+        command: 'account_info',
+        account: address,
+        ledger_index: 'validated',
+      });
+      const drops = Number.parseFloat(accountInfo?.result?.account_data?.Balance);
+      xrpOnChain = Number.isFinite(drops) ? drops / 1_000_000 : null;
+    } catch {
+      xrpOnChain = null;
+    }
+  }
 
   const {
     collected,
@@ -1098,7 +1290,17 @@ async function buildOnchainReplayPayload({
     fallbackMaxPages: 5,
   });
 
-  const { state, movements } = replayWalletTransactionsDetailed(collected, { rlusdOnChain });
+  const { state, movements } = replayWalletTransactionsDetailed(collected, {
+    rlusdOnChain,
+    anchorMode: true,
+  });
+  let effectiveState = state;
+  const missingRequestedLine =
+    normalizedCurrency && !state.lines.has(normalizedCurrency);
+  if (state?.partial || (resolvedSinceDate && collected.length === 0) || missingRequestedLine) {
+    const fullCollected = await collectRlusdMemoTransactionsFull({ address });
+    effectiveState = replayWalletTransactions(fullCollected?.collected || [], { rlusdOnChain });
+  }
 
   const sortMovementsDesc = (list) => {
     const sorted = Array.isArray(list) ? list.slice() : [];
@@ -1114,7 +1316,7 @@ async function buildOnchainReplayPayload({
     return sorted;
   };
 
-  const lines = Array.from(state.lines.entries()).map(([code, line]) => ({
+  const lines = Array.from(effectiveState.lines.entries()).map(([code, line]) => ({
     currencyCode: code,
     active: Boolean(line?.active),
     allocatedRlusd: Number.parseFloat(line?.allocatedRlusd ?? 0) || 0,
@@ -1136,7 +1338,7 @@ async function buildOnchainReplayPayload({
   let statementTransactions = null;
   let balanceAfterRlusdNext = null;
   if (normalizedCurrency) {
-    const line = state.lines.get(normalizedCurrency);
+    const line = effectiveState.lines.get(normalizedCurrency);
     hasCurrencyLine = Boolean(line);
     const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
     currentAllocatedRlusd = Number.isFinite(value) ? value : 0;
@@ -1147,10 +1349,48 @@ async function buildOnchainReplayPayload({
       return from === normalizedCurrency || to === normalizedCurrency;
     });
 
+    let externalMovements = [];
+    if (normalizedCurrency === 'XRP' || normalizedCurrency === 'RLUSD' || normalizedCurrency === 'XCS') {
+      externalMovements = await collectExternalCurrencyMovements({
+        address,
+        currencyCode: normalizedCurrency,
+        sinceDate: resolvedSinceDate,
+        limit,
+        maxPages,
+        marker,
+      });
+      if (normalizedCurrency === 'RLUSD') {
+        const deficit = Number(effectiveState?.invariants?.excessAllocatedRlusd ?? 0);
+        const adjustmentRequired = Number.isFinite(deficit) && deficit > 1e-9;
+        if (adjustmentRequired) {
+          externalMovements = externalMovements.map((movement) => ({
+            ...movement,
+            adjustmentRequired: true,
+            adjustmentDeficitRlusd: deficit,
+          }));
+        }
+      }
+    }
+
+    const combinedMovements = sortMovementsDesc([
+      ...(filteredMovements || []),
+      ...(externalMovements || []),
+    ]);
+
+    const poolRlusd = Number(effectiveState?.invariants?.poolRlusd ?? NaN);
+    let currentBalanceForStatement = currentAllocatedRlusd;
+    if (normalizedCurrency === 'RLUSD' && Number.isFinite(poolRlusd)) {
+      currentBalanceForStatement = poolRlusd;
+    } else if (normalizedCurrency === 'XRP' && Number.isFinite(xrpOnChain)) {
+      currentBalanceForStatement = xrpOnChain;
+    } else if (normalizedCurrency === 'XCS' && Number.isFinite(xcsOnChain)) {
+      currentBalanceForStatement = xcsOnChain;
+    }
+
     const statement = buildCurrencyStatement({
       currencyCode: normalizedCurrency,
-      currentBalanceRlusd: currentAllocatedRlusd,
-      movements: sortMovementsDesc(filteredMovements),
+      currentBalanceRlusd: currentBalanceForStatement,
+      movements: combinedMovements,
     });
 
     statementMovements = statement.movements || [];
@@ -1172,9 +1412,9 @@ async function buildOnchainReplayPayload({
     markerNext: cursorNext,
     hasMore,
     cursorNext,
-    walletLabel: state.walletLabel,
-    totalConversionFeesRlusd: state.totalConversionFeesRlusd || 0,
-    invariants: state.invariants || null,
+    walletLabel: effectiveState.walletLabel,
+    totalConversionFeesRlusd: effectiveState.totalConversionFeesRlusd || 0,
+    invariants: effectiveState.invariants || null,
     lines,
     movements: normalizedCurrency ? statementMovements : sortMovementsDesc(movements || []),
     transactions: normalizedCurrency ? statementTransactions : undefined,
@@ -1190,7 +1430,6 @@ async function buildOnchainCurrencyLinesPayload({
   maxPages,
   sinceDate,
 } = {}) {
-  const resolvedSinceDate = sinceDate || computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
   const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
     command: 'account_lines',
     account: address,
@@ -1202,21 +1441,10 @@ async function buildOnchainCurrencyLinesPayload({
     currencyCode: 'RLUSD',
   });
 
-  const { collected } = await collectRlusdMemoTransactions({
-    address,
-    limit,
-    marker,
-    maxPages,
-    sinceDate: resolvedSinceDate,
-    fallbackLimit: 2000,
-    fallbackMaxPages: 20,
-    maxLimit: 20000,
-    maxPageLimit: 100,
-  });
+  const { collected } = await collectRlusdMemoTransactionsFull({ address, maxPages });
+  const effectiveState = replayWalletTransactions(collected, { rlusdOnChain });
 
-  const { state } = replayWalletTransactionsDetailed(collected, { rlusdOnChain });
-
-  const allLines = Array.from(state.lines.entries()).map(([code, line]) => ({
+  const allLines = Array.from(effectiveState.lines.entries()).map(([code, line]) => ({
     currencyCode: code,
     active: Boolean(line?.active),
     allocatedRlusd: Number.parseFloat(line?.allocatedRlusd ?? 0) || 0,
@@ -1230,7 +1458,7 @@ async function buildOnchainCurrencyLinesPayload({
   const summary = computeCurrencyLineSummary({
     rlusdOnChain,
     currencyLines: lines,
-    feeRlusd: state.totalConversionFeesRlusd || 0,
+    feeRlusd: effectiveState.totalConversionFeesRlusd || 0,
   });
 
   return {
@@ -1811,7 +2039,11 @@ app.get('/wallet/label', rateLimiters.walletCurrencyLines, requireWalletSession,
       fallbackMaxPages: 5,
     });
 
-    const { state } = replayWalletTransactionsDetailed(collected);
+    let state = replayWalletTransactions(collected);
+    if (!state?.walletLabel) {
+      const fullCollected = await collectRlusdMemoTransactionsFull({ address });
+      state = replayWalletTransactions(fullCollected?.collected || []);
+    }
     const ledgerIndex = Number(state?.walletLabelLedgerIndex);
 
     res.json({

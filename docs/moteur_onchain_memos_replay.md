@@ -70,10 +70,12 @@ Types de memos (payload JSON)
 2) currency_line
    - schema: "xcannes-currency-line-v1"
    - champs: { action: "activate" | "delete", currencyCode }
+   - optionnel: `allocatedRlusdAfter` (solde RLUSD de la ligne apres action)
 3) conversion
    - schema: "xcannes-convert-v1"
    - champs cles:
      base, quote, amountRlusd (net), amountRlusdGross (gross), amountBase, amountQuote, fxRate, fxSource, spreadRlusd, spreadTier
+   - optionnel: `lineStates` = [{ currencyCode, allocatedRlusdAfter }]
    - Note: si base/quote sont des actifs XRPL (XRP, RLUSD, XCS), il n y a pas de spread (hors frais XRPL)
      et le memo peut omettre amountRlusdGross et amountBase/fxRate; le debit utilise alors amountRlusd.
      Hors actifs XRPL, au moins amountRlusdGross OU (amountBase + fxRate) est requis.
@@ -82,13 +84,15 @@ Types de memos (payload JSON)
    - champs cles:
      origin: "payreq" | "manual" | "spread"
      targetCurrencyCode, displayAmount, displayCurrencyCode, amountRlusd, fxRate, fxSource
+   - optionnel: `allocatedRlusdAfter` (solde RLUSD de la ligne cible apres tx)
    - Note: targetCurrencyCode = devise demandee/creditee (meme si le payeur choisit une devise alternative); la devise payeur reste off-chain.
 5) allocation_adjust (reconciliation)
    - schema: "xcannes-allocation-v1"
    - champs cles:
      action: "allocate" | "deallocate"
-     currencyCode, amountRlusd, reason (ex: "external_rlusd_spend")
+     currencyCode, amountRlusd, reason (ex: "external_rlusd_spend" ou "ajustement rlusd pour operation exterieure a xcannes")
      optionnels: method, deficitBefore, feeRlusd, adjustments[]
+     optionnel: `allocatedRlusdAfter` (ou par element de `adjustments[]`)
 
 Tableau explicatif des termes (memos)
 | Champ | Explication simple | Exemple / notes |
@@ -110,10 +114,11 @@ Tableau explicatif des termes (memos)
 | targetCurrencyCode | Devise cible d un paiement RLUSD | "EUR" |
 | displayAmount | Montant affiche a l utilisateur | 100 |
 | displayCurrencyCode | Devise d affichage | "EUR" |
-| reason | Raison d un ajustement | "external_rlusd_spend" |
+| allocatedRlusdAfter | Solde RLUSD de la ligne apres tx (ancrage) | 102.5 |
+| reason | Raison d un ajustement | "external_rlusd_spend" / "ajustement rlusd pour operation exterieure a xcannes" |
 | method | Methode de reconciliation | "auto", "manual", "prorata" |
 | deficitBefore | Deficit avant ajustement | 10 |
-| feeRlusd | Montant reserve au memo fee | 0.01 |
+| feeRlusd | Montant reserve au memo fee | 1 |
 | adjustments | Liste des ajustements par ligne | [{ currencyCode, amountRlusd }] |
 
 MoonPay (achat/vente) - tracabilite on-chain sans stockage local
@@ -230,10 +235,12 @@ Modes de reconciliation (UX)
      4. Arrondir a la precision (ex: 0.000001). Redistribuer le reste
         (ordre par plus grande fraction) pour que la somme == deficit.
 2) Manuel
-   - L utilisateur choisit les montants a retirer par ligne active (EUR, MXN, CNY, etc.).
-   - UI: inputs + sliders (0 -> solde RLUSD de la ligne), bouton "Max".
-   - "Restant a ajuster" = cible - sommeChoisie.
-   - Le bouton "Executer" se degrise uniquement quand restant ~ 0 (epsilon).
+   - L utilisateur choisit les montants a ajuster par ligne active (EUR, MXN, CNY, etc.).
+   - UI: modale auto-ouverte quand un deficit est detecte, liste des lignes actives avec solde,
+     champs d ajustement par devise (en units locales) + equivalence RLUSD.
+   - "Montant total a ajuster" = deficit + fee memo (ex: 1 RLUSD).
+   - "Restant a ajuster" = cible - sommeChoisie (doit etre ~= 0).
+   - Le bouton "Valider l ajustement" se degrise uniquement quand restant ~ 0 (epsilon).
 3) Annuler
    - Les actions sensibles (convert/send/ajout lignes) restent bloquees tant que le deficit n est pas resolu.
 
@@ -241,9 +248,9 @@ Memo on-chain via mini-tx RLUSD (recommande)
 - Idee: une micro transaction RLUSD vers le wallet XCANNES de l entreprise porte le memo.
 - Avantage: trace on-chain + aucune ambiguité sur l origine (tx signee par le wallet).
 - Pour eviter un nouveau deficit, on reserve le "memo fee" RLUSD.
-  - F = feeRlusd (ex: 0.01 RLUSD)
+  - F = feeRlusd (actuel: 1 RLUSD)
   - cible = deficit + F
-  - On desalloue "cible" sur les lignes.
+  - On ajuste "cible" sur les lignes (allocate/deallocate selon signe).
   - poolRlusd devient = F, puis on paye F a XCANNES -> pool revient a 0.
 - Condition: rlusdOnChain >= F (sinon fallback: marker XRP ou top-up RLUSD).
 
@@ -254,32 +261,34 @@ Format memo (batch en 1 tx)
   "v": 1,
   "action": "deallocate",
   "method": "manual|auto|prorata",
+  "reason": "ajustement rlusd pour operation exterieure a xcannes",
   "deficitBefore": 10,
-  "feeRlusd": 0.01,
+  "feeRlusd": 1,
   "adjustments": [
-    { "currencyCode": "EUR", "amountRlusd": 5 },
-    { "currencyCode": "MXN", "amountRlusd": 3 },
-    { "currencyCode": "CNY", "amountRlusd": 2.01 }
+    { "currencyCode": "EUR", "amountRlusd": 5, "allocatedRlusdAfter": 39.99 },
+    { "currencyCode": "MXN", "amountRlusd": 3, "allocatedRlusdAfter": 27 },
+    { "currencyCode": "CNY", "amountRlusd": 2.01, "allocatedRlusdAfter": 17.99 }
   ]
 }
 
 Exemple chiffre (reconciliation)
 - Lignes: EUR=50, MXN=30, CNY=20 (totalAllocated=100)
 - RLUSD on-chain = 90 -> deficit = 10
-- Fee memo RLUSD F = 0.01 -> cible = 10.01
+- Fee memo RLUSD F = 1 -> cible = 11
 - Plus gros d abord:
-  - EUR -= 10.01 => EUR=39.99, MXN=30, CNY=20
-  - poolRlusd = 0.01 -> paiement memo RLUSD F -> pool = 0
+  - EUR -= 11 => EUR=39, MXN=30, CNY=20
+  - poolRlusd = 1 -> paiement memo RLUSD F -> pool = 0
 - Pro-rata:
   - parts: EUR 50%, MXN 30%, CNY 20%
-  - EUR -= 5.005, MXN -= 3.003, CNY -= 2.002
-  - resultat: EUR=44.995, MXN=26.997, CNY=17.998
-  - poolRlusd = 0.01 -> paiement memo RLUSD F -> pool = 0
+  - EUR -= 5.5, MXN -= 3.3, CNY -= 2.2
+  - resultat: EUR=44.5, MXN=26.7, CNY=17.8
+  - poolRlusd = 1 -> paiement memo RLUSD F -> pool = 0
 
 Contraintes
 - Necessite un noeud XRPL full-history ou un indexer.
 - Sans cache, le replay complet est plus lent (a optimiser par snapshot local si besoin).
 - Fenetre replay par defaut: 13 derniers mois (since) pour `/wallet/statement`, `/wallet/xrpl/payments` et `/wallet/label`.
+- Si les ancrages `allocatedRlusdAfter` manquent dans la fenetre 13 mois, le backend force un replay full pour l etat.
 
 Pseudo-code (replay)
 ```

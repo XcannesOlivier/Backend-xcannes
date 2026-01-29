@@ -50,12 +50,13 @@ function movementToTransaction(movement) {
   const type = delta < 0 ? 'debit' : 'credit';
 
   const kind = normalizeCurrencyCode(movement?.kind);
+  const isAdjustment = Boolean(movement?.adjustment);
   const isInternalAllocation =
     kind === 'ALLOCATE' ||
     kind.startsWith('ALLOCATE_') ||
     kind === 'DEALLOCATE' ||
     kind.startsWith('DEALLOCATE_');
-  if (isInternalAllocation) return null;
+  if (isInternalAllocation && !isAdjustment) return null;
   const from = normalizeCurrencyCode(movement?.fromCurrencyCode);
   const to = normalizeCurrencyCode(movement?.toCurrencyCode);
 
@@ -65,9 +66,17 @@ function movementToTransaction(movement) {
   let category = 'exchange';
   if (kind === 'PAYMENT_IN' || kind === 'PAYMENT_IN_PENDING') category = 'receive';
   if (kind === 'PAYMENT_OUT') category = 'send';
+  if (kind === 'XRPL_PAYMENT_IN') category = 'receive';
+  if (kind === 'XRPL_PAYMENT_OUT') category = 'send';
+  if (kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE') category = 'operation';
 
   let description = '';
-  if (kind === 'PAYMENT_IN') {
+  if (isAdjustment) {
+    const noteRaw = movement?.note;
+    const note = noteRaw != null ? String(noteRaw).trim() : '';
+    description = note || 'RLUSD adjustment (external to XCANNES)';
+    category = 'operation';
+  } else if (kind === 'PAYMENT_IN') {
     description = `Payment received (RLUSD → ${to || ''})`.trim();
   } else if (kind === 'PAYMENT_IN_PENDING') {
     const target = normalizeCurrencyCode(movement?.targetCurrencyCode);
@@ -80,6 +89,14 @@ function movementToTransaction(movement) {
     description = `Payment received (line inactive${target ? `: ${target}` : ''})${displayLabel}`.trim();
   } else if (kind === 'PAYMENT_OUT') {
     description = `Payment sent (${from || ''} → RLUSD)`.trim();
+  } else if (kind === 'XRPL_PAYMENT_IN') {
+    description = `XRPL payment received`.trim();
+  } else if (kind === 'XRPL_PAYMENT_OUT') {
+    description = `XRPL payment sent`.trim();
+  } else if (kind === 'XRPL_TRUSTLINE_ADD') {
+    description = 'Trustline activated'.trim();
+  } else if (kind === 'XRPL_TRUSTLINE_REMOVE') {
+    description = 'Trustline removed'.trim();
   } else if (kind === 'MOONPAY_BUY') {
     description = 'MoonPay buy'.trim();
     category = 'receive';
@@ -101,8 +118,15 @@ function movementToTransaction(movement) {
     kind,
     displayAmount: Number.isFinite(displayAmount) ? displayAmount : null,
     displayCurrencyCode: displayCurrencyCode || null,
-    counterparty: 'XCANNES',
+    counterparty: movement?.counterparty || 'XCANNES',
     runningBalance: Number.parseFloat(movement?.balanceAfterRlusd ?? 0) || 0,
+    txHash: movement?.txHash || null,
+    ledgerIndex: Number.isFinite(Number(movement?.ledgerIndex)) ? Number(movement.ledgerIndex) : null,
+    createdAt: movement?.createdAt || null,
+    adjustmentRequired: Boolean(movement?.adjustmentRequired),
+    adjustmentDeficitRlusd: Number.isFinite(Number(movement?.adjustmentDeficitRlusd))
+      ? Number(movement.adjustmentDeficitRlusd)
+      : null,
   };
 }
 
@@ -114,7 +138,13 @@ function buildCurrencyStatement({ currencyCode, currentBalanceRlusd, movements }
   });
 
   const transactions = enriched
-    .filter((m) => Number.isFinite(Number.parseFloat(m?.deltaRlusd ?? 0)) && Number.parseFloat(m.deltaRlusd) !== 0)
+    .filter((m) => {
+      const delta = Number.parseFloat(m?.deltaRlusd ?? 0);
+      if (Number.isFinite(delta) && delta !== 0) return true;
+      if (m?.includeInTransactions) return true;
+      const kind = normalizeCurrencyCode(m?.kind);
+      return kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE';
+    })
     .map(movementToTransaction)
     .filter(Boolean);
 

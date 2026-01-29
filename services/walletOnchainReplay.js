@@ -174,6 +174,7 @@ function createReplayState() {
     lines: new Map(),
     seenTx: new Set(),
     totalConversionFeesRlusd: 0,
+    partial: false,
   };
 }
 
@@ -186,6 +187,7 @@ function ensureLine(state, currencyCode) {
       allocatedRlusd: 0,
       lastLedgerIndex: null,
       lastTxHash: null,
+      anchorSeen: false,
     });
   }
   return state.lines.get(normalized);
@@ -222,6 +224,7 @@ function applyCurrencyLineMemo(state, payload, meta = {}) {
   } else if (action === 'delete') {
     line.active = false;
     line.allocatedRlusd = 0;
+    line.anchorSeen = true;
   } else {
     return false;
   }
@@ -234,9 +237,23 @@ function applyCurrencyLineMemo(state, payload, meta = {}) {
   return true;
 }
 
-function adjustLineAllocation(state, currencyCode, delta, meta = {}) {
-  const line = ensureLine(state, currencyCode);
+function adjustLineAllocation(state, currencyCode, delta, meta = {}, options = {}) {
+  const normalized = normalizeCurrencyCode(currencyCode);
+  const line = ensureLine(state, normalized);
   if (!line) return null;
+  if (options.anchorMode) {
+    const anchorMap = options.lineAnchors;
+    const hasInlineAnchor = anchorMap instanceof Map && anchorMap.has(normalized);
+    if (hasInlineAnchor) {
+      return line;
+    }
+    if (!line.anchorSeen) {
+      if (typeof options.onMissingAnchor === 'function') {
+        options.onMissingAnchor(normalized, meta);
+      }
+      return line;
+    }
+  }
   const current = Number.parseFloat(line.allocatedRlusd ?? 0);
   const safeCurrent = Number.isFinite(current) ? current : 0;
   line.allocatedRlusd = safeCurrent + delta;
@@ -245,6 +262,55 @@ function adjustLineAllocation(state, currencyCode, delta, meta = {}) {
     : line.lastLedgerIndex;
   line.lastTxHash = meta?.txHash || line.lastTxHash;
   return line;
+}
+
+function extractLineAnchors(entry) {
+  if (!entry) return null;
+  const payload = entry.payload || {};
+  const anchors = new Map();
+  const addAnchor = (currencyCode, value) => {
+    const code = normalizeCurrencyCode(currencyCode);
+    if (!code) return;
+    const amount = Number.parseFloat(value);
+    if (!Number.isFinite(amount) || amount < 0) return;
+    anchors.set(code, amount);
+  };
+
+  if (entry.type === 'conversion') {
+    const lineStates = Array.isArray(payload?.lineStates) ? payload.lineStates : [];
+    for (const state of lineStates) {
+      addAnchor(state?.currencyCode ?? state?.currency, state?.allocatedRlusdAfter);
+    }
+  } else if (entry.type === 'allocation_adjust') {
+    const adjustments = Array.isArray(payload?.adjustments) ? payload.adjustments : null;
+    if (adjustments && adjustments.length > 0) {
+      for (const adjustment of adjustments) {
+        addAnchor(adjustment?.currencyCode ?? adjustment?.currency, adjustment?.allocatedRlusdAfter);
+      }
+    } else {
+      addAnchor(payload?.currencyCode ?? payload?.currency, payload?.allocatedRlusdAfter);
+    }
+  } else if (entry.type === 'payreq') {
+    addAnchor(payload?.targetCurrencyCode ?? payload?.targetCurrency, payload?.allocatedRlusdAfter);
+  } else if (entry.type === 'currency_line') {
+    addAnchor(payload?.currencyCode ?? payload?.currency, payload?.allocatedRlusdAfter);
+  }
+
+  return anchors.size > 0 ? anchors : null;
+}
+
+function applyLineAnchors(state, anchors, meta = {}) {
+  if (!state || !(anchors instanceof Map)) return;
+  for (const [currencyCode, amount] of anchors.entries()) {
+    const line = ensureLine(state, currencyCode);
+    if (!line) continue;
+    line.allocatedRlusd = amount;
+    line.anchorSeen = true;
+    line.lastLedgerIndex = Number.isFinite(meta?.ledgerIndex)
+      ? meta.ledgerIndex
+      : line.lastLedgerIndex;
+    line.lastTxHash = meta?.txHash || line.lastTxHash;
+  }
 }
 
 function buildMovementId(meta, kind, index = 0) {
@@ -315,10 +381,10 @@ function applyConversionMemo(state, payload, meta = {}, options = {}) {
   if (!Number.isFinite(debitAmount) || !Number.isFinite(amountRlusd)) return false;
 
   if (base !== 'RLUSD') {
-    adjustLineAllocation(state, base, -debitAmount, meta);
+    adjustLineAllocation(state, base, -debitAmount, meta, options);
   }
   if (quote !== 'RLUSD') {
-    adjustLineAllocation(state, quote, amountRlusd, meta);
+    adjustLineAllocation(state, quote, amountRlusd, meta, options);
   }
 
   const spreadRlusd = parseNumber(payload?.spreadRlusd);
@@ -361,7 +427,7 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
     const isActive = Boolean(line?.active);
     const displayMeta = extractDisplayMeta(payload, target, amountRlusd);
     if (isActive) {
-      adjustLineAllocation(state, target, amountRlusd, meta);
+      adjustLineAllocation(state, target, amountRlusd, meta, options);
     }
     if (isActive && typeof options.emitMovement === 'function') {
       const movement = buildMovement({
@@ -415,7 +481,7 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
   }
 
   if (direction === 'send') {
-    adjustLineAllocation(state, target, -amountRlusd, meta);
+    adjustLineAllocation(state, target, -amountRlusd, meta, options);
     if (typeof options.emitMovement === 'function') {
       const movement = buildMovement({
         kind: 'PAYMENT_OUT',
@@ -497,7 +563,7 @@ function applyAllocationAdjustMemo(state, payload, meta = {}, options = {}) {
     const sign = resolveAllocationActionSign(action);
     if (!sign) return false;
 
-    adjustLineAllocation(state, code, sign * amount, meta);
+    adjustLineAllocation(state, code, sign * amount, meta, options);
     if (sign > 0 && typeof options.consumePending === 'function') {
       options.consumePending({
         currencyCode: code,
@@ -521,7 +587,11 @@ function applyAllocationAdjustMemo(state, payload, meta = {}, options = {}) {
         meta,
         index,
       });
-      if (movement) options.emitMovement(movement);
+      if (movement) {
+        movement.adjustment = true;
+        movement.includeInTransactions = true;
+        options.emitMovement(movement);
+      }
     }
     return true;
   };
@@ -630,10 +700,36 @@ function replayWalletTransactions(transactions, options = {}) {
       ledgerIndex: Number.isFinite(tx?.ledgerIndex) ? tx.ledgerIndex : null,
       txHash: txHash || null,
       direction: tx?.direction ? String(tx.direction).trim().toLowerCase() : null,
+      createdAt: tx?.createdAt || null,
     };
 
     for (const entry of entries) {
-      applyMemoEntry(state, entry, meta);
+      const lineAnchors = options.anchorMode ? extractLineAnchors(entry) : null;
+      applyMemoEntry(state, entry, meta, {
+        ...options,
+        lineAnchors,
+        onMissingAnchor: (currencyCode, info) => {
+          state.partial = true;
+          if (typeof options.onMissingAnchor === 'function') {
+            options.onMissingAnchor(currencyCode, info);
+          }
+        },
+      });
+      if (options.anchorMode && lineAnchors) {
+        applyLineAnchors(state, lineAnchors, meta);
+      }
+    }
+  }
+
+  if (options.anchorMode) {
+    for (const line of state.lines.values()) {
+      const allocated = Number.parseFloat(line?.allocatedRlusd ?? 0);
+      const hasAllocation = Number.isFinite(allocated) && Math.abs(allocated) > 1e-9;
+      if (line.anchorSeen) continue;
+      if (line.active || hasAllocation) {
+        state.partial = true;
+        break;
+      }
     }
   }
 
@@ -750,13 +846,37 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
     }
 
     for (const entry of entries) {
+      const lineAnchors = options.anchorMode ? extractLineAnchors(entry) : null;
       applyMemoEntry(state, entry, meta, {
         emitMovement: (movement) => {
           if (movement) movements.push(movement);
         },
         emitPending: (pendingEntry) => addPending(pendingEntry),
         consumePending,
+        ...options,
+        lineAnchors,
+        onMissingAnchor: (currencyCode, info) => {
+          state.partial = true;
+          if (typeof options.onMissingAnchor === 'function') {
+            options.onMissingAnchor(currencyCode, info);
+          }
+        },
       });
+      if (options.anchorMode && lineAnchors) {
+        applyLineAnchors(state, lineAnchors, meta);
+      }
+    }
+  }
+
+  if (options.anchorMode) {
+    for (const line of state.lines.values()) {
+      const allocated = Number.parseFloat(line?.allocatedRlusd ?? 0);
+      const hasAllocation = Number.isFinite(allocated) && Math.abs(allocated) > 1e-9;
+      if (line.anchorSeen) continue;
+      if (line.active || hasAllocation) {
+        state.partial = true;
+        break;
+      }
     }
   }
 

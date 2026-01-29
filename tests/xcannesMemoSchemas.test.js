@@ -140,6 +140,26 @@ test('conversion memo allows missing gross/base/fxRate for XRPL assets', () => {
   assert.equal(result.ok, true);
 });
 
+test('conversion memo accepts lineStates anchors', () => {
+  const payload = {
+    xcannes: 'conversion',
+    schema: 'xcannes-convert-v1',
+    v: 1,
+    base: 'EUR',
+    quote: 'USD',
+    amountRlusd: 12,
+    amountRlusdGross: 12,
+    lineStates: [
+      { currencyCode: 'EUR', allocatedRlusdAfter: 80 },
+      { currencyCode: 'USD', allocatedRlusdAfter: 120.5 },
+    ],
+  };
+
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, true);
+  assert.equal(result.payload.lineStates.length, 2);
+});
+
 test('allocation_adjust adjustments array validates each entry', () => {
   const payload = {
     xcannes: 'allocation_adjust',
@@ -153,6 +173,22 @@ test('allocation_adjust adjustments array validates each entry', () => {
   assert.equal(result.ok, true);
   assert.equal(result.payload.adjustments.length, 1);
   assert.equal(result.payload.adjustments[0].currencyCode, 'EUR');
+});
+
+test('payreq memo accepts allocatedRlusdAfter anchor', () => {
+  const payload = {
+    xcannes: 'payreq',
+    schema: 'xcannes-payreq-v1',
+    v: 1,
+    origin: 'manual',
+    targetCurrencyCode: 'EUR',
+    amountRlusd: 10,
+    allocatedRlusdAfter: 90,
+  };
+
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, true);
+  assert.equal(result.payload.allocatedRlusdAfter, 90);
 });
 
 test('builders return normalized payloads', () => {

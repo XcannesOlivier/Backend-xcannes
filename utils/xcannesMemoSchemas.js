@@ -111,7 +111,11 @@ function normalizeCurrencyLinePayload(payload, errors) {
   }
   const currencyCode = normalizeCurrencyCode(payload?.currencyCode ?? payload?.currency);
   if (!currencyCode) errors.push('currency_line.currencyCode');
-  return { action: normalizedAction, currencyCode };
+  const allocatedAfterRes = parseOptionalNumber(payload?.allocatedRlusdAfter, { min: 0 });
+  if (!allocatedAfterRes.ok) errors.push('currency_line.allocatedRlusdAfter');
+  const normalized = { action: normalizedAction, currencyCode };
+  if (allocatedAfterRes.value != null) normalized.allocatedRlusdAfter = allocatedAfterRes.value;
+  return normalized;
 }
 
 function normalizeConversionPayload(payload, errors) {
@@ -156,6 +160,37 @@ function normalizeConversionPayload(payload, errors) {
     errors.push('conversion.amountRlusdGross');
   }
 
+  const lineStatesRaw =
+    Array.isArray(payload?.lineStates) ? payload.lineStates : Array.isArray(payload?.line_states) ? payload.line_states : null;
+  let lineStates = null;
+  if (lineStatesRaw && lineStatesRaw.length > 0) {
+    const normalizedStates = [];
+    lineStatesRaw.forEach((entry) => {
+      const currencyCode = normalizeCurrencyCode(entry?.currencyCode ?? entry?.currency);
+      if (!currencyCode) {
+        errors.push('conversion.lineStates.currencyCode');
+        return;
+      }
+      const amountRes = parseRequiredNumber(entry?.allocatedRlusdAfter ?? entry?.allocated_after, {
+        min: 0,
+      });
+      if (!amountRes.ok) {
+        errors.push('conversion.lineStates.allocatedRlusdAfter');
+        return;
+      }
+      normalizedStates.push({
+        currencyCode,
+        allocatedRlusdAfter: amountRes.value,
+      });
+    });
+
+    if (normalizedStates.length === 0) {
+      errors.push('conversion.lineStates');
+    } else {
+      lineStates = normalizedStates;
+    }
+  }
+
   const normalized = {
     base,
     quote,
@@ -168,6 +203,7 @@ function normalizeConversionPayload(payload, errors) {
   if (fxSource) normalized.fxSource = fxSource;
   if (spreadRlusdRes.value != null) normalized.spreadRlusd = spreadRlusdRes.value;
   if (spreadTier) normalized.spreadTier = spreadTier;
+  if (lineStates) normalized.lineStates = lineStates;
 
   return normalized;
 }
@@ -203,6 +239,9 @@ function normalizePayreqPayload(payload, errors, { requireOrigin = false } = {})
   const fxRateRes = parseOptionalNumber(payload?.fxRate, { min: 0, minExclusive: true });
   if (!fxRateRes.ok) errors.push('payreq.fxRate');
 
+  const allocatedAfterRes = parseOptionalNumber(payload?.allocatedRlusdAfter, { min: 0 });
+  if (!allocatedAfterRes.ok) errors.push('payreq.allocatedRlusdAfter');
+
   const fxSource = normalizeUpper(payload?.fxSource);
   const note = normalizeString(payload?.note ?? payload?.memo);
 
@@ -223,6 +262,7 @@ function normalizePayreqPayload(payload, errors, { requireOrigin = false } = {})
   if (displayAmountRes.value != null) normalized.displayAmount = displayAmountRes.value;
   if (displayCurrencyCode) normalized.displayCurrencyCode = displayCurrencyCode;
   if (fxRateRes.value != null) normalized.fxRate = fxRateRes.value;
+  if (allocatedAfterRes.value != null) normalized.allocatedRlusdAfter = allocatedAfterRes.value;
   if (fxSource) normalized.fxSource = fxSource;
   if (note) normalized.note = note;
 
@@ -261,11 +301,18 @@ function normalizeAllocationAdjustPayload(payload, errors) {
         return;
       }
 
+      const allocatedAfterRes = parseOptionalNumber(entry?.allocatedRlusdAfter, { min: 0 });
+      if (!allocatedAfterRes.ok) {
+        errors.push('allocation_adjust.adjustments.allocatedRlusdAfter');
+        return;
+      }
+
       const normalizedEntry = {
         currencyCode,
         amountRlusd: amountRes.value,
       };
       if (entryAction && entryAction !== defaultAction) normalizedEntry.action = entryAction;
+      if (allocatedAfterRes.value != null) normalizedEntry.allocatedRlusdAfter = allocatedAfterRes.value;
       normalizedAdjustments.push(normalizedEntry);
     });
 
@@ -295,6 +342,9 @@ function normalizeAllocationAdjustPayload(payload, errors) {
   });
   if (!amountRes.ok) errors.push('allocation_adjust.amountRlusd');
 
+  const allocatedAfterRes = parseOptionalNumber(payload?.allocatedRlusdAfter, { min: 0 });
+  if (!allocatedAfterRes.ok) errors.push('allocation_adjust.allocatedRlusdAfter');
+
   const normalized = {
     action: defaultAction,
     currencyCode,
@@ -302,6 +352,7 @@ function normalizeAllocationAdjustPayload(payload, errors) {
   };
   if (reason) normalized.reason = reason;
   if (method) normalized.method = method;
+  if (allocatedAfterRes.value != null) normalized.allocatedRlusdAfter = allocatedAfterRes.value;
   return normalized;
 }
 

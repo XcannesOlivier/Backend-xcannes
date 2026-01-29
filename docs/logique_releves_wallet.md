@@ -61,6 +61,7 @@ XRPL (account_tx full history)
 - Ajouter un mode de pagination base sur `ledgerIndex`/`txHash` (au lieu du cursor Mongo).
 - Exposer un parametre de periode (since/until) pour limiter le replay.
 - Fenetre par defaut: 13 derniers mois pour `/wallet/statement`, `/wallet/xrpl/payments` et `/wallet/label`.
+- Les memos peuvent embarquer `allocatedRlusdAfter` (ancrage par ligne); si l ancrage manque dans la fenetre, l etat force un replay full.
 - Clarifier les champs renvoyes: `amountRlusd` vs `displayAmount` (memo).
 
 #### UI
@@ -126,6 +127,8 @@ Champs observees:
 ## Generation des mouvements (resume)
 1. **Replay memos currency_line / allocation_adjust**
    - `ALLOCATE_SET` / `DEALLOCATE_SET` derives du replay (pas de DB).
+   - Si le memo est un `allocation_adjust`, le mouvement est marque `adjustment`
+     et apparait dans les transactions du releve avec un libelle explicite.
 2. **Replay memos conversion**
    - `CONVERT` quand un memo XRPL indique une conversion on-chain.
 3. **Replay paiements RLUSD**
@@ -160,6 +163,9 @@ Champs observees:
 - source: replay on-chain (`account_tx` + memos)
 - tri: `ledgerIndex` desc
 - `currentAllocatedRlusd` derive du replay (etat courant de la ligne)
+- **XRPL externe**: pour `XRP`, `RLUSD`, `XCS`, inclusion des paiements sans memo XCANNES + TrustSet (activation/suppression trustline).
+- **RLUSD**: les paiements externes affichent un flag `adjustmentRequired` si `excessAllocatedRlusd > 0`.
+- **XRP/XCS**: le running balance utilise le solde on-chain (`account_info` / `account_lines`) si disponible.
 - response:
   - `currentAllocatedRlusd`, `hasCurrencyLine`
   - `movements` enrichis
@@ -176,9 +182,12 @@ Champs observees:
   - `balanceAfterRlusd` (etat courant)
   - `balanceBeforeRlusd = balanceAfterRlusd - delta`
 - `transactions` = mouvements avec `delta != 0` **hors** kinds `ALLOCATE*` / `DEALLOCATE*`
+  - exception: les mouvements issus de `allocation_adjust` sont **inclus**
+    (flag `adjustment`/`includeInTransactions`).
   - `category`: receive / send / exchange
   - `type`: credit / debit
   - `amount`: `abs(displayAmount)` si present, sinon `abs(deltaRlusd)`
+  - `description`: pour les ajustements, reprend le `reason` du memo (sinon fallback "RLUSD adjustment")
   - `runningBalance`: `balanceAfterRlusd`
   - `counterparty`: toujours `XCANNES`
 
@@ -189,6 +198,8 @@ Champs observees:
 - hash document base sur le **filtre actif**
 - MoonPay: dans le releve devise, le solde affiche se met a jour sur les buys uniquement et s arrete au moment du sell.
 - onglet XRPL (ledger) utilise `/wallet/xrpl/payments` pour `XRP|RLUSD|XCS`
+- RLUSD: banniere "ajustement requis" + bouton "Ajuster maintenant", et
+  ouverture auto de la modale d ajustement si `excessAllocatedRlusd > 0`.
 
 ## Releve XRPL (onglet ledger)
 `GET /wallet/xrpl/payments`
