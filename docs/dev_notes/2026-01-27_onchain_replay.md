@@ -225,7 +225,26 @@ Changements
 - MoonPay sell: memo explicite avec devise/montant (currencyCode, amount, amountRlusd).
 - Replay: detection buy par tag (RLUSD) et sell par memo moonpay.
 - UI: onglet XRPL affiche "MoonPay buy/sell" avec montant; releve devise utilise montant/solde et stoppe le calcul au moment du sell.
-- Historique API: since par defaut = 13 mois pour `/wallet/statement`, `/wallet/xrpl/payments` et `/wallet/label`.
+- Historique API:
+  - `/wallet/statement`: 13 mois par defaut (pas de `since`/`until`), puis replay full si necessaire
+    (replay partiel / anchors manquants / ligne demandee absente).
+  - `/wallet/label`: 13 mois, puis replay full si label introuvable.
+  - `/wallet/xrpl/payments`: `since`/`days` supportes (pas de `until`).
+  - `/wallet/currency-lines`: 13 mois par defaut, puis replay full si necessaire
+    (replay partiel / historique vide).
+
+Nettoyage
+- Aucun code mort supprime a ce stade.
+
+Addendum 2026-01-29 - replayMeta + harmonisation pagination
+Changements
+- Augmentation des plafonds full replay: `WALLET_REPLAY_FULL_MAX_PAGES=300`, `WALLET_REPLAY_FULL_MAX_LIMIT=60000`.
+- `/wallet/statement`: ajout de `replayMeta` (`statePartial`, `partialReasons`, `pagesUsed`, `maxPages`, `limit`, `sinceUsed`).
+- `/wallet/currency-lines`: fenetre 13 mois par defaut + fallback full si replay partiel/historique vide (alignement avec `/wallet/statement`).
+- `/wallet/xrpl/payments`: support `marker` en alias de `cursor`, reponse avec `markerNext`.
+- Ajout de `allowFullReplay=false` pour desactiver le fallback full (statement/currency-lines/label).
+- Ajout de `fullReplayUsed` dans `replayMeta` pour signaler le fallback full.
+- `/wallet/statement` (currency): ajout de `statementMonths` (liste des mois `YYYY-MM`) pour grouper les transactions par mois, y compris mois vides (mois selectionne + mode Archives).
 
 Nettoyage
 - Aucun code mort supprime a ce stade.

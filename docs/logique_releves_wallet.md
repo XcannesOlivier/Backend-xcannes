@@ -59,8 +59,14 @@ XRPL (account_tx full history)
 #### API
 - Remplacer la source `/wallet/statement` (DB) par un endpoint de replay XRPL (ou service interne).
 - Ajouter un mode de pagination base sur `ledgerIndex`/`txHash` (au lieu du cursor Mongo).
-- Exposer un parametre de periode (since/until) pour limiter le replay.
-- Fenetre par defaut: 13 derniers mois pour `/wallet/statement`, `/wallet/xrpl/payments` et `/wallet/label`.
+- Periode du replay:
+  - `/wallet/statement`: 13 derniers mois par defaut (pas de `since`/`until`), puis replay full si necessaire
+    (replay partiel / anchors manquants / ligne demandee absente).
+  - `/wallet/label`: 13 derniers mois, puis replay full si aucun memo `wallet_label`.
+  - `/wallet/xrpl/payments`: `since`/`days` supportes (pas de `until`).
+  - `/wallet/currency-lines`: 13 derniers mois par defaut, puis replay full si necessaire
+    (replay partiel / historique vide).
+  - Le fallback full peut etre desactive via `allowFullReplay=false` (statement/currency-lines/label).
 - Les memos peuvent embarquer `allocatedRlusdAfter` (ancrage par ligne); si l ancrage manque dans la fenetre, l etat force un replay full.
 - Clarifier les champs renvoyes: `amountRlusd` vs `displayAmount` (memo).
 
@@ -142,11 +148,15 @@ Champs observees:
 ## Releve global
 ### API
 `GET /wallet/statement` sans `currencyCode`
-- params: `address` (requis), `limit` (defaut 100), `cursor`/`marker` (XRPL marker), `maxPages` (optionnel), `since` (optionnel)
+- params: `address` (requis), `limit` (defaut 100), `cursor`/`marker` (XRPL marker), `maxPages` (optionnel), `allowFullReplay` (optionnel, defaut true)
 - source: replay on-chain (`account_tx` + memos)
 - tri: `ledgerIndex` desc (plus recent -> plus ancien)
-- response: `{ source: "onchain", movements, hasMore, cursorNext }`
-- par defaut: since = 13 derniers mois si `since` absent
+- response: `{ source: "onchain", movements, hasMore, cursorNext, replayMeta }`
+- `replayMeta`:
+  - `statePartial` + `partialReasons` (`missing_anchor`, `limit_reached`, `maxPages_reached`, `full_replay_skipped`)
+  - `fullReplayUsed` (true si fallback full active)
+  - `pagesUsed`, `maxPages`, `limit`, `sinceUsed`
+- fenetre par defaut: 13 derniers mois (pas de `since`/`until`) + fallback full si replay partiel
 
 ### UI
 - charge via `WalletDashboardStatementModals` (100 items/page)
@@ -159,7 +169,7 @@ Champs observees:
 ## Releve par ligne de compte (devise)
 ### API
 `GET /wallet/statement?currencyCode=XXX`
-- params: `address`, `currencyCode`, `limit`, `cursor`/`marker`, `maxPages`, `since` (optionnel)
+- params: `address`, `currencyCode`, `limit`, `cursor`/`marker`, `maxPages`
 - source: replay on-chain (`account_tx` + memos)
 - tri: `ledgerIndex` desc
 - `currentAllocatedRlusd` derive du replay (etat courant de la ligne)
@@ -170,8 +180,10 @@ Champs observees:
   - `currentAllocatedRlusd`, `hasCurrencyLine`
   - `movements` enrichis
   - `transactions` derives
+  - `statementMonths`: liste des mois (format `YYYY-MM`) couvrant la fenetre du relevé, y compris mois vides
   - `hasMore`, `cursorNext`, `balanceAfterRlusdNext`
-- par defaut: since = 13 derniers mois si `since` absent
+  - `replayMeta` (meme structure que ci-dessus)
+- fenetre par defaut: 13 derniers mois (pas de `since`/`until`) + fallback full si replay partiel ou ligne absente
 
 ### Calculs (`buildCurrencyStatement`)
 - `deltaRlusd` pour une devise:
@@ -197,6 +209,9 @@ Champs observees:
 - export CSV/PDF base sur le **filtre actif**
 - hash document base sur le **filtre actif**
 - MoonPay: dans le releve devise, le solde affiche se met a jour sur les buys uniquement et s arrete au moment du sell.
+- Transactions regroupees par mois:
+  - vue "mois courant": affiche uniquement le mois selectionne (mois vide autorise).
+  - vue "Archives": liste des mois plus anciens avec entetes.
 - onglet XRPL (ledger) utilise `/wallet/xrpl/payments` pour `XRP|RLUSD|XCS`
 - RLUSD: banniere "ajustement requis" + bouton "Ajuster maintenant", et
   ouverture auto de la modale d ajustement si `excessAllocatedRlusd > 0`.
@@ -204,9 +219,11 @@ Champs observees:
 ## Releve XRPL (onglet ledger)
 `GET /wallet/xrpl/payments`
 - params: `address`, `currencyCode`, `direction` (send|receive), `limit`, `cursor`/`marker`, `since` (ISO) ou `days` (optionnel), `maxPages`
+- `cursor` est un alias de `marker`
 - source: `account_tx` (XRPL on-chain)
 - tri: `ledgerIndex` desc, pagination via marker XRPL
 - par defaut: since = 13 derniers mois si aucun `since`/`days`
+- response: `{ payments, hasMore, cursorNext, markerNext }`
 - UI ledger: "MoonPay buy" si DestinationTag correspond (589 XRP, 590 RLUSD), "MoonPay sell" si memo moonpay side="sell" (montant affiche si present).
 
 ## Exports et hash

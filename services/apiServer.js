@@ -961,8 +961,8 @@ function parseXrplMarkerParam(value) {
 }
 
 const WALLET_HISTORY_MONTHS = 13;
-const WALLET_REPLAY_FULL_MAX_PAGES = 100;
-const WALLET_REPLAY_FULL_MAX_LIMIT = 20000;
+const WALLET_REPLAY_FULL_MAX_PAGES = 300;
+const WALLET_REPLAY_FULL_MAX_LIMIT = 60000;
 
 function computeDateMonthsAgo(months) {
   const date = new Date();
@@ -971,6 +971,83 @@ function computeDateMonthsAgo(months) {
     date.setMonth(date.getMonth() - safeMonths);
   }
   return date;
+}
+
+function formatReplayDate(value) {
+  if (!(value instanceof Date)) return null;
+  const ts = value.getTime();
+  return Number.isFinite(ts) ? value.toISOString() : null;
+}
+
+function buildMonthKeyUtc(date) {
+  if (!(date instanceof Date)) return null;
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + 1;
+  if (!Number.isFinite(year) || !Number.isFinite(month)) return null;
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function buildStatementMonths({ sinceDate, untilDate }) {
+  if (!(sinceDate instanceof Date) || !(untilDate instanceof Date)) return [];
+  const start = new Date(Date.UTC(sinceDate.getUTCFullYear(), sinceDate.getUTCMonth(), 1));
+  const end = new Date(Date.UTC(untilDate.getUTCFullYear(), untilDate.getUTCMonth(), 1));
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return [];
+
+  const months = [];
+  const maxMonths = 240;
+  let cursor = end;
+  while (cursor >= start && months.length < maxMonths) {
+    const key = buildMonthKeyUtc(cursor);
+    if (key) months.push(key);
+    cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() - 1, 1));
+  }
+  return months;
+}
+
+function parseBooleanParam(value, defaultValue = true) {
+  if (value == null || value === '') return defaultValue;
+  const normalized = String(value).trim().toLowerCase();
+  if (['true', '1', 'yes', 'y', 'on'].includes(normalized)) return true;
+  if (['false', '0', 'no', 'n', 'off'].includes(normalized)) return false;
+  return defaultValue;
+}
+
+function buildReplayMeta({
+  collectedCount,
+  pagesUsed,
+  nextMarker,
+  safeLimit,
+  safeMaxPages,
+  anchorPartial,
+  fallbackSkipped,
+  fullReplayUsed,
+  sinceUsed,
+} = {}) {
+  const markerExists = Boolean(nextMarker);
+  const limitReached =
+    Number.isFinite(safeLimit) && Number.isFinite(collectedCount)
+      ? collectedCount >= safeLimit && markerExists
+      : false;
+  const maxPagesReached =
+    Number.isFinite(safeMaxPages) && Number.isFinite(pagesUsed)
+      ? pagesUsed >= safeMaxPages && markerExists
+      : false;
+
+  const partialReasons = [];
+  if (anchorPartial) partialReasons.push('missing_anchor');
+  if (limitReached) partialReasons.push('limit_reached');
+  if (maxPagesReached) partialReasons.push('maxPages_reached');
+  if (fallbackSkipped) partialReasons.push('full_replay_skipped');
+
+  return {
+    statePartial: partialReasons.length > 0,
+    partialReasons,
+    fullReplayUsed: Boolean(fullReplayUsed),
+    pagesUsed: Number.isFinite(pagesUsed) ? pagesUsed : 0,
+    maxPages: Number.isFinite(safeMaxPages) ? safeMaxPages : null,
+    limit: Number.isFinite(safeLimit) ? safeLimit : null,
+    sinceUsed: formatReplayDate(sinceUsed),
+  };
 }
 
 async function collectRlusdMemoTransactions({
@@ -1243,6 +1320,8 @@ async function buildOnchainReplayPayload({
   maxPages,
   currencyCode,
   sinceDate,
+  includeReplayMeta = false,
+  allowFullReplay = true,
 } = {}) {
   const normalizedCurrency = currencyCode ? normalizeCurrencyCode(currencyCode) : null;
   const resolvedSinceDate = sinceDate || computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
@@ -1280,6 +1359,8 @@ async function buildOnchainReplayPayload({
     collected,
     pagesUsed,
     nextMarker,
+    safeLimit,
+    safeMaxPages,
   } = await collectRlusdMemoTransactions({
     address,
     limit,
@@ -1295,11 +1376,45 @@ async function buildOnchainReplayPayload({
     anchorMode: true,
   });
   let effectiveState = state;
+  let replayMeta = buildReplayMeta({
+    collectedCount: collected.length,
+    pagesUsed,
+    nextMarker,
+    safeLimit,
+    safeMaxPages,
+    anchorPartial: Boolean(state?.partial),
+    fullReplayUsed: false,
+    sinceUsed: resolvedSinceDate,
+  });
   const missingRequestedLine =
     normalizedCurrency && !state.lines.has(normalizedCurrency);
-  if (state?.partial || (resolvedSinceDate && collected.length === 0) || missingRequestedLine) {
+  const needsFullReplay =
+    state?.partial || (resolvedSinceDate && collected.length === 0) || missingRequestedLine;
+  if (needsFullReplay && allowFullReplay) {
     const fullCollected = await collectRlusdMemoTransactionsFull({ address });
     effectiveState = replayWalletTransactions(fullCollected?.collected || [], { rlusdOnChain });
+    replayMeta = buildReplayMeta({
+      collectedCount: fullCollected?.collected?.length ?? 0,
+      pagesUsed: fullCollected?.pagesUsed ?? 0,
+      nextMarker: fullCollected?.nextMarker ?? null,
+      safeLimit: fullCollected?.safeLimit ?? null,
+      safeMaxPages: fullCollected?.safeMaxPages ?? null,
+      anchorPartial: false,
+      fullReplayUsed: true,
+      sinceUsed: null,
+    });
+  } else if (needsFullReplay && !allowFullReplay) {
+    replayMeta = buildReplayMeta({
+      collectedCount: collected.length,
+      pagesUsed,
+      nextMarker,
+      safeLimit,
+      safeMaxPages,
+      anchorPartial: Boolean(state?.partial),
+      fallbackSkipped: true,
+      fullReplayUsed: false,
+      sinceUsed: resolvedSinceDate,
+    });
   }
 
   const sortMovementsDesc = (list) => {
@@ -1337,6 +1452,7 @@ async function buildOnchainReplayPayload({
   let statementMovements = null;
   let statementTransactions = null;
   let balanceAfterRlusdNext = null;
+  let statementMonths = null;
   if (normalizedCurrency) {
     const line = effectiveState.lines.get(normalizedCurrency);
     hasCurrencyLine = Boolean(line);
@@ -1395,6 +1511,10 @@ async function buildOnchainReplayPayload({
 
     statementMovements = statement.movements || [];
     statementTransactions = statement.transactions || [];
+    statementMonths = buildStatementMonths({
+      sinceDate: resolvedSinceDate,
+      untilDate: new Date(),
+    });
     balanceAfterRlusdNext =
       hasMore && statementMovements.length > 0
         ? Number.parseFloat(statementMovements[statementMovements.length - 1]?.balanceBeforeRlusd ?? 0) || 0
@@ -1418,7 +1538,9 @@ async function buildOnchainReplayPayload({
     lines,
     movements: normalizedCurrency ? statementMovements : sortMovementsDesc(movements || []),
     transactions: normalizedCurrency ? statementTransactions : undefined,
+    statementMonths: normalizedCurrency ? statementMonths : undefined,
     balanceAfterRlusdNext,
+    replayMeta: includeReplayMeta ? replayMeta : undefined,
   };
 }
 
@@ -1429,6 +1551,7 @@ async function buildOnchainCurrencyLinesPayload({
   marker,
   maxPages,
   sinceDate,
+  allowFullReplay = true,
 } = {}) {
   const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
     command: 'account_lines',
@@ -1441,8 +1564,23 @@ async function buildOnchainCurrencyLinesPayload({
     currencyCode: 'RLUSD',
   });
 
-  const { collected } = await collectRlusdMemoTransactionsFull({ address, maxPages });
-  const effectiveState = replayWalletTransactions(collected, { rlusdOnChain });
+  const resolvedSinceDate = sinceDate || computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
+  const { collected } = await collectRlusdMemoTransactions({
+    address,
+    limit,
+    marker,
+    maxPages,
+    sinceDate: resolvedSinceDate,
+    fallbackLimit: 200,
+    fallbackMaxPages: 5,
+  });
+  let effectiveState = replayWalletTransactions(collected, { rlusdOnChain, anchorMode: true });
+  const needsFullReplay =
+    (resolvedSinceDate && collected.length === 0) || effectiveState?.partial;
+  if (needsFullReplay && allowFullReplay) {
+    const fullCollected = await collectRlusdMemoTransactionsFull({ address, maxPages });
+    effectiveState = replayWalletTransactions(fullCollected?.collected || [], { rlusdOnChain });
+  }
 
   const allLines = Array.from(effectiveState.lines.entries()).map(([code, line]) => ({
     currencyCode: code,
@@ -2028,6 +2166,7 @@ app.get('/wallet/label', rateLimiters.walletCurrencyLines, requireWalletSession,
   }
 
   try {
+    const allowFullReplay = parseBooleanParam(req.query?.allowFullReplay, true);
     const sinceDate = computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
     const { collected } = await collectRlusdMemoTransactions({
       address,
@@ -2040,7 +2179,7 @@ app.get('/wallet/label', rateLimiters.walletCurrencyLines, requireWalletSession,
     });
 
     let state = replayWalletTransactions(collected);
-    if (!state?.walletLabel) {
+    if (!state?.walletLabel && allowFullReplay) {
       const fullCollected = await collectRlusdMemoTransactionsFull({ address });
       state = replayWalletTransactions(fullCollected?.collected || []);
     }
@@ -2071,12 +2210,14 @@ app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWalle
   try {
     const includeInactive =
       String(req.query.includeInactive || '').trim().toLowerCase() === 'true';
+    const allowFullReplay = parseBooleanParam(req.query?.allowFullReplay, true);
     const payload = await buildOnchainCurrencyLinesPayload({
       address,
       includeInactive,
       limit: req.query?.limit,
       marker: req.query?.marker,
       maxPages: req.query?.maxPages,
+      allowFullReplay,
     });
     res.json(payload);
   } catch (error) {
@@ -2312,6 +2453,7 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSess
   }
 
   try {
+    const allowFullReplay = parseBooleanParam(req.query?.allowFullReplay, true);
     const sinceDate = computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
     const payload = await buildOnchainReplayPayload({
       address,
@@ -2320,6 +2462,8 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSess
       marker: req.query?.marker ?? cursor,
       maxPages: req.query?.maxPages,
       sinceDate,
+      includeReplayMeta: true,
+      allowFullReplay,
     });
     return res.json({ source: 'onchain', ...payload });
   } catch (error) {
@@ -2332,12 +2476,14 @@ app.get('/wallet/onchain/replay', rateLimiters.walletCurrencyLines, requireWalle
   const { address, limit, marker, maxPages } = req.query || {};
 
   try {
+    const allowFullReplay = parseBooleanParam(req.query?.allowFullReplay, true);
     const payload = await buildOnchainReplayPayload({
       address,
       limit,
       marker,
       maxPages,
       currencyCode: null,
+      allowFullReplay,
     });
     res.json(payload);
   } catch (error) {
@@ -2347,7 +2493,7 @@ app.get('/wallet/onchain/replay', rateLimiters.walletCurrencyLines, requireWalle
 });
 
 app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
-  const { address, currencyCode, direction, limit, cursor, days, since, maxPages } = req.query || {};
+  const { address, currencyCode, direction, limit, cursor, marker, days, since, maxPages } = req.query || {};
 
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -2409,7 +2555,7 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWallet
 
   try {
     const payments = [];
-    let nextMarker = parseXrplMarkerParam(cursor);
+    let nextMarker = parseXrplMarkerParam(marker ?? cursor);
     let pagesUsed = 0;
     let stopEarly = false;
 
@@ -2479,6 +2625,7 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWallet
       payments,
       hasMore,
       cursorNext,
+      markerNext: cursorNext,
     });
   } catch (error) {
     console.error('❌ wallet/xrpl/payments GET failed', error);

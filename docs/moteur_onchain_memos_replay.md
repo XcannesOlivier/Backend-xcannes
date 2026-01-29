@@ -287,8 +287,26 @@ Exemple chiffre (reconciliation)
 Contraintes
 - Necessite un noeud XRPL full-history ou un indexer.
 - Sans cache, le replay complet est plus lent (a optimiser par snapshot local si besoin).
-- Fenetre replay par defaut: 13 derniers mois (since) pour `/wallet/statement`, `/wallet/xrpl/payments` et `/wallet/label`.
+- Fenetre replay:
+  - `/wallet/statement`: 13 derniers mois par defaut (pas de `since`/`until`), puis replay full si necessaire
+    (replay partiel / anchors manquants / ligne demandee absente).
+  - `/wallet/label`: 13 derniers mois, puis replay full si label introuvable.
+  - `/wallet/xrpl/payments`: `since`/`days` supportes (pas de `until`).
+  - `/wallet/currency-lines`: 13 derniers mois par defaut, puis replay full si necessaire
+    (replay partiel / historique vide).
+- Le replay full reste plafonne (`WALLET_REPLAY_FULL_MAX_LIMIT` / `WALLET_REPLAY_FULL_MAX_PAGES`).
 - Si les ancrages `allocatedRlusdAfter` manquent dans la fenetre 13 mois, le backend force un replay full pour l etat.
+
+Replay meta (API `/wallet/statement`)
+- `replayMeta.statePartial` + `partialReasons` pour signaler un replay incomplet
+  (`missing_anchor`, `limit_reached`, `maxPages_reached`, `full_replay_skipped`)
+- `pagesUsed`, `maxPages`, `limit`, `sinceUsed` pour diagnostiquer la fenetre rejouee
+- `allowFullReplay=false` permet de desactiver le fallback full (utile si `maxPages` est bas)
+- `fullReplayUsed=true` indique que le fallback full a ete declenche
+
+Releve devise (mois)
+- `statementMonths`: liste `YYYY-MM` de la fenetre (mois vides inclus).
+- UI: affiche le mois selectionne; "Archives" liste les mois plus anciens avec entetes.
 
 Pseudo-code (replay)
 ```

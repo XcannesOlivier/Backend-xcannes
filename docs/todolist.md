@@ -6,15 +6,22 @@
 - [x] Ajouter des tests pour origin=manual|spread et pour conversion sans amountRlusdGross
 - [x] Securiser l encodage/decodage memo (hex + JSON) avec gestion d erreurs et metriques
 - [ ] Implementer ou clarifier since/until, maxPages et une strategie cache/snapshot du replay
+  - [ ] Spec API: formats accepts pour `since`/`until` (ISO + epoch sec/ms), priorite vs `days`, echo `sinceUsed`/`untilUsed`
+  - [x] Harmoniser params sur `/wallet/statement`, `/wallet/label`, `/wallet/xrpl/payments`, `/wallet/currency-lines` (support `cursor`/`marker`)
+  - [x] MaxPages/limit: caps + `statePartial`/`partialReasons`, `pagesUsed`, `maxPages`, `limit`, `sinceUsed`
+  - [x] MaxPages/limit: eviter full replay implicite si `maxPages` bas (exiger un flag explicite)
+- [x] Replay full: signal explicite quand le fallback full est declenche
+  - [ ] Cache/snapshot: spec (LRU memoire ou snapshot ledgerIndex + anchors), TTL/invalidation, metriques replay
 - [x] Ajouter un ancrage de solde par ligne (`allocatedRlusdAfter`) + replay full si ancrage manquant
 - [x] Modale ajustement RLUSD auto + repartition par lignes + memo allocation_adjust (fee RLUSD)
 - [x] Releve RLUSD: bouton "Ajuster maintenant" + auto ouverture si deficit
 - [x] Releve devise: inclure les ajustements allocation_adjust dans les transactions
+- [x] Releve devise: grouper les transactions par mois (API + UI) + inclure mois vides
 - [ ] Aligner clairement amountRlusd vs displayAmount/displayCurrencyCode dans l API/UI et referencer le glossaire
 - [x] Mouvement RLUSD `PAYMENT_IN_PENDING` + metadata pour ligne inactive
 - [x] Tests: payreq recu apres suppression de la ligne => pending (pas d allocation)
 - [x] Tests: `PAYMENT_IN_PENDING` dans le releve RLUSD uniquement
 - [x] Suppression UI pending (activation/credit) + endpoint `/wallet/pending-allocations`
-- [x] Limiter l historique on-chain a 13 mois (since par defaut) pour `/wallet/statement`, `/wallet/xrpl/payments` et `/wallet/label`
+- [x] Fenetre 13 mois: `/wallet/statement` (par defaut + fallback full si besoin), `/wallet/label` (fallback full si absent), `/wallet/xrpl/payments` (since/days)
 - [x] MoonPay: tag buy XRPL (589 XRP, 590 RLUSD) + memo sell (devise/montant) + detection replay (buy par tag, sell par memo)
 - [x] UI: afficher "MoonPay buy/sell" dans l onglet XRPL + montant; releve devise utilise montant/solde avec solde calcule sur buy uniquement (stop sur sell)
