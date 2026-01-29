@@ -12,6 +12,11 @@
   - [x] MaxPages/limit: eviter full replay implicite si `maxPages` bas (exiger un flag explicite)
 - [x] Replay full: signal explicite quand le fallback full est declenche
   - [ ] Cache/snapshot: spec (LRU memoire ou snapshot ledgerIndex + anchors), TTL/invalidation, metriques replay
+- [x] Parametre `forceFullReplay` pour forcer un replay complet
+- [x] Parametre `includeRaw` pour renvoyer tx/meta/memos (reconstruction locale)
+- [x] Rebuild complet a la connexion + warm-up `/wallet/statement`
+- [x] Cache frontend persistant (localStorage) pour `/wallet/statement` + `/wallet/xrpl/payments`
+- [x] Wallet live: WebSocket `wallet:<address>` + refresh cache + onglet XRPL
 - [x] Ajouter un ancrage de solde par ligne (`allocatedRlusdAfter`) + replay full si ancrage manquant
 - [x] Modale ajustement RLUSD auto + repartition par lignes + memo allocation_adjust (fee RLUSD)
 - [x] Releve RLUSD: bouton "Ajuster maintenant" + auto ouverture si deficit
@@ -21,7 +26,6 @@
 - [x] Mouvement RLUSD `PAYMENT_IN_PENDING` + metadata pour ligne inactive
 - [x] Tests: payreq recu apres suppression de la ligne => pending (pas d allocation)
 - [x] Tests: `PAYMENT_IN_PENDING` dans le releve RLUSD uniquement
-- [x] Suppression UI pending (activation/credit) + endpoint `/wallet/pending-allocations`
 - [x] Fenetre 13 mois: `/wallet/statement` (par defaut + fallback full si besoin), `/wallet/label` (fallback full si absent), `/wallet/xrpl/payments` (since/days)
 - [x] MoonPay: tag buy XRPL (589 XRP, 590 RLUSD) + memo sell (devise/montant) + detection replay (buy par tag, sell par memo)
 - [x] UI: afficher "MoonPay buy/sell" dans l onglet XRPL + montant; releve devise utilise montant/solde avec solde calcule sur buy uniquement (stop sur sell)

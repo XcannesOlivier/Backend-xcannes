@@ -249,6 +249,18 @@ Changements
 Nettoyage
 - Aucun code mort supprime a ce stade.
 
+Addendum 2026-01-29 - cache frontend + wallet live
+Changements
+- `forceFullReplay` (optionnel) pour forcer un replay complet.
+- `includeRaw` (optionnel) renvoie `rawTransactions` (tx XRPL + meta + memos).
+- Warm-up a la connexion: appel `/wallet/statement` avec `forceFullReplay=true` pour reconstruire le cache.
+- Cache frontend persistant (localStorage) pour `/wallet/statement` et `/wallet/xrpl/payments`.
+- WebSocket wallet `wallet:<address>` pour rafraichir automatiquement le cache et l onglet XRPL.
+- Collecte XRPL externe elargie pour le releve individuel (XRP/RLUSD/XCS) quand `forceFullReplay` / `includeRaw`.
+
+Nettoyage
+- Aucun code mort supprime a ce stade.
+
 Etat final (resume)
 - Source de verite: memos XRPL (on-chain).
 - `/wallet/statement` et `/wallet/xrpl/payments` en on-chain direct.

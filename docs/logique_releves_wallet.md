@@ -148,10 +148,13 @@ Champs observees:
 ## Releve global
 ### API
 `GET /wallet/statement` sans `currencyCode`
-- params: `address` (requis), `limit` (defaut 100), `cursor`/`marker` (XRPL marker), `maxPages` (optionnel), `allowFullReplay` (optionnel, defaut true)
+- params: `address` (requis), `limit` (defaut 100), `cursor`/`marker` (XRPL marker), `maxPages` (optionnel),
+  `allowFullReplay` (optionnel, defaut true), `forceFullReplay` (optionnel, defaut false),
+  `includeRaw` (optionnel, defaut false)
 - source: replay on-chain (`account_tx` + memos)
 - tri: `ledgerIndex` desc (plus recent -> plus ancien)
 - response: `{ source: "onchain", movements, hasMore, cursorNext, replayMeta }`
+- si `includeRaw=true`: `rawTransactions` (tx XRPL + meta + memos pour reconstruction)
 - `replayMeta`:
   - `statePartial` + `partialReasons` (`missing_anchor`, `limit_reached`, `maxPages_reached`, `full_replay_skipped`)
   - `fullReplayUsed` (true si fallback full active)
@@ -169,11 +172,14 @@ Champs observees:
 ## Releve par ligne de compte (devise)
 ### API
 `GET /wallet/statement?currencyCode=XXX`
-- params: `address`, `currencyCode`, `limit`, `cursor`/`marker`, `maxPages`
+- params: `address`, `currencyCode`, `limit`, `cursor`/`marker`, `maxPages`,
+  `allowFullReplay` (optionnel), `forceFullReplay` (optionnel), `includeRaw` (optionnel)
 - source: replay on-chain (`account_tx` + memos)
 - tri: `ledgerIndex` desc
 - `currentAllocatedRlusd` derive du replay (etat courant de la ligne)
 - **XRPL externe**: pour `XRP`, `RLUSD`, `XCS`, inclusion des paiements sans memo XCANNES + TrustSet (activation/suppression trustline).
+- **XRPL externe (complet)**: si `forceFullReplay=true` ou `includeRaw=true`, la collecte XRPL externe est elargie
+  (plus de pages/limites) pour ne pas tronquer les paiements sans memo dans la fenetre.
 - **RLUSD**: les paiements externes affichent un flag `adjustmentRequired` si `excessAllocatedRlusd > 0`.
 - **XRP/XCS**: le running balance utilise le solde on-chain (`account_info` / `account_lines`) si disponible.
 - response:
@@ -181,6 +187,8 @@ Champs observees:
   - `movements` enrichis
   - `transactions` derives
   - `statementMonths`: liste des mois (format `YYYY-MM`) couvrant la fenetre du relevé, y compris mois vides
+    (fenetre fixe 13 mois par defaut; pas besoin de `since`/`until` pour le groupement mensuel)
+  - `rawTransactions` si `includeRaw=true`
   - `hasMore`, `cursorNext`, `balanceAfterRlusdNext`
   - `replayMeta` (meme structure que ci-dessus)
 - fenetre par defaut: 13 derniers mois (pas de `since`/`until`) + fallback full si replay partiel ou ligne absente
@@ -213,6 +221,7 @@ Champs observees:
   - vue "mois courant": affiche uniquement le mois selectionne (mois vide autorise).
   - vue "Archives": liste des mois plus anciens avec entetes.
 - onglet XRPL (ledger) utilise `/wallet/xrpl/payments` pour `XRP|RLUSD|XCS`
+- onglet XRPL "live": mise a jour via WebSocket wallet (refresh automatique)
 - RLUSD: banniere "ajustement requis" + bouton "Ajuster maintenant", et
   ouverture auto de la modale d ajustement si `excessAllocatedRlusd > 0`.
 

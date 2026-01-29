@@ -6,6 +6,7 @@ Parcours connexion (simple)
 5) Le site affiche le QR code (desktop) ou ouvre XUMM (mobile).
 6) Quand l utilisateur valide dans XUMM, le site verifie (via /xumm/check) et recupere l adresse du wallet.
 7) Ensuite le site ouvre une session cote serveur (token de session) pour les actions suivantes.
+7b) En arriere-plan, le site lance un rebuild complet du releve (full replay) et le met en cache localStorage pour accelerer les ecrans.
 8) Si tu signes sur mobile, XUMM ouvre le lien de retour sur le telephone, donc le wallet peut se connecter aussi sur mobile (normal aujourd hui). Pour eviter ca plus tard: ne pas envoyer de return_url pour les connexions lancees depuis desktop, ou ignorer le ticket sur mobile.
 9) Activation XRP (etat actuel): si le wallet n est pas active, on affiche un message "1 XRP requis" et certaines actions sont bloquees (ex: lignes de devises). Souhait: bloquer tout sauf le modal achat/vente fiat tant que le wallet n est pas active.
 10) Nom du wallet obligatoire: deja en place, si aucun nom n est trouve, le site force l edition du nom et bloque les actions. Regle: 2 mots max, 6 lettres max par mot, lettres uniquement (pas de chiffres ni caracteres speciaux). A faire: bloquer absolument tout (sauf achat/vente fiat) tant que le nom n est pas defini. Exemple de memo envoye lors du nommage: { xcannes: "wallet_label", schema: "xcannes-wallet-label-v1", v: 1, label: "MON WALLET" }.
@@ -43,4 +44,5 @@ Parcours deconnexion (simple)
 3) `disconnect()` envoie `POST /wallet/session/disconnect` avec l adresse + le token.
 4) Le serveur ferme la session.
 5) Le site efface le wallet et le token du navigateur.
+Note: le cache localStorage des releves est conserve tant que l utilisateur ne le vide pas manuellement.
 Note: plus tard, on prevoit aussi une fermeture automatique cote UI quand la session backend expire.

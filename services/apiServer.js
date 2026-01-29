@@ -1060,6 +1060,7 @@ async function collectRlusdMemoTransactions({
   fallbackMaxPages = 5,
   maxLimit = 1000,
   maxPageLimit = 10,
+  includeRaw = false,
 } = {}) {
   const parsedLimit = Number.parseInt(limit, 10);
   const safeLimit = Number.isFinite(parsedLimit)
@@ -1123,6 +1124,12 @@ async function collectRlusdMemoTransactions({
         amountRlusd: Number.isFinite(payment.value) ? payment.value : null,
         destinationTag: payment.destinationTag ?? null,
         moonpayTag: hasMoonpayTag,
+        ...(includeRaw
+          ? {
+              rawTx: entry?.tx || null,
+              rawMeta: entry?.meta || null,
+            }
+          : {}),
       });
 
       if (collected.length >= safeLimit) break;
@@ -1146,7 +1153,7 @@ async function collectRlusdMemoTransactions({
   };
 }
 
-async function collectRlusdMemoTransactionsFull({ address, limit, maxPages } = {}) {
+async function collectRlusdMemoTransactionsFull({ address, limit, maxPages, includeRaw = false } = {}) {
   return collectRlusdMemoTransactions({
     address,
     limit: limit ?? WALLET_REPLAY_FULL_MAX_LIMIT,
@@ -1157,6 +1164,7 @@ async function collectRlusdMemoTransactionsFull({ address, limit, maxPages } = {
     fallbackMaxPages: WALLET_REPLAY_FULL_MAX_PAGES,
     maxLimit: WALLET_REPLAY_FULL_MAX_LIMIT,
     maxPageLimit: WALLET_REPLAY_FULL_MAX_PAGES,
+    includeRaw,
   });
 }
 
@@ -1197,15 +1205,23 @@ async function collectExternalCurrencyMovements({
   limit,
   maxPages,
   marker,
+  fallbackLimit = 100,
+  fallbackMaxPages = 5,
+  maxLimit = 200,
+  maxPageLimit = 10,
 } = {}) {
   const normalizedCurrency = normalizeCurrencyCode(currencyCode);
   if (!normalizedCurrency) return [];
 
   const parsedLimit = Number.parseInt(limit, 10);
-  const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 200) : 100;
+  const safeLimit = Number.isFinite(parsedLimit)
+    ? Math.min(Math.max(parsedLimit, 1), maxLimit)
+    : Math.min(Math.max(fallbackLimit, 1), maxLimit);
 
   const parsedPages = Number.parseInt(maxPages, 10);
-  const safeMaxPages = Number.isFinite(parsedPages) ? Math.min(Math.max(parsedPages, 1), 10) : 5;
+  const safeMaxPages = Number.isFinite(parsedPages)
+    ? Math.min(Math.max(parsedPages, 1), maxPageLimit)
+    : Math.min(Math.max(fallbackMaxPages, 1), maxPageLimit);
 
   const movements = [];
   let nextMarker = parseXrplMarkerParam(marker);
@@ -1322,6 +1338,8 @@ async function buildOnchainReplayPayload({
   sinceDate,
   includeReplayMeta = false,
   allowFullReplay = true,
+  forceFullReplay = false,
+  includeRaw = false,
 } = {}) {
   const normalizedCurrency = currencyCode ? normalizeCurrencyCode(currencyCode) : null;
   const resolvedSinceDate = sinceDate || computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
@@ -1369,6 +1387,7 @@ async function buildOnchainReplayPayload({
     sinceDate: resolvedSinceDate,
     fallbackLimit: 200,
     fallbackMaxPages: 5,
+    includeRaw,
   });
 
   const { state, movements } = replayWalletTransactionsDetailed(collected, {
@@ -1389,10 +1408,15 @@ async function buildOnchainReplayPayload({
   const missingRequestedLine =
     normalizedCurrency && !state.lines.has(normalizedCurrency);
   const needsFullReplay =
-    state?.partial || (resolvedSinceDate && collected.length === 0) || missingRequestedLine;
+    Boolean(forceFullReplay) ||
+    state?.partial ||
+    (resolvedSinceDate && collected.length === 0) ||
+    missingRequestedLine;
+  let rawTransactions = includeRaw ? collected : null;
   if (needsFullReplay && allowFullReplay) {
-    const fullCollected = await collectRlusdMemoTransactionsFull({ address });
+    const fullCollected = await collectRlusdMemoTransactionsFull({ address, includeRaw });
     effectiveState = replayWalletTransactions(fullCollected?.collected || [], { rlusdOnChain });
+    rawTransactions = includeRaw ? fullCollected?.collected || [] : null;
     replayMeta = buildReplayMeta({
       collectedCount: fullCollected?.collected?.length ?? 0,
       pagesUsed: fullCollected?.pagesUsed ?? 0,
@@ -1467,6 +1491,7 @@ async function buildOnchainReplayPayload({
 
     let externalMovements = [];
     if (normalizedCurrency === 'XRP' || normalizedCurrency === 'RLUSD' || normalizedCurrency === 'XCS') {
+      const useFullExternal = Boolean(includeRaw || forceFullReplay);
       externalMovements = await collectExternalCurrencyMovements({
         address,
         currencyCode: normalizedCurrency,
@@ -1474,6 +1499,10 @@ async function buildOnchainReplayPayload({
         limit,
         maxPages,
         marker,
+        fallbackLimit: useFullExternal ? 1000 : 100,
+        fallbackMaxPages: useFullExternal ? 50 : 5,
+        maxLimit: useFullExternal ? 1000 : 200,
+        maxPageLimit: useFullExternal ? 50 : 10,
       });
       if (normalizedCurrency === 'RLUSD') {
         const deficit = Number(effectiveState?.invariants?.excessAllocatedRlusd ?? 0);
@@ -1539,6 +1568,7 @@ async function buildOnchainReplayPayload({
     movements: normalizedCurrency ? statementMovements : sortMovementsDesc(movements || []),
     transactions: normalizedCurrency ? statementTransactions : undefined,
     statementMonths: normalizedCurrency ? statementMonths : undefined,
+    rawTransactions: includeRaw ? rawTransactions || [] : undefined,
     balanceAfterRlusdNext,
     replayMeta: includeReplayMeta ? replayMeta : undefined,
   };
@@ -2454,6 +2484,8 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSess
 
   try {
     const allowFullReplay = parseBooleanParam(req.query?.allowFullReplay, true);
+    const forceFullReplay = parseBooleanParam(req.query?.forceFullReplay, false);
+    const includeRaw = parseBooleanParam(req.query?.includeRaw, false);
     const sinceDate = computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
     const payload = await buildOnchainReplayPayload({
       address,
@@ -2464,6 +2496,8 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSess
       sinceDate,
       includeReplayMeta: true,
       allowFullReplay,
+      forceFullReplay,
+      includeRaw,
     });
     return res.json({ source: 'onchain', ...payload });
   } catch (error) {
@@ -2477,6 +2511,8 @@ app.get('/wallet/onchain/replay', rateLimiters.walletCurrencyLines, requireWalle
 
   try {
     const allowFullReplay = parseBooleanParam(req.query?.allowFullReplay, true);
+    const forceFullReplay = parseBooleanParam(req.query?.forceFullReplay, false);
+    const includeRaw = parseBooleanParam(req.query?.includeRaw, false);
     const payload = await buildOnchainReplayPayload({
       address,
       limit,
@@ -2484,6 +2520,8 @@ app.get('/wallet/onchain/replay', rateLimiters.walletCurrencyLines, requireWalle
       maxPages,
       currencyCode: null,
       allowFullReplay,
+      forceFullReplay,
+      includeRaw,
     });
     res.json(payload);
   } catch (error) {

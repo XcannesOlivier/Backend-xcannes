@@ -87,6 +87,10 @@ const redisSubscriberControllers = [];
 const redisReconnectionCounters = {};
 let statusServer = null;
 let xrplStreamClient = null;
+let walletStreamAttached = false;
+
+const walletSubscriptions = new Map(); // Map<address, count>
+const walletSubscribedAccounts = new Set(); // Set<address>
 
 function broadcastToAll(payload) {
   const message = JSON.stringify(payload);
@@ -99,6 +103,92 @@ function broadcastToAll(payload) {
       }
     }
   });
+}
+
+function isValidXrplAddress(address) {
+  return typeof address === 'string' && address.startsWith('r') && address.length >= 25;
+}
+
+function xrplDateToIso(dateValue) {
+  const XRPL_EPOCH_OFFSET_SECONDS = 946684800;
+  const seconds = Number.parseInt(dateValue, 10);
+  if (!Number.isFinite(seconds)) return null;
+  const unixSeconds = seconds + XRPL_EPOCH_OFFSET_SECONDS;
+  const date = new Date(unixSeconds * 1000);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+function extractWalletAddressesFromTx(txData) {
+  const addresses = new Set();
+  const account = txData?.Account;
+  const destination = txData?.Destination;
+  if (isValidXrplAddress(account)) addresses.add(account);
+  if (isValidXrplAddress(destination)) addresses.add(destination);
+  return Array.from(addresses);
+}
+
+async function ensureWalletStreamClient() {
+  const client = await connectXRPL();
+  xrplStreamClient = client;
+  if (!walletStreamAttached) {
+    client.on('transaction', (tx) => {
+      if (!tx || tx.engine_result !== 'tesSUCCESS') return;
+      if (Object.prototype.hasOwnProperty.call(tx, 'validated') && !tx.validated) return;
+      const txData = tx.transaction || tx.tx || tx;
+      const meta = tx.meta || tx.metaData || tx.meta_data || null;
+      const txHash = txData?.hash || tx.hash || null;
+      const ledgerIndex = Number.parseInt(txData?.ledger_index ?? tx.ledger_index, 10);
+      const createdAt = xrplDateToIso(txData?.date);
+      const addresses = extractWalletAddressesFromTx(txData);
+      if (addresses.length === 0) return;
+
+      addresses.forEach((address) => {
+        if (!walletSubscriptions.has(address)) return;
+        broadcastToChannel(`wallet:${address}`, {
+          type: 'wallet',
+          channel: `wallet:${address}`,
+          data: {
+            address,
+            txHash: txHash || null,
+            ledgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
+            createdAt,
+            validated: Boolean(tx.validated),
+            engineResult: tx.engine_result || null,
+            transaction: txData,
+            meta,
+          },
+        });
+      });
+    });
+    walletStreamAttached = true;
+  }
+  return client;
+}
+
+async function subscribeWalletAccount(address) {
+  if (!isValidXrplAddress(address)) return;
+  if (walletSubscribedAccounts.has(address)) return;
+  try {
+    const client = await ensureWalletStreamClient();
+    await client.request({ command: 'subscribe', accounts: [address] });
+    walletSubscribedAccounts.add(address);
+    wsDebugLog(`📡 XRPL subscribe account ${address}`);
+  } catch (error) {
+    wsDebugWarn(`⚠️ XRPL subscribe account failed: ${address}`, error?.message || error);
+  }
+}
+
+async function unsubscribeWalletAccount(address) {
+  if (!isValidXrplAddress(address)) return;
+  if (!walletSubscribedAccounts.has(address)) return;
+  try {
+    const client = await ensureWalletStreamClient();
+    await client.request({ command: 'unsubscribe', accounts: [address] });
+    walletSubscribedAccounts.delete(address);
+    wsDebugLog(`📡 XRPL unsubscribe account ${address}`);
+  } catch (error) {
+    wsDebugWarn(`⚠️ XRPL unsubscribe account failed: ${address}`, error?.message || error);
+  }
 }
 
 // Cache des données de marché
@@ -911,7 +1001,7 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({
     type: 'connected',
     message: 'WebSocket Enhanced XCANNES DEX',
-    availableChannels: ['ticker', 'trades', 'pyth', 'eod-summary'],
+    availableChannels: ['ticker', 'trades', 'pyth', 'eod-summary', 'wallet'],
     totalPairs: settings.pairs.length,
     activePairs: settings.pairs.length,
     externalMarkets: externalFeeds.length,
@@ -925,7 +1015,46 @@ wss.on('connection', (ws, req) => {
 
       if (data.type === 'subscribe') {
         const channel = data.channel;
-        const requestedPair = typeof data.pair === 'string' ? data.pair.toUpperCase() : '';
+        const rawPair = typeof data.pair === 'string' ? data.pair.trim() : '';
+        const requestedPair = rawPair ? rawPair.toUpperCase() : '';
+
+        if (channel === 'wallet') {
+          if (!rawPair) {
+            ws.send(JSON.stringify({ type: 'error', message: 'Paramètre address requis' }));
+            return;
+          }
+          const address = rawPair;
+          if (!isValidXrplAddress(address)) {
+            ws.send(JSON.stringify({ type: 'error', message: 'Adresse XRPL invalide' }));
+            return;
+          }
+
+          const channelKey = `wallet:${address}`;
+          if (clientInfo.subscriptions.has(channelKey)) {
+            ws.send(JSON.stringify({
+              type: 'subscribed',
+              channel: 'wallet',
+              pair: address,
+              message: 'Déjà abonné au flux wallet'
+            }));
+            return;
+          }
+
+          clientInfo.subscriptions.add(channelKey);
+          const count = walletSubscriptions.get(address) || 0;
+          walletSubscriptions.set(address, count + 1);
+          if (count === 0) {
+            await subscribeWalletAccount(address);
+          }
+
+          ws.send(JSON.stringify({
+            type: 'subscribed',
+            channel: 'wallet',
+            pair: address,
+            message: 'Abonné au flux wallet'
+          }));
+          return;
+        }
 
         // ✅ Exception pour "eod-summary" : pas de validation de paire
         if (channel === 'eod-summary') {
@@ -1080,7 +1209,24 @@ wss.on('connection', (ws, req) => {
         }
       } else if (data.type === 'unsubscribe') {
         const channel = data.channel;
-        const pairValue = typeof data.pair === 'string' ? data.pair.toUpperCase() : '';
+        const rawPair = typeof data.pair === 'string' ? data.pair.trim() : '';
+        const pairValue = rawPair ? rawPair.toUpperCase() : '';
+        if (channel === 'wallet') {
+          const address = rawPair;
+          const channelKey = `wallet:${address}`;
+          if (clientInfo.subscriptions.has(channelKey)) {
+            clientInfo.subscriptions.delete(channelKey);
+            const count = walletSubscriptions.get(address) || 0;
+            if (count <= 1) {
+              walletSubscriptions.delete(address);
+              await unsubscribeWalletAccount(address);
+            } else {
+              walletSubscriptions.set(address, count - 1);
+            }
+          }
+          ws.send(JSON.stringify({ type: 'unsubscribed', channel: 'wallet', pair: address }));
+          return;
+        }
         const channelKey = `${channel}:${pairValue}`;
         clientInfo.subscriptions.delete(channelKey);
         ws.send(JSON.stringify({ type: 'unsubscribed', channel, pair: pairValue }));
@@ -1094,14 +1240,33 @@ wss.on('connection', (ws, req) => {
     }
   });
 
+  const cleanupClientSubscriptions = async () => {
+    const clientInfo = clients.get(ws);
+    if (clientInfo?.subscriptions) {
+      for (const sub of clientInfo.subscriptions) {
+        if (sub.startsWith('wallet:')) {
+          const address = sub.slice('wallet:'.length);
+          const count = walletSubscriptions.get(address) || 0;
+          if (count <= 1) {
+            walletSubscriptions.delete(address);
+            await unsubscribeWalletAccount(address);
+          } else {
+            walletSubscriptions.set(address, count - 1);
+          }
+        }
+      }
+    }
+    clients.delete(ws);
+  };
+
   ws.on('close', () => {
     console.log(`👋 Client déconnecté: ${clientIp}`);
-    clients.delete(ws);
+    cleanupClientSubscriptions();
   });
 
   ws.on('error', (error) => {
     console.error(`❌ Erreur client ${clientIp}:`, error.message);
-    clients.delete(ws);
+    cleanupClientSubscriptions();
   });
 
   ws.on('pong', () => {

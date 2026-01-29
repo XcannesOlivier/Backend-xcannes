@@ -4,9 +4,11 @@ Depuis xcannes.com, l’utilisateur peut connecter son wallet via la page Wallet
 Depuis l'application (prochainement), en cliquant sur l'icone de bureau pour ouvrir le wallet xcannes.
 
 Sur desktop, l’utilisateur accède à la fenêtre de connexion « Connect Wallet », où il peut scanner un QR code ou via le bouton de connection pour ouvrir l’application XUMM (xaman). Après validation dans l’application XUMM (xaman) (authentification et acceptation), le wallet se connecte automatiquement et les informations s’affichent dans les wallets du site.
+En arriere-plan, le releve est reconstruit (full replay) et mis en cache dans le navigateur pour accelerer l affichage.
 
 Sur smartphone, un pop-up natif iphone propose d’abord de se connecter à XUMM (xaman).
 En acceptant, l’application XUMM (xaman) s’ouvre directement, l’utilisateur valide la connexion, et le wallet s’affiche sur Xcannes.
+Le cache local du releve est conserve tant que l utilisateur ne le vide pas manuellement.
 En cas de refus ou passer le delais de 3 secondes , l’utilisateur accède à la fenêtre de connexion « Connect Wallet » avec les mêmes options de connexion.
 
 2.Première utilisation du wallet sur Xcannes

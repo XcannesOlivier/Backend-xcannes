@@ -303,10 +303,20 @@ Replay meta (API `/wallet/statement`)
 - `pagesUsed`, `maxPages`, `limit`, `sinceUsed` pour diagnostiquer la fenetre rejouee
 - `allowFullReplay=false` permet de desactiver le fallback full (utile si `maxPages` est bas)
 - `fullReplayUsed=true` indique que le fallback full a ete declenche
+- `forceFullReplay=true` force un replay complet (independant des conditions)
+- `includeRaw=true` renvoie `rawTransactions` (tx XRPL + meta + memos) pour reconstruction locale
 
 Releve devise (mois)
 - `statementMonths`: liste `YYYY-MM` de la fenetre (mois vides inclus).
+- Fenetre fixe 13 mois par defaut; le groupement mensuel ne requiert pas `since`/`until`.
 - UI: affiche le mois selectionne; "Archives" liste les mois plus anciens avec entetes.
+
+Cache + live
+- Cache frontend persistant (localStorage) pour `/wallet/statement` et `/wallet/xrpl/payments`.
+- Rebuild complet a la connexion (warm-up) via `forceFullReplay` + `includeRaw`.
+- Mises a jour "live" du wallet via WebSocket `wallet:<address>` (refresh automatique).
+- Pour le releve individuel XRPL (XRP/RLUSD/XCS), `forceFullReplay` / `includeRaw`
+  elargissent la collecte des paiements sans memo (limites/pages plus hautes).
 
 Pseudo-code (replay)
 ```
