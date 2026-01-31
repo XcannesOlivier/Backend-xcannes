@@ -82,6 +82,11 @@ Si le wallet n’est pas encore activé (solde XRP à zéro), la ligne affiche l
 
 Si le wallet est déjà activé, aucun message n’est affiché.
 
+Note UX (activation) :
+- Le bouton « Activer le wallet » ouvre la modale « Obtenir XRP » (3 choix).
+- « Demander a un tiers » genere un QR XUMM + un code de transaction (lien XUMM) + bouton Partager.
+- Option « 1.40 XRP » possible pour couvrir activation + activation RLUSD/XCS.
+
 RLUSD
 
 Si la trustline RLUSD n’est pas activée, la ligne affiche :

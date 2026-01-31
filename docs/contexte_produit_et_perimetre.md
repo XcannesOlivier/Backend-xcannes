@@ -15,6 +15,7 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 
 ## Usage principal
 - Connecter un wallet XRPL et visualiser ses soldes.
+- Activer le wallet XRPL (reserve XRP) via XUMM, avec option 1.40 XRP pour couvrir l activation + RLUSD/XCS.
 - Activer des lignes de compte locales avec solde dans la devise de cette ligne; la balance globale du wallet reste affichee en USD (RLUSD).
 - Envoyer, recevoir et convertir avec validation utilisateur.
 - Suivre les marches et l historique des operations.
@@ -26,7 +27,8 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 - Non custodial: l utilisateur garde le controle des fonds et signe chaque action.
 - XRPL est la source de verite des soldes et des transactions on-chain.
 - RLUSD est la reference de valeur; les devises locales sont des allocations RLUSD.
-- XRP requiert une reserve d activation; trustlines XRPL pour RLUSD/XCS et autres actifs on-chain.
+- XRP requiert une reserve d activation; option 1.40 XRP possible pour couvrir activation + trustlines RLUSD/XCS.
+- Trustlines XRPL pour RLUSD/XCS et autres actifs on-chain.
 - Nom du wallet et gestion des lignes (activation/suppression) traces on-chain via paiement RLUSD + memo.
 - Conversions internes: debit/credit des allocations RLUSD + paiement du spread avec memo (trace XRPL + organisation du wallet XCANNES).
 
@@ -44,6 +46,11 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 
 ## Parcours fonctionnels (wallet)
 - Connexion via Xumm/Xaman (QR/deeplink) + session wallet.
+- Activation wallet (XRP): modale "Obtenir XRP" avec 3 choix
+  - Envoyer depuis un autre wallet (XUMM).
+  - Demander a un tiers (QR XUMM + code de transaction + partage).
+  - Acheter via partenaire (MoonPay, XRP pre-rempli).
+  - Option "1.40 XRP" pour couvrir activation + RLUSD/XCS.
 - Lignes XRPL (trustlines) et lignes de compte locales (allocations RLUSD).
 - Activation d une ligne de compte via transaction de frais; la ligne apparait apres validation.
 - Conversion: signature Xumm, paiement spread RLUSD, refresh lignes apres signature.
