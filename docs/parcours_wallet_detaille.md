@@ -78,19 +78,21 @@ Pour les trois lignes de comptes XRP, RLUSD et XCS, des messages spécifiques pe
 XRP
 
 Si le wallet n’est pas encore activé (solde XRP à zéro), la ligne affiche le message :
-« Activez votre wallet avec 1 XRP ».
+« Pour activer votre wallet sur le réseau XRPL, une réserve minimale de 1 XRP est requise » + bouton « Activer le wallet » (message affiché dans la ligne XRP).
 
 Si le wallet est déjà activé, aucun message n’est affiché.
 
 RLUSD
 
 Si la trustline RLUSD n’est pas activée, la ligne affiche :
-« Activer le compte RLUSD pour pouvoir utiliser le wallet xcannes».
+« Devise non activée. Autoriser RLUSD sur votre wallet. » + bouton « Activer » (message affiché dans la ligne RLUSD).
+Sur mobile, le message est plus court : « Autoriser RLUSD sur votre wallet. »
 
 XCS
 
 Si la trustline XCS n’est pas activée, la ligne affiche :
-« Activer le compte XCS ».
+« Devise non activée. Elle permet de détenir du XCS et de profiter d’avantages. » + bouton « Activer » (message affiché dans la ligne XCS).
+Sur mobile, le message est plus court : « Profiter d’avantages. »
 
 Ces messages guident l’utilisateur pour activer les éléments nécessaires à l’utilisation complète de son wallet.
 
@@ -346,7 +348,7 @@ le montant,
 
 la devise demandée (ligne de compte),
 
-l’adresse du wallet demandeur,
+l’adresse du wallet demandeur.
 
 la date de création.
 
