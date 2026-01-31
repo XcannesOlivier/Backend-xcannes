@@ -9,3 +9,4 @@ Ce dossier regroupe la documentation centrale du projet.
 - docs/MARKET.md: marche, data, audit backend/front.
 - docs/ROADMAP.md: backlog + journal d avancement.
 - docs/DEPLOYMENT_SYNC.md: deploiement et synchronisation frontend/backend (Vercel + VPS).
+- docs/RESTART_GUIDE.md: procedures de redemarrage (PM2 + checks).

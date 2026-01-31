@@ -1,6 +1,14 @@
 # Deploiement et synchronisation Frontend/Backend
 
-Objectif: documenter comment le frontend et le backend XCANNES DEX sont relies, puis donner un plan clair pour synchroniser les deploiements (Vercel pour le frontend, serveur pour le backend).
+Objectif: documenter comment le frontend et le backend XCANNES DEX sont relies, puis donner un plan clair pour synchroniser les deploiements (Vercel pour le frontend, VPS pour le backend).
+
+Etat actuel (prod):
+- Frontend: https://www.xcannes.com (xcannes.com redirige vers www)
+- Backend REST: https://api.xcannes.com -> VPS:3001
+- Backend WS: wss://ws.xcannes.com -> VPS:3002
+- Moonpay service: https://moonpay.xcannes.com -> VPS:3010
+- DNS gere par Vercel
+- Reverse proxy + TLS: Caddy (VPS)
 
 ## 1) Architecture actuelle (d apres le code)
 
@@ -19,6 +27,7 @@ Flux principal:
 - Backend API -> Market Data API: proxy interne vers `MARKET_DATA_BASE_URL` (port 3003)
 - Frontend -> WebSocket: direct sur le backend (port 3002)
 - Frontend (Next.js API routes) -> Moonpay service (port 3010)
+- Frontend -> Memo schemas: `GET /wallet/memo-schemas`
 
 ## 2) Comment le frontend trouve le backend
 
@@ -37,7 +46,35 @@ Important:
   - API en `https://`
   - WebSocket en `wss://`
 
-## 3) CORS et allowlists backend
+## 3) DNS + TLS (etat actuel)
+
+DNS (Vercel):
+- `xcannes.com` et `www.xcannes.com` pointent vers Vercel
+- `api.xcannes.com` -> A vers `149.28.238.173`
+- `ws.xcannes.com` -> A vers `149.28.238.173`
+- `moonpay.xcannes.com` -> A vers `149.28.238.173`
+
+TLS (VPS):
+- Caddy installe et actif
+- Caddyfile: `/etc/caddy/Caddyfile`
+- Ports 80/443 ouverts (UFW)
+
+Caddyfile (actuel):
+```
+api.xcannes.com {
+  reverse_proxy localhost:3001
+}
+
+ws.xcannes.com {
+  reverse_proxy localhost:3002
+}
+
+moonpay.xcannes.com {
+  reverse_proxy localhost:3010
+}
+```
+
+## 4) CORS et allowlists backend
 
 API (`services/apiServer.js`):
 - CORS controle par `ALLOWED_ORIGINS` + `FRONTEND_URL` + `NEXT_PUBLIC_RETURN_URL_WEB`.
@@ -46,89 +83,77 @@ WebSocket (`services/websocketEnhanced.js`):
 - Verification stricte de l`Origin` avec `ALLOWED_ORIGINS`.
 
 XUMM return URLs:
-- `XUMM_RETURN_URL_ALLOWLIST` doit inclure les URLs front (prod + vercel preview si besoin).
+- `XUMM_RETURN_URL_ALLOWLIST` doit inclure les URLs front (prod + preview si besoin).
 
 Moonpay service (`moonpay-service/config/moonpay.config.js`):
 - CORS utilise `NEXT_PUBLIC_APP_URL`.
 
-Conclusion: si Vercel heberge le frontend, ajouter le domaine Vercel (ex: `https://app.xcannes.com`) dans `ALLOWED_ORIGINS`, `XUMM_RETURN_URL_ALLOWLIST`, et `NEXT_PUBLIC_APP_URL`.
+## 5) Configuration Vercel (frontend)
 
-## 4) Vercel: ce qui se passe aujourd`hui
+Project settings:
+- Root directory = `Xcannes-`
+- Build command = `npm run build`
 
-- Vercel ne demarre pas le backend Node long-running (Express + WebSocket + PM2).
-- Il build uniquement le frontend. Donc le backend ne sera jamais "branche" automatiquement.
+Env (Preview + Prod):
+- `NEXT_PUBLIC_XCANNES_API_URL=https://api.xcannes.com`
+- `NEXT_PUBLIC_XCANNES_WS_URL=wss://ws.xcannes.com`
+- `MOONPAY_SERVICE_URL=https://moonpay.xcannes.com`
+- `NEXT_PUBLIC_SITE_URL=https://www.xcannes.com`
+- `NEXT_PUBLIC_RETURN_URL_WEB=https://www.xcannes.com`
 
-Il faut un backend toujours en ligne ailleurs (VPS, PaaS, etc.).
+Note: Vercel ne demarre pas le backend Node long-running (Express/WS). Le backend doit rester sur le VPS.
 
-## 5) Synchronisation recommendee
+## 6) Configuration backend (VPS)
 
-### Option A (recommandee): Frontend sur Vercel, Backend sur VPS
+Valeurs coherentes (exemple prod):
+- `FRONTEND_URL=https://www.xcannes.com`
+- `ALLOWED_ORIGINS=https://www.xcannes.com,https://xcannes.com,...`
+- `XUMM_RETURN_URL_ALLOWLIST=https://www.xcannes.com,https://xcannes.com,...`
+- `NEXT_PUBLIC_RETURN_URL_WEB=https://www.xcannes.com`
+- `NEXT_PUBLIC_APP_URL=https://www.xcannes.com`
+- `XUMM_RETURN_URL_WEB=https://www.xcannes.com/dex`
 
-1) Sur Vercel:
-   - Project root = `Xcannes-`
-   - Build command: `npm run build`
-   - Output: Next.js par defaut
-   - Variables d environnement (Vercel):
-     - `NEXT_PUBLIC_XCANNES_API_URL=https://api.xcannes.com` (ou IP publique)
-     - `NEXT_PUBLIC_XCANNES_WS_URL=wss://ws.xcannes.com` (ou meme domaine)
-     - `NEXT_PUBLIC_SITE_URL=https://app.xcannes.com`
-     - `NEXT_PUBLIC_RETURN_URL_WEB=https://app.xcannes.com`
-     - `MOONPAY_SERVICE_URL=https://moonpay.xcannes.com` (ou IP publique)
-     - autres variables frontend (recaptcha, etc.)
+## 7) Deploiement
 
-2) Sur le VPS (backend):
-   - `ALLOWED_ORIGINS` inclut `https://app.xcannes.com` (+ preview si besoin).
-   - `XUMM_RETURN_URL_ALLOWLIST` inclut `https://app.xcannes.com`.
-   - `FRONTEND_URL` mis a `https://app.xcannes.com`.
-   - TLS obligatoire pour servir `https` + `wss` (reverse proxy Nginx ou Caddy).
+Frontend (Vercel):
+- Push GitHub -> Vercel rebuild + deploy
+- Si env changes -> Redeploy manuel
 
-3) Build/deploy backend (exemple simple):
-   - `git pull`
-   - `npm install` (racine)
-   - `pm2 restart ecosystem.config.js`
+Backend (VPS):
+- `git pull`
+- `npm install`
+- `pm2 restart ecosystem.config.js`
 
-### Option B: Reverse proxy unique (meme domaine)
+## 8) Verifications finales
 
-- Utiliser un reverse proxy pour servir:
-  - `https://app.xcannes.com` -> Vercel (frontend)
-  - `https://api.xcannes.com` -> backend API 3001
-  - `wss://ws.xcannes.com` -> backend WS 3002
-  - `https://moonpay.xcannes.com` -> moonpay 3010
+- `GET https://api.xcannes.com/health` -> status ok
+- `GET https://api.xcannes.com/api/v1/markets`
+- WSS OK: `wss://ws.xcannes.com`
+- `GET https://api.xcannes.com/wallet/memo-schemas`
+- Pas d erreurs CORS dans la console
 
-Cela evite les ports publics et simplifie CORS.
-
-## 6) Points de synchronisation (build + env)
-
-Build frontend (Vercel):
-- Sur chaque push GitHub, Vercel rebuild et redeploie automatiquement.
-
-Build backend (VPS):
-- Rien ne se passe automatiquement. Il faut:
-  - un webhook GitHub (ou Action) vers le serveur,
-  - ou une CI/CD avec self-hosted runner,
-  - ou une action manuelle (git pull + pm2 restart).
-
-Variables d environnement a maintenir des deux cotes:
-- Frontend (Vercel): `NEXT_PUBLIC_XCANNES_API_URL`, `NEXT_PUBLIC_XCANNES_WS_URL`, `MOONPAY_SERVICE_URL`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_RETURN_URL_WEB`.
-- Backend (VPS): `ALLOWED_ORIGINS`, `FRONTEND_URL`, `XUMM_RETURN_URL_ALLOWLIST`, `NEXT_PUBLIC_RETURN_URL_WEB`, `NEXT_PUBLIC_APP_URL` (moonpay).
-
-## 7) Checklist rapide pour resoudre "backend pas branche"
-
-- Vercel pointe bien sur `Xcannes-`.
-- `NEXT_PUBLIC_XCANNES_API_URL` et `NEXT_PUBLIC_XCANNES_WS_URL` sont definis sur Vercel.
-- Backend expose des URLs publiques en HTTPS/WSS.
-- `ALLOWED_ORIGINS` et `XUMM_RETURN_URL_ALLOWLIST` contiennent le domaine Vercel.
-- `MOONPAY_SERVICE_URL` est joignable publiquement par Vercel.
-
-## 8) Fichiers de reference
+## 9) Fichiers de reference
 
 - Backend services: `services/apiServer.js`, `services/websocketEnhanced.js`
 - Market data: `services/marketDataAPI.js`
 - Orchestration: `ecosystem.config.js`
-- Backend env: `.env.example`
+- Backend env: `.env` / `.env.example`
 - Frontend env: `Xcannes-/.env.local.example`
 - Frontend runtime config: `Xcannes-/src/lib/runtimeConfig.js`
 - Frontend API client: `Xcannes-/src/lib/xcannesApi.js`
 - Frontend WS client: `Xcannes-/src/lib/xcannesWebSocket.js`
 - Moonpay proxy: `Xcannes-/src/pages/api/moonpay/*`
 - Moonpay service config: `moonpay-service/config/moonpay.config.js`
+- Reverse proxy config: `/etc/caddy/Caddyfile`
+
+## 10) Dev frontend sur le serveur (sans rebuild complet)
+
+Objectif: utiliser `next dev` pour éviter les rebuilds complets.
+
+Commande rapide (PM2):
+- Arreter le frontend prod si besoin: `pm2 stop xcannes-frontend`
+- Lancer le dev: `pm2 start ecosystem.dev.config.js`
+- URL dev: `http://149.28.238.173:2500`
+- Retour prod: `pm2 stop xcannes-frontend-dev && pm2 start ecosystem.config.js --only xcannes-frontend`
+
+Note: si tu veux un autre port, modifie `ecosystem.dev.config.js` et ajoute le port dans `ALLOWED_ORIGINS`.
