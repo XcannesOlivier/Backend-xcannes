@@ -1,0 +1,10 @@
+# Documentation XCANNES
+
+Ce dossier regroupe la documentation centrale du projet.
+
+## Documents principaux
+- docs/PRODUCT.md: contexte, perimetre, offre client.
+- docs/WALLET.md: parcours + replay on-chain + releves.
+- docs/INTEGRATIONS.md: integrations (MoonPay).
+- docs/MARKET.md: marche, data, audit backend/front.
+- docs/ROADMAP.md: backlog + journal d avancement.

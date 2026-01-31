@@ -1,11 +1,17 @@
-# Audit MoonPay - parcours actuel vs cible
+# INTEGRATIONS
 
+## Meta
+- Type: Document central
+- Statut: A confirmer
+- Derniere mise a jour: 2026-01-31
+
+## MoonPay
 Ce document resume le parcours MoonPay tel qu il est implemente dans le code, puis le parcours cible decrit par l approche on-chain. Il liste aussi les ecarts et decisions a trancher.
 
-Explication simple (sans jargon)
+### Explication simple (sans jargon)
 Ce texte explique que, pour l instant, on suit les achats et ventes grace a MoonPay lui-meme (sa fenetre et ses notifications). Il dit aussi que l objectif est de pouvoir reconnaitre ces achats et ventes directement en regardant l historique des mouvements du wallet, sans garder une base de donnees a cote. Pour y arriver, il faut ajouter un signe distinctif sur les achats, un message clair sur les ventes, et decider si on continue a enregistrer les transactions MoonPay dans la base ou pas.
 
-## Parcours MoonPay (implemente aujourd hui)
+### Parcours MoonPay (implemente aujourd hui)
 1) L utilisateur ouvre l action "cash" depuis le dashboard wallet.
 2) La modal "Fiat Gateway" s ouvre avec les onglets Buy / Sell.
 3) L UI charge la liste des devises fiat:
@@ -28,31 +34,31 @@ Ce texte explique que, pour l instant, on suit les achats et ventes grace a Moon
    - verification de signature
    - normalisation
    - stockage en MongoDB (MoonPayTransaction + WebhookLog).
-   Evolution cible: remplacer ce stockage par la lecture on-chain
-   (memo pour la vente, DestinationTag pour l achat), donc plus de MongoDB.
+   Evolution cible: lecture on-chain (memo pour la vente, DestinationTag pour l achat)
+   sans dependance a un stockage MongoDB.
 8) Mode demo:
    - pas de redirection MoonPay, l UI simule un succes.
 
-## Parcours MoonPay (cible on-chain)
+### Parcours MoonPay (cible on-chain)
 Objectif: identifier les flux MoonPay uniquement via XRPL (pas de DB locale).
 
-BUY (fiat -> crypto)
+#### BUY (fiat -> crypto)
 - A la creation de l URL MoonPay, passer walletAddressTag = MOONPAY_TAG (tag fixe).
 - Replay on-chain: tx receive + currency RLUSD + DestinationTag == MOONPAY_TAG.
 - Classification: "MoonPay BUY".
 
-SELL (crypto -> fiat)
+#### SELL (crypto -> fiat)
 - La transaction sortante doit porter un memo explicite:
   { xcannes: "moonpay", schema: "xcannes-moonpay-v1", v: 1, side: "sell", provider: "moonpay" }
 - Replay on-chain: tx send + memo moonpay.
 - Classification: "MoonPay SELL".
 
-## Ecarts / risques constates
+### Ecarts / risques constates
 1) Tracabilite on-chain non implemente:
    - pas de walletAddressTag lors du BUY
    - pas de memo moonpay lors du SELL.
 2) Stockage:
-   - la cible est "pas de DB": pas de stockage en MongoDB pour MoonPay.
+   - cible: tracabilite on-chain, sans stockage MongoDB pour MoonPay.
 3) Documentation MoonPay:
    - moonpay-service/README.md pointe vers docs/40_integrations/moonpay/MOONPAY_INTEGRATION.md
      qui n existe pas dans ce repo; a creer plus tard.
@@ -64,9 +70,9 @@ SELL (crypto -> fiat)
    - la transaction d envoi vers le wallet MoonPay doit inclure un memo
      avec la ligne de compte utilisee + le montant, pour une trace on-chain.
 
-## Decisions a trancher
+### Decisions a trancher
 1) Source de verite:
-   - decision prise: on-chain only (docs/moteur_onchain_memos_replay.md)
+   - decision prise: on-chain only (docs/WALLET.md)
 2) Tracabilite on-chain:
    - ajouter walletAddressTag (BUY)
    - ajouter memo moonpay (SELL)
@@ -79,11 +85,9 @@ SELL (crypto -> fiat)
 4) Vente de cryptos:
    - la vente aux cryptos XRPL standard (XRP, RLUSD).
 
-## Fichiers consultes (principaux)
-- docs/00_context.md
-- docs/06_architecture.md
-- docs/moteur_onchain_memos_replay.md
-- docs/COMPREHENSION_OFFRE_CLIENTS.md
+### Fichiers consultes (principaux)
+- docs/PRODUCT.md
+- docs/WALLET.md
 - moonpay-service/*
 - Xcannes-/src/components/wallet/modals/*
 - Xcannes-/src/pages/api/moonpay/*

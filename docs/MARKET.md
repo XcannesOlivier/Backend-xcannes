@@ -1,17 +1,25 @@
-# Audit marche et liaison backend/frontend
+# MARKET
 
-Date: 2026-01-27
-Scope: audit statique du code (pas de tests ou d'execution)
+## Meta
+- Type: Document central
+- Statut: A confirmer
+- Derniere mise a jour: 2026-01-31
 
-## Perimetre
+## Audit marche et liaison backend/frontend
+
+### Contexte audit
+- Date: 2026-01-27
+- Scope: audit statique du code (pas de tests ou d execution)
+
+### Perimetre
 - Backend marche: services/tickerReader.js, services/tradeHistoryReader.js, services/pythPriceFeed.js, services/fawazForexFeed.js, services/marketDataAPI.js
 - API/WS: services/apiServer.js, services/websocketEnhanced.js
 - Frontend: Xcannes-/src/lib/xcannesApi.js, Xcannes-/src/lib/runtimeConfig.js, Xcannes-/src/lib/xcannesWebSocket.js, Xcannes-/src/context/XcannesWSContext.js, Xcannes-/src/lib/marketMetadata.js
 - Config: config/settings.json, config/pythFeeds.json, ecosystem.config.js, .env.example, Xcannes-/.env.local.example
 
-## Cartographie des donnees de marche
+### Cartographie des donnees de marche
 
-### XRPL (paires trading)
+#### XRPL (paires trading)
 - Source prix: services/tickerReader.js interroge book_offers XRPL et publie:
   - Redis key: ticker:{PAIR} (TTL)
   - Redis pubsub: ticker:update:{PAIR}
@@ -28,7 +36,7 @@ Scope: audit statique du code (pas de tests ou d'execution)
   - broadcast ticker/trades vers clients
   - backup XRPL optionnel (WS_ENABLE_XRPL_BACKUP)
 
-### Pyth (forex/metaux temps reel)
+#### Pyth (forex/metaux temps reel)
 - Source prix: services/pythPriceFeed.js (Hermes)
   - Redis key: pyth:price:{SYMBOL}
   - Redis pubsub: pyth:price:update
@@ -41,7 +49,7 @@ Scope: audit statique du code (pas de tests ou d'execution)
   - abonne pyth:price:update (Redis)
   - broadcast channel "pyth" + "ticker" pour paires externes
 
-### Fawaz (forex EOD)
+#### Fawaz (forex EOD)
 - Source EOD: services/fawazForexFeed.js
   - Mongo: mongo_fawaz_prices_eod (USD/XXX)
 - REST: services/marketDataAPI.js
@@ -49,16 +57,16 @@ Scope: audit statique du code (pas de tests ou d'execution)
   - /api/v1/fx/currencies: distinct "quote" (cache en memoire)
 - WS: pas de flux temps reel (EOD uniquement)
 
-## Liaison backend <-> frontend
+### Liaison backend <-> frontend
 
-### REST
+#### REST
 - Frontend utilise Xcannes-/src/lib/xcannesApi.js
   - base URL via Xcannes-/src/lib/runtimeConfig.js
   - endpoints /api/v1/* (markets, ticker, trades, klines, fx)
 - Backend API 3001 proxifie /api/v1/* vers Market Data 3003 (services/apiServer.js)
   - circuit breaker + timeout pour l amont Market Data
 
-### WebSocket
+#### WebSocket
 - Frontend utilise Xcannes-/src/lib/xcannesWebSocket.js
   - URL via runtimeConfig (port 3002 par defaut)
   - channels: ticker, trades, pyth, eod-summary
@@ -66,13 +74,13 @@ Scope: audit statique du code (pas de tests ou d'execution)
   - verifie Origin (ALLOWED_ORIGINS)
   - subscription par paire
 
-### Formats de paires
+#### Formats de paires
 - Backend: BASE_QUOTE (underscore)
 - Frontend: BASE/QUOTE (slash)
 - Conversion: Xcannes-/src/utils/xrpl.js::pairToBackendFormat
 - Metadata: Xcannes-/src/lib/marketMetadata.js hydrate via /api/v1/markets/all
 
-## Points d attention (risques)
+### Points d attention (risques)
 
 1) Redis fallback non partage entre process
 - cacheClient a un fallback memoire par process.
@@ -105,7 +113,7 @@ Impact: nouvelles paires pas visibles ou mal classees.
 - websocketEnhanced refuse les connexions sans Origin.
 - Ok pour navigateur, mais bloque les clients server-side ou scripts sans header Origin.
 
-## Recommandations prioritaires
+### Recommandations prioritaires
 
 1) Clarifier le mode degrade Redis
 - Rendre Redis obligatoire pour les flux temps reel OU
@@ -128,14 +136,14 @@ Impact: nouvelles paires pas visibles ou mal classees.
 - Exposer les issuers officiels dans /api/v1/markets/all
   et supprimer le fallback env cote frontend (ou verifier la coherence).
 
-## Proposition: simplifier l architecture (moins de services)
+### Proposition: simplifier l architecture (moins de services)
 
 Objectif: reduire le nombre de services runtime sans perdre les fonctions principales
 (REST marche, WS marche, workers XRPL/Pyth/Fawaz). L idee est de fusionner
 le proxy API (3001) et Market Data (3003) dans un seul service, et de
 regrouper la logique REST/WS dans un "market-gateway" unique.
 
-### Ce que je ferais (sequence courte)
+#### Ce que je ferais (sequence courte)
 
 1) Fusion API 3001 + Market Data 3003
 - Deplacer le proxy /api/v1 de services/apiServer.js dans services/marketDataAPI.js
@@ -163,21 +171,21 @@ regrouper la logique REST/WS dans un "market-gateway" unique.
 - Option future: fusion tickerReader + tradeHistoryReader en un "xrpl-worker"
   (un seul process) si la charge le permet.
 
-### Benefices attendus
+#### Benefices attendus
 - Moins de ports et moins de variables d environnement.
 - Moins d erreurs de routing (proxy /api/v1).
 - Moins de divergence de logique (une seule source REST).
 
-### Risques / contraintes
+#### Risques / contraintes
 - Migration: attention aux dependances sur MARKET_DATA_BASE_URL.
 - Si WS et REST sont fusionnes, il faut surveiller la charge event-loop.
 
-## Proposition: simplifier les flux (moins de fallbacks)
+### Proposition: simplifier les flux (moins de fallbacks)
 
 Objectif: reduire les chemins alternatifs (Redis -> Mongo -> XRPL) pour
 eviter les comportements differents selon l etat des services.
 
-### Ce que je ferais (choix de reference par type de donnees)
+#### Ce que je ferais (choix de reference par type de donnees)
 
 1) XRPL tickers
 - Source de verite: Redis (tickerReader).
@@ -199,7 +207,7 @@ eviter les comportements differents selon l etat des services.
 - Source de verite: Mongo uniquement.
 - Pas de fallback externe live.
 
-### Concretement (changements de code)
+#### Concretement (changements de code)
 - services/marketDataAPI.js:
   - retirer le fallback XRPL pour /api/v1/klines
   - retirer le fallback Mongo->XRPL pour /api/v1/ticker
@@ -210,22 +218,22 @@ eviter les comportements differents selon l etat des services.
 - utils/cacheClient.js:
   - option pour desactiver le fallback memoire en production (feature flag)
 
-### Benefices attendus
+#### Benefices attendus
 - Comportement stable et previsible.
 - Moins de branches de code et de tests implicites.
 - Debug plus simple (une source par type).
 
-### Risques / contraintes
+#### Risques / contraintes
 - Moins de resilience en cas de panne Redis/Mongo.
 - Il faudra exposer des healthchecks clairs (ex: /health + redis/mongo status)
   et adapter l UI pour afficher un etat degrade.
 
-## Proposition: simplifier l UI (moins de mapping/format)
+### Proposition: simplifier l UI (moins de mapping/format)
 
 Objectif: supprimer les listes et conversions locales pour que l UI
 consomme une seule source de verite (backend) avec un format stable.
 
-### Ce que je ferais
+#### Ce que je ferais
 
 1) Liste de marches 100% dynamique
 - Utiliser /api/v1/markets/all comme source unique.
@@ -252,7 +260,7 @@ consomme une seule source de verite (backend) avec un format stable.
 - Isoler le mode EOD dans un composant (hook dedie).
 - Eviter de reutiliser le meme state que le mode live.
 
-### Changements concrets (fichiers)
+#### Changements concrets (fichiers)
 - Xcannes-/src/pages/dex.jsx:
   - utiliser markets/all pour paires
   - supprimer le fallback manuel de paires
@@ -263,12 +271,12 @@ consomme une seule source de verite (backend) avec un format stable.
 - Xcannes-/src/components/dex/XrplCandleChart/hooks/useMarketData.js:
   - simplifier la logique pairCategory si la categorie vient du backend
 
-### Benefices attendus
+#### Benefices attendus
 - Moins de duplication de mapping (moins de bugs d incoherence).
 - UI plus reactive aux changements de config backend.
 - Moins de logique "special case" par composant.
 
-## Annexes (points de reference)
+### Annexes (points de reference)
 
 - Backend marche REST: services/marketDataAPI.js
 - Proxy REST: services/apiServer.js
