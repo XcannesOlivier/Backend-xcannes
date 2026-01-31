@@ -63,7 +63,7 @@ function parseXrplAmount(amount) {
 
 function parsePaymentForAddress(accountTxEntry, address) {
   const entry = accountTxEntry || {};
-  const tx = entry.tx || {};
+  const tx = entry.tx || entry.tx_json || {};
   const meta = entry.meta || null;
 
   if (tx.TransactionType !== 'Payment') return null;

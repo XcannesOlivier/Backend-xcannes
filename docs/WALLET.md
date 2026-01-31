@@ -471,6 +471,7 @@ reste la seule source fiable pour l etat wallet, sans dependance a une base de d
 
 ### Sources XRPL requises (scope: replay wallet XCANNES)
 - Transactions du wallet avec historique complet (account_tx full history ou indexer).
+- Compatibilite account_tx: parsing supporte `entry.tx` (rippled) et `entry.tx_json` (clio).
 - account_lines pour le solde RLUSD on-chain (source de verite du pool RLUSD).
 - Liste des wallets XCANNES (activation/spread) + issuers (RLUSD, XCS).
 
