@@ -94,9 +94,15 @@ function movementToTransaction(movement) {
   } else if (kind === 'XRPL_PAYMENT_OUT') {
     description = `XRPL payment sent`.trim();
   } else if (kind === 'XRPL_TRUSTLINE_ADD') {
-    description = 'Trustline activated'.trim();
+    const trustlineCode = normalizeCurrencyCode(movement?.trustlineCurrencyCode);
+    description = trustlineCode
+      ? `Trustline activated (${trustlineCode})`.trim()
+      : 'Trustline activated'.trim();
   } else if (kind === 'XRPL_TRUSTLINE_REMOVE') {
-    description = 'Trustline removed'.trim();
+    const trustlineCode = normalizeCurrencyCode(movement?.trustlineCurrencyCode);
+    description = trustlineCode
+      ? `Trustline removed (${trustlineCode})`.trim()
+      : 'Trustline removed'.trim();
   } else if (kind === 'MOONPAY_BUY') {
     description = 'MoonPay buy'.trim();
     category = 'receive';

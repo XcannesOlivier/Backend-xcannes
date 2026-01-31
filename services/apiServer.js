@@ -1298,28 +1298,40 @@ async function collectExternalCurrencyMovements({
       }
 
       if (txType === 'TrustSet') {
-        if (normalizedCurrency !== 'RLUSD' && normalizedCurrency !== 'XCS') continue;
-        const issuer = normalizedCurrency === 'RLUSD' ? RLUSD_ISSUER : XCS_ISSUER;
-        const trustline = parseTrustlineEvent(entry, { currencyCode: normalizedCurrency, issuer });
-        if (!trustline) continue;
-        const createdAt = trustline.createdAt ? new Date(trustline.createdAt) : null;
-        if (sinceDate && createdAt && createdAt < sinceDate) {
-          stopEarly = true;
+        if (normalizedCurrency !== 'XRP') continue;
+        const trustlineTargets = [
+          { currencyCode: 'RLUSD', issuer: RLUSD_ISSUER },
+          { currencyCode: 'XCS', issuer: XCS_ISSUER },
+        ];
+
+        for (const target of trustlineTargets) {
+          const trustline = parseTrustlineEvent(entry, {
+            currencyCode: target.currencyCode,
+            issuer: target.issuer,
+          });
+          if (!trustline) continue;
+          const createdAt = trustline.createdAt ? new Date(trustline.createdAt) : null;
+          if (sinceDate && createdAt && createdAt < sinceDate) {
+            stopEarly = true;
+            break;
+          }
+
+          movements.push({
+            kind: trustline.kind,
+            fromCurrencyCode: normalizedCurrency,
+            toCurrencyCode: normalizedCurrency,
+            trustlineCurrencyCode: trustline.currencyCode,
+            amountRlusd: 0,
+            createdAt,
+            ledgerIndex: trustline.ledgerIndex,
+            txHash: trustline.txHash,
+            counterparty: null,
+            includeInTransactions: true,
+          });
+          if (movements.length >= safeLimit) break;
           break;
         }
-
-        movements.push({
-          kind: trustline.kind,
-          fromCurrencyCode: normalizedCurrency,
-          toCurrencyCode: normalizedCurrency,
-          amountRlusd: 0,
-          createdAt,
-          ledgerIndex: trustline.ledgerIndex,
-          txHash: trustline.txHash,
-          counterparty: null,
-          includeInTransactions: true,
-        });
-        if (movements.length >= safeLimit) break;
+        if (stopEarly || movements.length >= safeLimit) break;
       }
     }
 
