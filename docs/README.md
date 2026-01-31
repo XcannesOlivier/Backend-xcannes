@@ -8,3 +8,4 @@ Ce dossier regroupe la documentation centrale du projet.
 - docs/INTEGRATIONS.md: integrations (MoonPay).
 - docs/MARKET.md: marche, data, audit backend/front.
 - docs/ROADMAP.md: backlog + journal d avancement.
+- docs/DEPLOYMENT_SYNC.md: deploiement et synchronisation frontend/backend (Vercel + VPS).

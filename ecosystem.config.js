@@ -124,7 +124,7 @@ module.exports = {
         "MOONPAY_SECRET_KEY": process.env.MOONPAY_SECRET_KEY,
         "MOONPAY_ENVIRONMENT": process.env.MOONPAY_ENVIRONMENT || "sandbox",
         "MONGODB_URI": process.env.MONGODB_URI || "mongodb://localhost:27017/xcannes",
-        "NEXT_PUBLIC_APP_URL": process.env.NEXT_PUBLIC_APP_URL || "http://149.28.238.173:2500",
+        "NEXT_PUBLIC_APP_URL": process.env.NEXT_PUBLIC_APP_URL || "https://www.xcannes.com",
         "LOG_LEVEL": "info"
       }
     },
