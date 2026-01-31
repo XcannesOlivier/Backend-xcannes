@@ -12,6 +12,11 @@ const {
   parsePaymentForAddress,
   shouldTrackPayment,
 } = require('./xrplPayments');
+const {
+  XCANNES_MEMO_TYPE,
+  XCANNES_MEMO_FORMAT,
+  XCANNES_MEMO_SCHEMAS,
+} = require('../utils/xcannesMemoSchemas');
 const { mongoClient } = require('../utils/mongoClient');
 const { toAmount, toCurrency } = require('../utils/currency');
 const { calculatePrice } = require('../utils/xrplHelpers');
@@ -2184,6 +2189,15 @@ app.post('/wallet/session/disconnect', rateLimiters.walletCurrencyLines, async (
     console.error('❌ wallet/session/disconnect failed', error);
     res.status(500).json({ error: 'Failed to update wallet session' });
   }
+});
+
+app.get('/wallet/memo-schemas', rateLimiters.walletCurrencyLines, (_req, res) => {
+  res.json({
+    type: XCANNES_MEMO_TYPE,
+    format: XCANNES_MEMO_FORMAT,
+    schemas: XCANNES_MEMO_SCHEMAS,
+    updatedAt: new Date().toISOString(),
+  });
 });
 
 app.get('/wallet/label', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
