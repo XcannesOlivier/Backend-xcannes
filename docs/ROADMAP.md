@@ -167,7 +167,7 @@
 - Payreq: libelle/nom du beneficiaire porte par la demande off-chain (QR/code), jamais dans le memo on-chain.
 - Payreq: paiement possible via devise alternative ou pool RLUSD avec conversion interne; spread possible => 2 transactions RLUSD (frais puis paiement).
 - UI: affichage du "montant calcule" quand une devise alternative est choisie.
-- Validation nom wallet: 2 mots max, 6 lettres max par mot, lettres uniquement (pas de chiffres ni caracteres speciaux).
+- Validation nom wallet: 2 mots max, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni caracteres speciaux).
 
 ### Addendum 2026-01-28 - securite memo (encodage/decodage)
 ##### Changements

@@ -520,7 +520,7 @@ test('replayWalletTransactionsDetailed emits currency line fee movement', () => 
   assert.equal(movement.targetCurrencyCode, 'EUR');
 });
 
-test('replayWalletTransactionsDetailed tracks pending payreq and consumes on allocation_adjust', () => {
+test('replayWalletTransactionsDetailed ignores payreq receive when line inactive', () => {
   const txs = [
     {
       txHash: 'HP1',
@@ -538,28 +538,20 @@ test('replayWalletTransactionsDetailed tracks pending payreq and consumes on all
         fxRate: 1.11,
       }),
     },
-    {
-      txHash: 'HP2',
-      ledgerIndex: 2,
-      memos: buildMemo({
-        xcannes: 'allocation_adjust',
-        schema: 'xcannes-allocation-v1',
-        v: 1,
-        action: 'allocate',
-        currencyCode: 'EUR',
-        amountRlusd: 30,
-        reason: 'pending_payreq',
-      }),
-    },
   ];
 
   const result = replayWalletTransactionsDetailed(txs);
-  assert.equal(result.pending.length, 1);
-  assert.equal(result.pending[0].currencyCode, 'EUR');
-  assert.ok(Math.abs(result.pending[0].amountRlusd - 20) < 1e-9);
+  const eur = result.state.lines.get('EUR');
+  assert.ok(eur);
+  assert.equal(eur.active, false);
+  assert.equal(eur.allocatedRlusd, 0);
+  const paymentIn = result.movements.find((m) => m.kind === 'PAYMENT_IN');
+  assert.equal(paymentIn, undefined);
+  const pendingMovement = result.movements.find((m) => m.kind === 'PAYMENT_IN_PENDING');
+  assert.equal(pendingMovement, undefined);
 });
 
-test('replayWalletTransactionsDetailed keeps payreq pending when line deactivated before receive', () => {
+test('replayWalletTransactionsDetailed does not alter inactive line on payreq receive', () => {
   const txs = [
     {
       txHash: 'HPD1',
@@ -605,21 +597,10 @@ test('replayWalletTransactionsDetailed keeps payreq pending when line deactivate
   assert.ok(eur);
   assert.equal(eur.active, false);
   assert.equal(eur.allocatedRlusd, 0);
-  assert.equal(result.pending.length, 1);
-  assert.equal(result.pending[0].currencyCode, 'EUR');
-  assert.equal(result.pending[0].amountRlusd, 42);
   const paymentIn = result.movements.find((m) => m.kind === 'PAYMENT_IN');
   assert.equal(paymentIn, undefined);
   const pendingMovement = result.movements.find((m) => m.kind === 'PAYMENT_IN_PENDING');
-  assert.ok(pendingMovement);
-  assert.equal(pendingMovement.fromCurrencyCode, 'RLUSD');
-  assert.equal(pendingMovement.toCurrencyCode, 'RLUSD');
-  assert.equal(pendingMovement.amountRlusd, 42);
-  assert.equal(pendingMovement.targetCurrencyCode, 'EUR');
-  assert.equal(pendingMovement.displayAmount, 38);
-  assert.equal(pendingMovement.displayCurrencyCode, 'EUR');
-  assert.equal(pendingMovement.allocationStatus, 'pending');
-  assert.equal(pendingMovement.lineActiveAtTx, false);
+  assert.equal(pendingMovement, undefined);
 });
 
 test('replayWalletTransactionsDetailed emits CONVERSION movement', () => {

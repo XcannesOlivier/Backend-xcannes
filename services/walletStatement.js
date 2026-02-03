@@ -13,10 +13,6 @@ function movementDeltaForCurrency(movement, currencyCode) {
   if (safeAmount === 0) return 0;
 
   const kind = normalizeCurrencyCode(movement?.kind);
-  if (kind === 'PAYMENT_IN_PENDING') {
-    return currency === 'RLUSD' ? safeAmount : 0;
-  }
-
   if (from === currency && to === currency) return 0;
   if (to === currency) return safeAmount;
   if (from === currency) return -safeAmount;
@@ -64,12 +60,13 @@ function movementToTransaction(movement) {
   const date = Number.isFinite(createdAt.getTime()) ? createdAt.toISOString().slice(0, 10) : '';
 
   let category = 'exchange';
-  if (kind === 'PAYMENT_IN' || kind === 'PAYMENT_IN_PENDING') category = 'receive';
+  if (kind === 'PAYMENT_IN') category = 'receive';
   if (kind === 'PAYMENT_OUT') category = 'send';
   if (kind === 'XRPL_PAYMENT_IN') category = 'receive';
   if (kind === 'XRPL_PAYMENT_OUT') category = 'send';
   if (kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE') category = 'operation';
   if (kind === 'CURRENCY_LINE_ACTIVATE' || kind === 'CURRENCY_LINE_DELETE') category = 'operation';
+  if (kind === 'WALLET_LABEL') category = 'operation';
 
   let description = '';
   if (isAdjustment) {
@@ -79,15 +76,6 @@ function movementToTransaction(movement) {
     category = 'operation';
   } else if (kind === 'PAYMENT_IN') {
     description = `Payment received (RLUSD → ${to || ''})`.trim();
-  } else if (kind === 'PAYMENT_IN_PENDING') {
-    const target = normalizeCurrencyCode(movement?.targetCurrencyCode);
-    const displayAmount = Number.parseFloat(movement?.displayAmount ?? 0);
-    const displayCurrency = normalizeCurrencyCode(movement?.displayCurrencyCode || target);
-    const displayLabel =
-      Number.isFinite(displayAmount) && displayAmount > 0 && displayCurrency
-        ? ` (~${displayAmount} ${displayCurrency})`
-        : '';
-    description = `Payment received (line inactive${target ? `: ${target}` : ''})${displayLabel}`.trim();
   } else if (kind === 'PAYMENT_OUT') {
     description = `Payment sent (${from || ''} → RLUSD)`.trim();
   } else if (kind === 'XRPL_PAYMENT_IN') {
@@ -114,6 +102,8 @@ function movementToTransaction(movement) {
     description = lineCode
       ? `Currency line removed (${lineCode})`.trim()
       : 'Currency line removed'.trim();
+  } else if (kind === 'WALLET_LABEL') {
+    description = 'Wallet name set'.trim();
   } else if (kind === 'MOONPAY_BUY') {
     description = 'MoonPay buy'.trim();
     category = 'receive';

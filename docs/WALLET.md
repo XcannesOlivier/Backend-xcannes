@@ -53,7 +53,7 @@ En haut de l’interface du wallet, une section affiche l’identifiant du walle
 
 L’utilisateur clique sur « Renommer ».
 
-Il saisit un nom pour son wallet, composé d’un ou deux mots maximum, 6 lettres max par mot, lettres uniquement (pas de chiffres ni de caractères spéciaux).
+Il saisit un nom pour son wallet, composé d’un ou deux mots maximum, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni de caractères spéciaux).
 
 Il valide le nom choisi.
 
@@ -63,6 +63,7 @@ L’utilisateur valide cette transaction.
 Cette transaction est enregistrée sur la blockchain et contient, dans son memo, le nom du wallet choisi.
 La transaction est envoyee vers le wallet de gestion XCANNES.
 Cela permet d avoir une preuve on-chain du nom attribue au wallet et de la validation associee.
+Cette transaction apparait dans le releve RLUSD comme une operation de nommage (debit 1 RLUSD).
 Note: les schemas/version des memos XRPL sont centralises dans `utils/xcannesMemoSchemas.js`
 (builders front dans `Xcannes-/src/utils/xrplMemo.js`) pour eviter les hardcodes.
 
@@ -72,7 +73,7 @@ Le nom du wallet enregistré sur la blockchain peut être modifié à tout momen
 
 Depuis l’interface du wallet, l’utilisateur clique sur « Renommer » (ou « Modifier le nom du wallet »).
 
-Il saisit un nouveau nom, composé d’un ou deux mots maximum, 6 lettres max par mot, lettres uniquement (pas de chiffres ni de caractères spéciaux).
+Il saisit un nouveau nom, composé d’un ou deux mots maximum, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni de caractères spéciaux).
 
 Il valide le changement.
 
@@ -142,6 +143,7 @@ Ces messages guident l’utilisateur pour activer les éléments nécessaires à
 
 #### Notes releves
 - Les transactions XRPL (avec ou sans memo) apparaissent dans le meme releve.
+- Pour XRP/XCS, les paiements XRPL sont affiches meme si un memo XCANNES est present.
 - L onglet XRPL (ledger) est l entree unique pour l historique XRPL.
 
 ### 4. Activation et suppression des lignes de comptes
@@ -402,7 +404,7 @@ Les relevés offrent ainsi une lecture claire et structurée de l’historique d
 7b) En arriere-plan, le site lance un rebuild complet du releve (full replay) et le met en cache localStorage pour accelerer les ecrans.
 8) Si tu signes sur mobile, Xaman ouvre le lien de retour sur le telephone, donc le wallet peut se connecter aussi sur mobile (normal aujourd hui). Pour eviter ca plus tard: ne pas envoyer de return_url pour les connexions lancees depuis desktop, ou ignorer le ticket sur mobile.
 9) Activation XRP (etat actuel): si le wallet n est pas active, un message d activation est affiche dans la ligne XRP ("reserve minimale de 1 XRP" + bouton Activer), et certaines actions sont bloquees (ex: lignes de devises). Souhait: bloquer tout sauf le modal achat/vente fiat tant que le wallet n est pas active.
-10) Nom du wallet obligatoire: deja en place, si aucun nom n est trouve, le site force l edition du nom et bloque les actions. Regle: 2 mots max, 6 lettres max par mot, lettres uniquement (pas de chiffres ni caracteres speciaux). A faire: bloquer absolument tout (sauf achat/vente fiat) tant que le nom n est pas defini. Exemple de memo envoye lors du nommage: { xcannes: "wallet_label", schema: "xcannes-wallet-label-v1", v: 1, label: "MON WALLET" }.
+10) Nom du wallet obligatoire: deja en place, si aucun nom n est trouve, le site force l edition du nom et bloque les actions. Regle: 2 mots max, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni caracteres speciaux). A faire: bloquer absolument tout (sauf achat/vente fiat) tant que le nom n est pas defini. Exemple de memo envoye lors du nommage: { xcannes: "wallet_label", schema: "xcannes-wallet-label-v1", v: 1, label: "MON WALLET" }.
 11) Activation ligne de compte (detail): l utilisateur ouvre "Currency lines", choisit une devise, puis clique "Activer". Le site verifie que le wallet est active et que la trustline RLUSD existe. Ensuite il prepare un paiement de 1 RLUSD vers le wallet XCANNES avec un memo "currency_line / activate". L utilisateur signe dans Xaman. Le serveur verifie la signature et la transaction, puis cree la ligne. Le site recharge et affiche la ligne active. (Le memo sert de preuve on-chain.) Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "activate", currencyCode: "EUR" }.
 12) Suppression ligne de compte (detail): l utilisateur clique "Supprimer" sur une ligne. Si la ligne n est pas a zero, la suppression est refusee. Le site demande confirmation, puis prepare un paiement de 1 RLUSD vers le wallet XCANNES avec un memo "currency_line / delete". L utilisateur signe dans Xaman. Le serveur verifie la signature et la transaction, puis marque la ligne supprimee. Le site recharge et la ligne disparait. (Le memo sert de preuve on-chain.) Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "delete", currencyCode: "EUR" }.
 Note: les schemas/version des memos sont centralises dans `utils/xcannesMemoSchemas.js`
@@ -438,6 +440,7 @@ Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", sch
 4) Le serveur ferme la session.
 5) Le site efface le wallet et le token du navigateur.
 Note: le cache localStorage des releves est conserve tant que l utilisateur ne le vide pas manuellement.
+Note: un cache court terme est applique (TTL ~60s) pour eviter les chargements repetes.
 Note: plus tard, on prevoit aussi une fermeture automatique cote UI quand la session backend expire.
 
 ## Moteur on-chain (replay)
@@ -449,7 +452,7 @@ Note: plus tard, on prevoit aussi une fermeture automatique cote UI quand la ses
 Ce document explique comment XCANNES reconstruit l etat d un wallet a partir des transactions XRPL.
 Chaque action (nom du wallet, activation de devise, conversion, paiement) laisse une petite trace
 dans un memo. En relisant ces traces dans l ordre, on retrouve l etat actuel des lignes de compte.
-Quand un paiement arrive pour une devise inactive, le montant reste en RLUSD et l app propose
+Quand un paiement arrive pour une devise inactive, le montant reste en RLUSD (pool) et l app propose
 d activer la ligne. Si l utilisateur depense du RLUSD hors XCANNES, l app detecte le decalage et
 demande un ajustement simple pour remettre les lignes a jour. L objectif est que la blockchain
 reste la seule source fiable pour l etat wallet, sans dependance a une base de donnees.
@@ -463,7 +466,6 @@ reste la seule source fiable pour l etat wallet, sans dependance a une base de d
   - `/wallet/label`, `/wallet/currency-lines`, `/wallet/convert`
   - `/wallet/statement` (releve global + par devise)
   - `/wallet/xrpl/payments` (ledger)
-  - trace RLUSD "PAYMENT_IN_PENDING" derivee du replay (pas d endpoint)
   - `totalConversionFeesRlusd` et invariants derives du replay + `account_lines`
 - DB (hors etat wallet):
   - sessions + meta adresses (ex: `wallet_addresses` pour lastSeen/session)
@@ -604,6 +606,7 @@ Exemple MemoData (JSON avant encodage hex):
 ### Regles d application (precises)
 - wallet_label:
   - le dernier memo gagne (label = payload.label)
+  - genere un mouvement RLUSD "WALLET_LABEL" (debit 1 RLUSD) visible dans le releve RLUSD
 
 - lastLedgerIndex / lastTxHash (par ligne):
   - mis a jour uniquement quand la ligne change d etat:
@@ -631,10 +634,7 @@ Exemple MemoData (JSON avant encodage hex):
 - payreq / manual (paiement RLUSD avec memo):
   - si la transaction est receive:
     - si ligne active: crediter amountRlusd sur targetCurrencyCode
-    - sinon: rester en RLUSD (pool)
-      - generer un mouvement de relevé RLUSD "PAYMENT_IN_PENDING" (credit RLUSD)
-        avec metadata: targetCurrencyCode, displayAmount, displayCurrencyCode, origin,
-        lineActiveAtTx=false (trace "ligne inactive" pour l UI)
+    - sinon: rester en RLUSD (pool), aucun mouvement "pending"
   - si la transaction est send:
     - debiter amountRlusd de la ligne targetCurrencyCode
     - si origin = "spread", considerer comme frais (pas de credit en face)
@@ -648,13 +648,11 @@ Exemple MemoData (JSON avant encodage hex):
 - invariant: totalAllocatedRlusd <= rlusdOnChain (sinon etat invalide)
 - enforcement: les actions sensibles sont bloquees si l invariant est casse (deficit on-chain).
 
-### Reception sans ligne active (trace RLUSD pending, pas d endpoint)
+### Reception sans ligne active (pas de trace pending)
 - Si un paiement RLUSD avec memo XCANNES cible une devise dont la ligne n est pas active:
   - Le montant reste en RLUSD (pool), aucune allocation n est creee.
-  - Relevé RLUSD: ajouter une ligne "credit RLUSD (ligne inactive)" basee sur le memo
-    (targetCurrencyCode, displayAmount, displayCurrencyCode, origin).
-  - Important: aucune re-allocation retroactive; le pending reste en RLUSD
-    tant qu une allocation_adjust explicite n est pas rejouee.
+  - Aucun mouvement "pending" n est ajoute dans le releve.
+  - Important: aucune re-allocation retroactive tant qu une allocation_adjust explicite n est pas rejouee.
 
 ### Reconciliation (depense RLUSD hors XCANNES / sans memo)
 - Principe: un paiement RLUSD sans memo reduit seulement rlusdOnChain (pool), sans toucher aux lignes.
@@ -928,7 +926,7 @@ XRPL (account_tx full history)
 3. **Replay paiements RLUSD**
    - `PAYMENT_IN` pour paiement entrant attribue a une ligne active.
    - `PAYMENT_OUT` pour paiement sortant debite sur une ligne.
-   - si la ligne cible est inactive: mouvement RLUSD `PAYMENT_IN_PENDING` (trace "ligne inactive").
+   - si la ligne cible est inactive: pas de mouvement, le montant reste en RLUSD (pool).
 4. **Replay MoonPay**
    - `MOONPAY_BUY`: paiement RLUSD entrant avec DestinationTag MoonPay (589 pour XRP, 590 pour RLUSD).
    - `MOONPAY_SELL`: paiement sortant avec memo moonpay (side="sell", currencyCode, amount, amountRlusd).
@@ -965,7 +963,9 @@ XRPL (account_tx full history)
 - source: replay on-chain (`account_tx` + memos)
 - tri: `ledgerIndex` desc
 - `currentAllocatedRlusd` derive du replay (etat courant de la ligne)
-- **XRPL externe**: pour `XRP`, `RLUSD`, `XCS`, inclusion des paiements sans memo XCANNES + TrustSet (activation/suppression trustline).
+- **XRPL externe**:
+  - `XRP`/`XCS`: inclusion des paiements avec ou sans memo XCANNES + TrustSet (activation/suppression trustline).
+  - `RLUSD`: inclusion des paiements sans memo XCANNES (les memos XCANNES passent par le replay).
 - **XRPL externe (complet)**: si `forceFullReplay=true` ou `includeRaw=true`, la collecte XRPL externe est elargie
   (plus de pages/limites) pour ne pas tronquer les paiements sans memo dans la fenetre.
 - **RLUSD**: les paiements externes affichent un flag `adjustmentRequired` si `excessAllocatedRlusd > 0`.

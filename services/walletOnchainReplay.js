@@ -132,6 +132,7 @@ function normalizeCurrencyCode(code) {
 
 const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD', 'XCS']);
 const CURRENCY_LINE_FEE_RLUSD = 1;
+const WALLET_LABEL_FEE_RLUSD = 1;
 
 function parseNumber(value) {
   const num = Number.parseFloat(value);
@@ -202,7 +203,7 @@ function ensureLine(state, currencyCode) {
   return state.lines.get(normalized);
 }
 
-function applyWalletLabelMemo(state, payload, meta = {}) {
+function applyWalletLabelMemo(state, payload, meta = {}, options = {}) {
   if (!state || !payload) return false;
   const label = String(payload?.label || '').trim();
   if (!label) return false;
@@ -215,6 +216,26 @@ function applyWalletLabelMemo(state, payload, meta = {}) {
   }
   if (meta?.createdAt) {
     state.walletLabelUpdatedAt = meta.createdAt;
+  }
+  const direction = String(meta?.direction || '').trim().toLowerCase();
+  const shouldEmitFee = !direction || direction === 'send';
+  if (shouldEmitFee && typeof options.emitMovement === 'function') {
+    const amount = Number.isFinite(Number(meta?.amountRlusd))
+      ? Number(meta.amountRlusd)
+      : WALLET_LABEL_FEE_RLUSD;
+    const movement = buildMovement({
+      kind: 'WALLET_LABEL',
+      fromCurrencyCode: 'RLUSD',
+      toCurrencyCode: 'XCANNES',
+      amountRlusd: amount,
+      fxRate: null,
+      fxSource: null,
+      note: null,
+      meta,
+    });
+    if (movement) {
+      options.emitMovement(movement);
+    }
   }
   return true;
 }
@@ -454,7 +475,6 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
   if (direction === 'receive') {
     const line = ensureLine(state, target);
     const isActive = Boolean(line?.active);
-    const displayMeta = extractDisplayMeta(payload, target, amountRlusd);
     if (isActive) {
       adjustLineAllocation(state, target, amountRlusd, meta, options);
     }
@@ -470,41 +490,6 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
         meta,
       });
       if (movement) options.emitMovement(movement);
-    }
-    if (!isActive && typeof options.emitPending === 'function') {
-      options.emitPending({
-        currencyCode: target,
-        amountRlusd,
-        displayAmount: displayMeta.displayAmount,
-        displayCurrencyCode: displayMeta.displayCurrencyCode,
-        fxRate: displayMeta.fxRate,
-        fxSource: displayMeta.fxSource,
-        note: payload?.note || null,
-        txHash: meta?.txHash || null,
-        ledgerIndex: Number.isFinite(meta?.ledgerIndex) ? meta.ledgerIndex : null,
-        createdAt: meta?.createdAt || null,
-      });
-    }
-    if (!isActive && typeof options.emitMovement === 'function') {
-      const pendingMovement = buildMovement({
-        kind: 'PAYMENT_IN_PENDING',
-        fromCurrencyCode: 'RLUSD',
-        toCurrencyCode: 'RLUSD',
-        amountRlusd,
-        fxRate: payload?.fxRate,
-        fxSource: payload?.fxSource,
-        note: payload?.note || null,
-        meta,
-      });
-      if (pendingMovement) {
-        pendingMovement.allocationStatus = 'pending';
-        pendingMovement.targetCurrencyCode = target;
-        pendingMovement.displayAmount = displayMeta.displayAmount;
-        pendingMovement.displayCurrencyCode = displayMeta.displayCurrencyCode;
-        pendingMovement.origin = payload?.origin || null;
-        pendingMovement.lineActiveAtTx = false;
-        options.emitMovement(pendingMovement);
-      }
     }
     return true;
   }
@@ -593,14 +578,6 @@ function applyAllocationAdjustMemo(state, payload, meta = {}, options = {}) {
     if (!sign) return false;
 
     adjustLineAllocation(state, code, sign * amount, meta, options);
-    if (sign > 0 && typeof options.consumePending === 'function') {
-      options.consumePending({
-        currencyCode: code,
-        amountRlusd: amount,
-        meta,
-        index,
-      });
-    }
     if (typeof options.emitMovement === 'function') {
       const kind = sign > 0 ? 'ALLOCATE_SET' : 'DEALLOCATE_SET';
       const fromCurrencyCode = sign > 0 ? 'RLUSD' : code;
@@ -648,7 +625,7 @@ function applyAllocationAdjustMemo(state, payload, meta = {}, options = {}) {
 
 function applyMemoEntry(state, entry, meta = {}, options = {}) {
   if (!state || !entry) return false;
-  if (entry.type === 'wallet_label') return applyWalletLabelMemo(state, entry.payload, meta);
+  if (entry.type === 'wallet_label') return applyWalletLabelMemo(state, entry.payload, meta, options);
   if (entry.type === 'currency_line') return applyCurrencyLineMemo(state, entry.payload, meta, options);
   if (entry.type === 'conversion') return applyConversionMemo(state, entry.payload, meta, options);
   if (entry.type === 'payreq') return applyPayreqMemo(state, entry.payload, meta, options);
@@ -774,61 +751,8 @@ function replayWalletTransactions(transactions, options = {}) {
 function replayWalletTransactionsDetailed(transactions, options = {}) {
   const state = createReplayState();
   const movements = [];
-  const pendingByCurrency = new Map();
   const list = sortByLedgerIndex(transactions);
   const memoOptions = options.memoOptions || {};
-
-  const addPending = (entry) => {
-    if (!entry) return;
-    const code = normalizeCurrencyCode(entry.currencyCode);
-    if (!code) return;
-    const amount = Number.parseFloat(entry.amountRlusd ?? 0);
-    if (!Number.isFinite(amount) || amount <= 0) return;
-    const bucket = pendingByCurrency.get(code) || [];
-    bucket.push({
-      ...entry,
-      currencyCode: code,
-      amountRlusd: amount,
-    });
-    pendingByCurrency.set(code, bucket);
-  };
-
-  const consumePending = ({ currencyCode, amountRlusd } = {}) => {
-    const code = normalizeCurrencyCode(currencyCode);
-    if (!code) return;
-    const amount = Number.parseFloat(amountRlusd ?? 0);
-    if (!Number.isFinite(amount) || amount <= 0) return;
-    const bucket = pendingByCurrency.get(code);
-    if (!bucket || bucket.length === 0) return;
-
-    let remaining = amount;
-    const epsilon = 1e-9;
-    while (bucket.length > 0 && remaining > epsilon) {
-      const entry = bucket[0];
-      const entryAmount = Number.parseFloat(entry?.amountRlusd ?? 0);
-      if (!Number.isFinite(entryAmount) || entryAmount <= 0) {
-        bucket.shift();
-        continue;
-      }
-
-      if (entryAmount <= remaining + epsilon) {
-        remaining -= entryAmount;
-        bucket.shift();
-        continue;
-      }
-
-      const nextAmount = entryAmount - remaining;
-      if (Number.isFinite(entry?.displayAmount)) {
-        entry.displayAmount = entry.displayAmount * (nextAmount / entryAmount);
-      }
-      entry.amountRlusd = nextAmount;
-      remaining = 0;
-    }
-
-    if (bucket.length === 0) {
-      pendingByCurrency.delete(code);
-    }
-  };
 
   for (const tx of list) {
     const txHash = String(tx?.txHash || '').trim();
@@ -880,8 +804,6 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
         emitMovement: (movement) => {
           if (movement) movements.push(movement);
         },
-        emitPending: (pendingEntry) => addPending(pendingEntry),
-        consumePending,
         ...options,
         lineAnchors,
         onMissingAnchor: (currencyCode, info) => {
@@ -915,14 +837,7 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
     });
   }
 
-  const pending = [];
-  for (const bucket of pendingByCurrency.values()) {
-    for (const entry of bucket) {
-      pending.push(entry);
-    }
-  }
-
-  return { state, movements, pending };
+  return { state, movements };
 }
 
 module.exports = {

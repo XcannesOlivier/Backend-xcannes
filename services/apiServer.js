@@ -1160,7 +1160,7 @@ function hasXcannesMemo(memos) {
 }
 
 function parseTrustlineEvent(entry, { currencyCode, issuer } = {}) {
-  const tx = entry?.tx || {};
+  const tx = entry?.tx || entry?.tx_json || {};
   if (tx.TransactionType !== 'TrustSet') return null;
   const limit = tx.LimitAmount || null;
   if (!limit || typeof limit !== 'object') return null;
@@ -1238,7 +1238,7 @@ async function collectExternalCurrencyMovements({
     }
 
     for (const entry of entries) {
-      const tx = entry?.tx || {};
+    const tx = entry?.tx || entry?.tx_json || {};
       const txType = String(tx.TransactionType || '').trim();
 
       if (txType === 'Payment') {
@@ -1246,7 +1246,9 @@ async function collectExternalCurrencyMovements({
         if (!parsed || !parsed.validated || !parsed.txHash) continue;
         if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER, xcsIssuer: XCS_ISSUER })) continue;
         if (parsed.currencyCode !== normalizedCurrency) continue;
-        if (hasXcannesMemo(parsed.memos)) continue;
+        if (hasXcannesMemo(parsed.memos) && normalizedCurrency !== 'XRP' && normalizedCurrency !== 'XCS') {
+          continue;
+        }
         if (
           normalizedCurrency === 'RLUSD' &&
           Number.isFinite(MOONPAY_TAG_RLUSD) &&
@@ -1400,15 +1402,15 @@ async function buildOnchainReplayPayload({
     nextMarker,
     safeLimit,
     safeMaxPages,
-    anchorPartial: Boolean(state?.partial),
+    anchorPartial: Boolean(effectiveState?.partial),
     fullReplayUsed: false,
     sinceUsed: resolvedSinceDate,
   });
   const missingRequestedLine =
-    normalizedCurrency && !state.lines.has(normalizedCurrency);
+    normalizedCurrency && !effectiveState.lines.has(normalizedCurrency);
   const needsFullReplay =
     Boolean(forceFullReplay) ||
-    state?.partial ||
+    effectiveState?.partial ||
     (resolvedSinceDate && collected.length === 0) ||
     missingRequestedLine;
   let rawTransactions = includeRaw ? collected : null;
@@ -1438,7 +1440,7 @@ async function buildOnchainReplayPayload({
       nextMarker,
       safeLimit,
       safeMaxPages,
-      anchorPartial: Boolean(state?.partial),
+      anchorPartial: Boolean(effectiveState?.partial),
       fallbackSkipped: true,
       fullReplayUsed: false,
       sinceUsed: resolvedSinceDate,
