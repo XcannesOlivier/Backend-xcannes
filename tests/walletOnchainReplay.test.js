@@ -45,6 +45,28 @@ test('extractXcannesMemoEntries ignores non-XCANNES memo types', () => {
   assert.equal(entries.length, 0);
 });
 
+test('extractXcannesMemoEntries accepts plain JSON memo data', () => {
+  const memos = [
+    {
+      Memo: {
+        MemoData: JSON.stringify({
+          xcannes: 'wallet_label',
+          schema: 'xcannes-wallet-label-v1',
+          v: 1,
+          label: 'PLAIN',
+        }),
+        MemoType: 'XCANNES',
+        MemoFormat: 'application/json',
+      },
+    },
+  ];
+
+  const entries = extractXcannesMemoEntries(memos);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].type, 'wallet_label');
+  assert.equal(entries[0].payload.label, 'PLAIN');
+});
+
 test('replayWalletTransactions keeps the latest wallet label', () => {
   const txs = [
     {
@@ -471,6 +493,31 @@ test('replayWalletTransactionsDetailed emits PAYMENT_IN movement when line activ
   assert.equal(paymentIn.fromCurrencyCode, 'RLUSD');
   assert.equal(paymentIn.toCurrencyCode, 'EUR');
   assert.equal(paymentIn.amountRlusd, 25);
+});
+
+test('replayWalletTransactionsDetailed emits currency line fee movement', () => {
+  const txs = [
+    {
+      txHash: 'CL1',
+      ledgerIndex: 1,
+      direction: 'send',
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs);
+  const movement = result.movements.find((m) => m.kind === 'CURRENCY_LINE_ACTIVATE');
+  assert.ok(movement);
+  assert.equal(movement.amountRlusd, 1);
+  assert.equal(movement.fromCurrencyCode, 'RLUSD');
+  assert.equal(movement.toCurrencyCode, 'XCANNES');
+  assert.equal(movement.targetCurrencyCode, 'EUR');
 });
 
 test('replayWalletTransactionsDetailed tracks pending payreq and consumes on allocation_adjust', () => {

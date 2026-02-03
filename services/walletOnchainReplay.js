@@ -59,17 +59,25 @@ function extractXcannesMemoEntries(memos, options = {}) {
     if (!isXcannesMemo(memo, options)) continue;
 
     const decoded = decodeHexToUtf8Detailed(memo.MemoData);
-    if (!decoded.ok || !decoded.value) {
-      if (decoded.reason === 'empty') {
-        recordMemoMetric('memo_decode_empty');
-      } else if (decoded.reason === 'decode_error') {
-        recordMemoMetric('memo_decode_error');
+    let text = '';
+    if (decoded.ok && decoded.value) {
+      text = decoded.value;
+    } else {
+      const raw = String(memo.MemoData || '').trim();
+      if (raw.startsWith('{') && raw.endsWith('}')) {
+        text = raw;
+        recordMemoMetric('memo_decode_plain');
       } else {
-        recordMemoMetric('memo_decode_invalid_hex');
+        if (decoded.reason === 'empty') {
+          recordMemoMetric('memo_decode_empty');
+        } else if (decoded.reason === 'decode_error') {
+          recordMemoMetric('memo_decode_error');
+        } else {
+          recordMemoMetric('memo_decode_invalid_hex');
+        }
+        continue;
       }
-      continue;
     }
-    const text = decoded.value;
     const trimmed = text.trim();
     if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
       recordMemoMetric('memo_json_invalid');
@@ -123,6 +131,7 @@ function normalizeCurrencyCode(code) {
 }
 
 const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD', 'XCS']);
+const CURRENCY_LINE_FEE_RLUSD = 1;
 
 function parseNumber(value) {
   const num = Number.parseFloat(value);
@@ -210,7 +219,7 @@ function applyWalletLabelMemo(state, payload, meta = {}) {
   return true;
 }
 
-function applyCurrencyLineMemo(state, payload, meta = {}) {
+function applyCurrencyLineMemo(state, payload, meta = {}, options = {}) {
   if (!state || !payload) return false;
   const action = String(payload?.action || '').trim().toLowerCase();
   const currencyCode = normalizeCurrencyCode(payload?.currencyCode);
@@ -233,6 +242,26 @@ function applyCurrencyLineMemo(state, payload, meta = {}) {
     ? meta.ledgerIndex
     : line.lastLedgerIndex;
   line.lastTxHash = meta?.txHash || line.lastTxHash;
+
+  const direction = String(meta?.direction || '').trim().toLowerCase();
+  const shouldEmitFee = !direction || direction === 'send';
+  if (shouldEmitFee && typeof options.emitMovement === 'function') {
+    const kind = action === 'activate' ? 'CURRENCY_LINE_ACTIVATE' : 'CURRENCY_LINE_DELETE';
+    const movement = buildMovement({
+      kind,
+      fromCurrencyCode: 'RLUSD',
+      toCurrencyCode: 'XCANNES',
+      amountRlusd: CURRENCY_LINE_FEE_RLUSD,
+      fxRate: null,
+      fxSource: null,
+      note: null,
+      meta,
+    });
+    if (movement) {
+      movement.targetCurrencyCode = currencyCode;
+      options.emitMovement(movement);
+    }
+  }
 
   return true;
 }
@@ -620,7 +649,7 @@ function applyAllocationAdjustMemo(state, payload, meta = {}, options = {}) {
 function applyMemoEntry(state, entry, meta = {}, options = {}) {
   if (!state || !entry) return false;
   if (entry.type === 'wallet_label') return applyWalletLabelMemo(state, entry.payload, meta);
-  if (entry.type === 'currency_line') return applyCurrencyLineMemo(state, entry.payload, meta);
+  if (entry.type === 'currency_line') return applyCurrencyLineMemo(state, entry.payload, meta, options);
   if (entry.type === 'conversion') return applyConversionMemo(state, entry.payload, meta, options);
   if (entry.type === 'payreq') return applyPayreqMemo(state, entry.payload, meta, options);
   if (entry.type === 'allocation_adjust') return applyAllocationAdjustMemo(state, entry.payload, meta, options);

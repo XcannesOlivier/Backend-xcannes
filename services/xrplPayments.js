@@ -22,6 +22,13 @@ function normalizeXrplCurrency(currency) {
 }
 
 function xrplDateToJsDate(xrplDate) {
+  if (xrplDate == null || xrplDate === '') return null;
+  if (typeof xrplDate === 'string') {
+    const trimmed = xrplDate.trim();
+    if (!trimmed) return null;
+    const iso = new Date(trimmed);
+    if (Number.isFinite(iso.getTime())) return iso;
+  }
   const seconds = Number.parseInt(xrplDate, 10);
   if (!Number.isFinite(seconds)) return null;
   const unixSeconds = seconds + XRPL_EPOCH_OFFSET_SECONDS;
@@ -94,17 +101,19 @@ function parsePaymentForAddress(accountTxEntry, address) {
   const amount = parseXrplAmount(deliveredRaw);
   if (!amount) return null;
 
-  const txHash = String(tx.hash || '').trim();
+  const txHash = String(tx.hash || entry?.hash || entry?.tx_hash || '').trim();
   const ledgerIndex = Number.parseInt(tx.ledger_index, 10);
   const destinationTagRaw = tx.DestinationTag != null ? Number(tx.DestinationTag) : null;
   const destinationTag = Number.isFinite(destinationTagRaw) ? destinationTagRaw : null;
 
   const createdAt = xrplDateToJsDate(tx.date) || null;
 
+  const validated = entry?.validated === false ? false : true;
+
   return {
     txHash,
     ledgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
-    validated: Boolean(entry.validated),
+    validated,
     createdAt,
     direction,
     counterparty,

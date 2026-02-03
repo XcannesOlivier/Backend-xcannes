@@ -246,25 +246,6 @@ function normalizeSessionTokenValue(value) {
   return value;
 }
 
-function extractSessionTokenFromRequest(req) {
-  const headerToken =
-    normalizeSessionTokenValue(req?.headers?.['x-wallet-session']) ||
-    normalizeSessionTokenValue(req?.headers?.['x-session-token']);
-  const authHeader = normalizeSessionTokenValue(req?.headers?.authorization);
-  if (authHeader) {
-    const raw = String(authHeader).trim();
-    if (raw.toLowerCase().startsWith('bearer ')) {
-      const token = raw.slice(7).trim();
-      if (token) return token;
-    }
-  }
-  const queryToken = normalizeSessionTokenValue(req?.query?.sessionToken);
-  const bodyToken = normalizeSessionTokenValue(req?.body?.sessionToken);
-  const candidate = headerToken || queryToken || bodyToken;
-  const trimmed = String(candidate || '').trim();
-  return trimmed ? trimmed : null;
-}
-
 function extractXummAccount(payload) {
   const account = payload?.response?.account || payload?.response?.signer || payload?.response?.user;
   const trimmed = String(account || '').trim();
@@ -1407,11 +1388,12 @@ async function buildOnchainReplayPayload({
     includeRaw,
   });
 
-  const { state, movements } = replayWalletTransactionsDetailed(collected, {
+  const initialReplay = replayWalletTransactionsDetailed(collected, {
     rlusdOnChain,
     anchorMode: true,
   });
-  let effectiveState = state;
+  let effectiveState = initialReplay.state;
+  let movements = initialReplay.movements;
   let replayMeta = buildReplayMeta({
     collectedCount: collected.length,
     pagesUsed,
@@ -1432,7 +1414,12 @@ async function buildOnchainReplayPayload({
   let rawTransactions = includeRaw ? collected : null;
   if (needsFullReplay && allowFullReplay) {
     const fullCollected = await collectRlusdMemoTransactionsFull({ address, includeRaw });
-    effectiveState = replayWalletTransactions(fullCollected?.collected || [], { rlusdOnChain });
+    const fullReplay = replayWalletTransactionsDetailed(fullCollected?.collected || [], {
+      rlusdOnChain,
+      anchorMode: true,
+    });
+    effectiveState = fullReplay.state;
+    movements = fullReplay.movements;
     rawTransactions = includeRaw ? fullCollected?.collected || [] : null;
     replayMeta = buildReplayMeta({
       collectedCount: fullCollected?.collected?.length ?? 0,
@@ -1693,22 +1680,6 @@ async function touchWalletAddress(walletDb, address) {
   }
 }
 
-async function isWalletSessionTokenValid(walletDb, address, sessionToken) {
-  if (!walletDb || !address || !sessionToken) return false;
-  const record = await walletDb.collection(WALLET_ADDRESSES_COLLECTION).findOne(
-    { address },
-    { projection: { sessionTokenHash: 1, sessionTokenCreatedAt: 1 } }
-  );
-  if (!record?.sessionTokenHash) return false;
-  if (WALLET_SESSION_TTL_MS > 0 && record.sessionTokenCreatedAt) {
-    const createdAt = new Date(record.sessionTokenCreatedAt).getTime();
-    if (Number.isFinite(createdAt) && Date.now() - createdAt > WALLET_SESSION_TTL_MS) {
-      return false;
-    }
-  }
-  return matchSessionToken(sessionToken, record.sessionTokenHash);
-}
-
 function extractWalletAddressFromRequest(req) {
   const candidate =
     normalizeSessionTokenValue(req?.body?.address) ||
@@ -1720,55 +1691,9 @@ function extractWalletAddressFromRequest(req) {
   return trimmed ? trimmed : null;
 }
 
-async function requireWalletSession(req, res, next) {
-  const address = extractWalletAddressFromRequest(req);
-  if (!address) {
-    return res.status(400).json({ error: 'Missing address parameter' });
-  }
-  if (!isValidXrplAddress(address)) {
-    return res.status(400).json({ error: 'Invalid XRPL address format' });
-  }
-
-  const sessionToken = extractSessionTokenFromRequest(req);
-  if (!sessionToken) {
-    return res.status(401).json({ error: 'Missing session token' });
-  }
-
-  try {
-    const walletDb = await mongoClient.connectWallet();
-    if (!walletDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
-
-    const isValid = await isWalletSessionTokenValid(walletDb, address, sessionToken);
-    if (!isValid) {
-      return res.status(401).json({ error: 'Invalid session token' });
-    }
-
-    req.walletSession = { address, sessionToken };
-    return next();
-  } catch (error) {
-    console.warn('⚠️ wallet session validation failed', error?.message || error);
-    return res.status(500).json({ error: 'Failed to validate session token' });
-  }
-}
-
 async function touchWalletAddressIfAuthenticated(req, walletDb, address) {
-  if (req?.walletSession?.address === address) {
-    await touchWalletAddress(walletDb, address);
-    return true;
-  }
-  const sessionToken = extractSessionTokenFromRequest(req);
-  if (!sessionToken) return false;
-  try {
-    const isValid = await isWalletSessionTokenValid(walletDb, address, sessionToken);
-    if (!isValid) return false;
-    await touchWalletAddress(walletDb, address);
-    return true;
-  } catch (error) {
-    console.warn('⚠️ wallet_addresses touch skipped (session check failed)', error?.message || error);
-    return false;
-  }
+  await touchWalletAddress(walletDb, address);
+  return true;
 }
 
 async function setWalletActiveState(walletDb, address, isActive, options = {}) {
@@ -2212,7 +2137,7 @@ app.get('/wallet/memo-schemas', rateLimiters.walletCurrencyLines, (_req, res) =>
   });
 });
 
-app.get('/wallet/label', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
+app.get('/wallet/label', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address } = req.query;
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -2254,7 +2179,7 @@ app.get('/wallet/label', rateLimiters.walletCurrencyLines, requireWalletSession,
   }
 });
 
-app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
+app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address } = req.query;
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -2282,7 +2207,7 @@ app.get('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWalle
   }
 });
 
-app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
+app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address, currencyCode, allocatedRlusd, fxRate, fxSource } = req.body || {};
 
   if (!address || !currencyCode) {
@@ -2351,7 +2276,7 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWall
   }
 });
 
-app.post('/wallet/convert', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
+app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) => {
   const {
     address,
     fromCurrencyCode,
@@ -2493,7 +2418,7 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, requireWalletSessi
   }
 });
 
-app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
+app.get('/wallet/statement', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address, currencyCode, limit, cursor } = req.query || {};
 
   if (!address) {
@@ -2532,7 +2457,7 @@ app.get('/wallet/statement', rateLimiters.walletCurrencyLines, requireWalletSess
   }
 });
 
-app.get('/wallet/onchain/replay', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
+app.get('/wallet/onchain/replay', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address, limit, marker, maxPages } = req.query || {};
 
   try {
@@ -2556,7 +2481,7 @@ app.get('/wallet/onchain/replay', rateLimiters.walletCurrencyLines, requireWalle
   }
 });
 
-app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
+app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address, currencyCode, direction, limit, cursor, marker, days, since, maxPages } = req.query || {};
 
   if (!address) {
@@ -2697,7 +2622,7 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, requireWallet
   }
 });
 
-app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, requireWalletSession, async (req, res) => {
+app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address, currencyCode } = req.body || {};
 
   if (!address || !currencyCode) {
