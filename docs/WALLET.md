@@ -3,7 +3,7 @@
 ## Meta
 - Type: Document central
 - Statut: Reference
-- Derniere mise a jour: 2026-01-31
+- Derniere mise a jour: 2026-02-03
 
 ## Terminologie
 - Xaman (XUMM): application de signature utilisee par le wallet.
@@ -17,6 +17,7 @@
 1) Activer le wallet XRP si inactif (reserve requise).
 2) Activer RLUSD si la trustline manque.
 3) Nommer le wallet (memo wallet_label, 1 RLUSD).
+   - Le premier nom est definitif sur Xcannes.
 4) Activer une ligne locale (memo currency_line/activate, 1 RLUSD).
 5) Utiliser envoyer / payer / recevoir (voir sections 6 a 9).
 6) Consulter les releves et l onglet XRPL (voir section "Logique des releves").
@@ -53,7 +54,7 @@ En haut de l’interface du wallet, une section affiche l’identifiant du walle
 
 L’utilisateur clique sur « Renommer ».
 
-Il saisit un nom pour son wallet, composé d’un ou deux mots maximum, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni de caractères spéciaux).
+Il saisit un nom pour son wallet, compose d’un ou deux mots maximum, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni de caracteres speciaux). Majuscules et minuscules acceptees.
 
 Il valide le nom choisi.
 
@@ -67,23 +68,11 @@ Cette transaction apparait dans le releve RLUSD comme une operation de nommage (
 Note: les schemas/version des memos XRPL sont centralises dans `utils/xcannesMemoSchemas.js`
 (builders front dans `Xcannes-/src/utils/xrplMemo.js`) pour eviter les hardcodes.
 
-#### Modification du nom du wallet
+#### Nom du wallet definitif
 
-Le nom du wallet enregistré sur la blockchain peut être modifié à tout moment par l’utilisateur.
-
-Depuis l’interface du wallet, l’utilisateur clique sur « Renommer » (ou « Modifier le nom du wallet »).
-
-Il saisit un nouveau nom, composé d’un ou deux mots maximum, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni de caractères spéciaux).
-
-Il valide le changement.
-
-Comme lors de la première attribution, Xcannes génère une transaction préremplie de 1 RLUSD.
-Une fois la transaction validée, le nouveau nom est inscrit dans le mémo de la transaction sur la blockchain.
-
-En cas de renommages multiples, le dernier renommage validé fait foi :
-Le nom le plus recent, selon la date de la transaction, est celui considere comme actif pour le wallet.
-
-Le nom du wallet peut être modifié à tout moment, à condition que l’utilisateur dispose de suffisamment de RLUSD.
+Le nom du wallet est definitif une fois valide.
+Sur Xcannes, le premier memo wallet_label observe dans l historique XRPL fait foi pour toujours.
+Les renommages ulterieurs sont ignores par le backend et l option "Renommer" est cachee.
 
 ### 3. Affichage des lignes de comptes
 
@@ -144,7 +133,13 @@ Ces messages guident l’utilisateur pour activer les éléments nécessaires à
 #### Notes releves
 - Les transactions XRPL (avec ou sans memo) apparaissent dans le meme releve.
 - Pour XRP/XCS, les paiements XRPL sont affiches meme si un memo XCANNES est present.
+- Les doublons XRPL sont filtres: une transaction = une ligne.
+- La transaction de nommage (wallet_label, 1 RLUSD) apparait dans le releve RLUSD.
+- Les compteurs "Tous / Credits / Debits / Conversions" refletent la periode selectionnee.
 - L onglet XRPL (ledger) est l entree unique pour l historique XRPL.
+- Cache releves: TTL court (60s) + bouton "recharger" cote wallet.
+- Aucune logique "pending": pas d attente, pas d etat pending.
+- Le bloc "Activite recente" a ete retire du releve global.
 
 ### 4. Activation et suppression des lignes de comptes
 

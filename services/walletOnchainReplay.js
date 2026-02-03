@@ -207,6 +207,7 @@ function applyWalletLabelMemo(state, payload, meta = {}, options = {}) {
   if (!state || !payload) return false;
   const label = String(payload?.label || '').trim();
   if (!label) return false;
+  if (state.walletLabel) return false;
   state.walletLabel = label;
   if (Number.isFinite(meta?.ledgerIndex)) {
     state.walletLabelLedgerIndex = meta.ledgerIndex;
