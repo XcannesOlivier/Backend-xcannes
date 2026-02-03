@@ -1461,6 +1461,34 @@ async function buildOnchainReplayPayload({
     return sorted;
   };
 
+  const dedupeMovements = (list) => {
+    const items = Array.isArray(list) ? list : [];
+    const seen = new Set();
+    const unique = [];
+    for (const movement of items) {
+      const explicitId = movement?.movementId || movement?.id;
+      const key = explicitId
+        ? `id:${explicitId}`
+        : [
+            normalizeCurrencyCode(movement?.kind),
+            movement?.txHash || '',
+            Number.isFinite(Number(movement?.ledgerIndex)) ? Number(movement.ledgerIndex) : '',
+            normalizeCurrencyCode(movement?.fromCurrencyCode),
+            normalizeCurrencyCode(movement?.toCurrencyCode),
+            normalizeCurrencyCode(movement?.trustlineCurrencyCode),
+            normalizeCurrencyCode(movement?.targetCurrencyCode),
+            Number.isFinite(Number(movement?.amountRlusd)) ? Number(movement.amountRlusd) : '',
+            Number.isFinite(Number(movement?.displayAmount)) ? Number(movement.displayAmount) : '',
+            movement?.counterparty || '',
+            movement?.direction || '',
+          ].join('|');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(movement);
+    }
+    return unique;
+  };
+
   const lines = Array.from(effectiveState.lines.entries()).map(([code, line]) => ({
     currencyCode: code,
     active: Boolean(line?.active),
@@ -1527,6 +1555,7 @@ async function buildOnchainReplayPayload({
       ...(filteredMovements || []),
       ...(externalMovements || []),
     ]);
+    const uniqueMovements = dedupeMovements(combinedMovements);
 
     const poolRlusd = Number(effectiveState?.invariants?.poolRlusd ?? NaN);
     let currentBalanceForStatement = currentAllocatedRlusd;
@@ -1541,7 +1570,7 @@ async function buildOnchainReplayPayload({
     const statement = buildCurrencyStatement({
       currencyCode: normalizedCurrency,
       currentBalanceRlusd: currentBalanceForStatement,
-      movements: combinedMovements,
+      movements: uniqueMovements,
     });
 
     statementMovements = statement.movements || [];
