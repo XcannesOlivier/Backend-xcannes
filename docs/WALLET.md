@@ -847,8 +847,8 @@ Ce document decrit la logique des releves du wallet XCANNES :
 - relation avec les mouvements internes et les paiements XRPL
 
 ### Description simple (sans jargon)
-- Le relevé global est la vue d ensemble: il liste ce qui entre et sort du wallet, toutes devises confondues.
-- Le relevé par devise ne montre que ce qui concerne une devise précise (ex: EUR), avec le solde qui évolue.
+- Le relevé global donne la vue d ensemble des **soldes**: balance totale + toutes les devises affichées.
+- Le relevé par devise sert à suivre les **opérations** d une devise (débits, crédits, conversions), avec le solde qui évolue.
 - Chaque action (payer, recevoir, convertir, activer une ligne) crée une "ligne" dans l historique.
 - Le système garde un journal interne et, quand c est possible, l associe aux transactions XRPL.
 - Les exports (PDF/CSV) et le hash résument la version affichée au moment où l utilisateur exporte.
