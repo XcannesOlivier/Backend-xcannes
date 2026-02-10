@@ -7,6 +7,7 @@ const { toCurrency } = require('../utils/currency');
 const { CandlestickGenerator } = require('../utils/candlestickGenerator'); // ⚠️ LEGACY - Utilisé comme fallback uniquement
 const { tradeTracker } = require('../utils/tradeTracker');
 const { mongoClient } = require('../utils/mongoClient');
+const { EXCLUDED_FAWAZ_CURRENCY_SET } = require('../utils/fawazExcludedCurrencies');
 const { getJSON } = require('../utils/cacheClient');
 const { createOriginPolicy, isOriginAllowed: isOriginAllowedByPolicy } = require('../utils/originPolicy');
 const settings = require('../config/settings.json');
@@ -72,6 +73,35 @@ const fxCurrenciesCache = {
   data: null,
   timestamp: 0
 };
+
+const FX_CODE_ALIASES = {
+  SOL: 'PEN'
+};
+
+const FX_CODE_DISPLAY_OVERRIDES = {
+  PEN: {
+    code: 'SOL',
+    name: 'Sol',
+    symbol: 'USD/SOL'
+  }
+};
+
+function normalizeFxCode(code) {
+  const upper = String(code || '').toUpperCase();
+  return FX_CODE_ALIASES[upper] || upper;
+}
+
+function applyFxDisplayOverride(code, name, symbol) {
+  const override = FX_CODE_DISPLAY_OVERRIDES[code];
+  if (!override) {
+    return { code, name, symbol };
+  }
+  return {
+    code: override.code || code,
+    name: override.name || name,
+    symbol: override.symbol || symbol
+  };
+}
 
 const MARKET_ORIGIN_POLICY = createOriginPolicy({
   envValue: RAW_ALLOWED_ORIGINS,
@@ -346,11 +376,18 @@ async function getFawazEodSeries(base, quote, days = 365) {
     }
   }
 
-  const BASE = String(base || '').toUpperCase();
-  const QUOTE = String(quote || '').toUpperCase();
+  const inputBase = String(base || '').toUpperCase();
+  const inputQuote = String(quote || '').toUpperCase();
+
+  const BASE = normalizeFxCode(inputBase);
+  const QUOTE = normalizeFxCode(inputQuote);
 
   if (!BASE || !QUOTE) {
     throw { status: 400, message: 'Paramètres base et quote requis' };
+  }
+
+  if (EXCLUDED_FAWAZ_CURRENCY_SET.has(BASE) || EXCLUDED_FAWAZ_CURRENCY_SET.has(QUOTE)) {
+    throw { status: 404, message: 'Devise retirée' };
   }
 
   if (BASE === QUOTE) {
@@ -488,7 +525,9 @@ async function listFawazCurrencies() {
   }
 
   const coll = mongoClient.db.collection('mongo_fawaz_prices_eod');
-  const quotes = await coll.distinct('quote');
+  const quotes = (await coll.distinct('quote'))
+    .map((code) => String(code).toUpperCase())
+    .filter((code) => !EXCLUDED_FAWAZ_CURRENCY_SET.has(code));
 
   const results = [];
   for (const code of quotes) {
@@ -498,11 +537,8 @@ async function listFawazCurrencies() {
       typeof doc.name === 'string'
         ? doc.name.split('/')[1]?.trim() || doc.name
         : code;
-    results.push({
-      code,
-      name,
-      symbol: doc.symbol
-    });
+    const display = applyFxDisplayOverride(code, name, doc.symbol);
+    results.push(display);
   }
 
   // Trier alphabétiquement par code

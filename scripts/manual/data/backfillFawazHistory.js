@@ -2,6 +2,7 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../../../.e
 
 const axios = require('axios');
 const { mongoClient } = require('../../../utils/mongoClient');
+const { EXCLUDED_FAWAZ_CURRENCY_SET_LOWER } = require('../../../utils/fawazExcludedCurrencies');
 
 // Configuration
 const PRIMARY_BASE_URL = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1';
@@ -37,8 +38,14 @@ async function loadFiatCurrencies() {
     const fiatCurrencies = [];
     
     for (const [code, name] of Object.entries(currencies)) {
-      if (code.length === 3 && FIAT_CURRENCY_PATTERN.test(name)) {
-        fiatCurrencies.push({ code: code.toLowerCase(), name });
+      if (
+        code.length === 3 &&
+        FIAT_CURRENCY_PATTERN.test(name) &&
+        !EXCLUDED_FAWAZ_CURRENCY_SET_LOWER.has(code)
+      ) {
+        const lower = code.toLowerCase();
+        const displayName = lower === 'pen' ? 'Sol' : name;
+        fiatCurrencies.push({ code: lower, name: displayName });
       }
     }
     

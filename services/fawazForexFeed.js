@@ -2,6 +2,7 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 
 const axios = require('axios');
 const { mongoClient } = require('../utils/mongoClient');
+const { EXCLUDED_FAWAZ_CURRENCY_SET_LOWER } = require('../utils/fawazExcludedCurrencies');
 
 const isTestEnv = process.env.NODE_ENV === 'test';
 
@@ -43,8 +44,14 @@ async function loadAvailableCurrencies() {
     
     // Filtrer uniquement les devises fiat (codes 3 lettres + noms typiques)
     for (const [code, name] of Object.entries(currencies)) {
-      if (code.length === 3 && FIAT_CURRENCY_PATTERN.test(name)) {
-        fiatCurrencies.push({ code: code.toLowerCase(), name });
+      if (
+        code.length === 3 &&
+        FIAT_CURRENCY_PATTERN.test(name) &&
+        !EXCLUDED_FAWAZ_CURRENCY_SET_LOWER.has(code)
+      ) {
+        const lower = code.toLowerCase();
+        const displayName = lower === 'pen' ? 'Sol' : name;
+        fiatCurrencies.push({ code: lower, name: displayName });
       }
     }
     
