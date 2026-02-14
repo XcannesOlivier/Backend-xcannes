@@ -9,7 +9,7 @@
 - [x] Definir et implementer l update de lastLedgerIndex/lastTxHash par ligne + tests de replay
 - [x] Centraliser les schemas de memos (versionnes) et la validation cote creation + parsing
 - [x] Tests de validation des schemas de memos
-- [x] Ajouter des tests pour origin=manual|spread et pour conversion sans amountRlusdGross
+- [x] Ajouter des tests pour origin=manual|spread (spread = frais de conversion) et pour conversion sans amountRlusdGross
 - [x] Securiser l encodage/decodage memo (hex + JSON) avec gestion d erreurs et metriques
 - [ ] Implementer ou clarifier since/until, maxPages et une strategie cache/snapshot du replay
   - [ ] Spec API: formats accepts pour `since`/`until` (ISO + epoch sec/ms), priorite vs `days`, echo `sinceUsed`/`untilUsed`
@@ -165,7 +165,7 @@
 ##### Changements
 - Centralisation des schemas memos + validation cote creation/parsing.
 - Payreq: libelle/nom du beneficiaire porte par la demande off-chain (QR/code), jamais dans le memo on-chain.
-- Payreq: paiement possible via devise alternative ou pool RLUSD avec conversion interne; spread possible => 2 transactions RLUSD (frais puis paiement).
+- Payreq: paiement possible via devise alternative ou pool RLUSD avec conversion interne; frais fixes (1 %) => 2 transactions RLUSD quand la devise demandee n est pas detenue (ou solde insuffisant): frais puis paiement.
 - UI: affichage du "montant calcule" quand une devise alternative est choisie.
 - Validation nom wallet: 2 mots max, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni caracteres speciaux).
 

@@ -105,13 +105,13 @@ function movementToTransaction(movement) {
   } else if (kind === 'WALLET_LABEL') {
     description = 'Wallet name set'.trim();
   } else if (kind === 'MOONPAY_BUY') {
-    description = 'MoonPay buy'.trim();
+    description = 'Achat par paiement bancaire'.trim();
     category = 'receive';
   } else if (kind === 'MOONPAY_SELL') {
-    description = 'MoonPay sell'.trim();
+    description = 'Vente vers compte bancaire'.trim();
     category = 'send';
   } else {
-    description = `Convert ${from || ''} → ${to || ''}`.trim();
+    description = `Conversion ${from || ''} → ${to || ''}`.trim();
   }
 
   const displayCurrencyCode = normalizeCurrencyCode(movement?.displayCurrencyCode);

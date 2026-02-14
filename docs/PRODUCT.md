@@ -41,7 +41,7 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 - XRP requiert une reserve d activation; option 1.40 XRP possible pour couvrir activation + trustlines RLUSD/XCS.
 - Trustlines XRPL pour RLUSD/XCS et autres actifs on-chain.
 - Nom du wallet et gestion des lignes (activation/suppression) traces on-chain via paiement RLUSD + memo.
-- Conversions internes: debit/credit des allocations RLUSD + paiement du spread avec memo (trace XRPL + organisation du wallet XCANNES).
+- Conversions internes: debit/credit des allocations RLUSD + paiement des frais (1 %) avec memo (trace XRPL + organisation du wallet XCANNES).
 
 ### Objectif
 - Donner une interface unique pour soldes multi-devises et activites.
@@ -64,10 +64,10 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
   - Option "1.40 XRP" pour couvrir activation + RLUSD/XCS.
 - Lignes XRPL (trustlines) et lignes de compte locales (allocations RLUSD).
 - Activation d une ligne de compte via transaction de frais; la ligne apparait apres validation.
-- Conversion: signature Xaman, paiement spread RLUSD, refresh lignes apres signature.
+- Conversion: signature Xaman, paiement des frais (1 %) en RLUSD, refresh lignes apres signature.
 - Demande de paiement: selection d une devise/ligne cible, montant, note utilisateur optionnelle; libelle/nom du beneficiaire possible dans la demande (off-chain, QR/code, pour l UX); memo technique payreq ajoute lors des paiements RLUSD (sans le libelle); partage par QR ou code de paiement (copier/coller).
-- Envoi manuel (ligne de compte locale): choix d une ligne active, devise et montant; paiement RLUSD on-chain + memo XCANNES (origin=manual) pour crediter la bonne ligne chez le receveur (si la ligne n existe pas, credit en RLUSD); si un spread FX s applique, 2 transactions RLUSD (frais puis paiement).
-- Paiement d une demande (payreq): scan ou collage d un code; le wallet pre-remplit devise/montant; le libelle/nom du beneficiaire s affiche si fourni (off-chain). Si la devise demandee n est pas active, l app peut proposer une devise alternative ou le pool RLUSD; conversion interne; spread possible selon categorie; paiement RLUSD + memo (sans libelle). Le beneficiaire recoit la devise demandee; 2 transactions RLUSD si spread.
+- Envoi manuel (ligne de compte locale): choix d une ligne active, devise et montant; paiement RLUSD on-chain + memo XCANNES (origin=manual) pour crediter la bonne ligne chez le receveur (si la ligne n existe pas, credit en RLUSD); si une conversion est necessaire, des frais de conversion fixes (1 %) s appliquent.
+- Paiement d une demande (payreq): scan ou collage d un code; le wallet pre-remplit devise/montant; le libelle/nom du beneficiaire s affiche si fourni (off-chain). Si la devise demandee n est pas active (ou solde insuffisant), l app peut proposer une devise alternative ou le pool RLUSD; conversion interne avec frais fixes (1 %). Dans ce cas, 2 transactions RLUSD sont creees: frais de conversion vers le wallet XCANNES, puis paiement au beneficiaire. Le beneficiaire recoit la devise demandee.
 - Recevoir: paiements XRPL; pour une demande payreq, le payeur passe par le code/QR dans le wallet (schema `xcannes-payreq-v1`); le memo technique ne contient pas le libelle.
 - Releves globaux et par devise via endpoints `wallet/statement` + `wallet/xrpl/payments`.
 
@@ -157,11 +157,11 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 ### Frais, taux et conversions (infos & frais, peut evoluer)
 - Les couts sont affiches avant confirmation.
 - Frais reseau XRPL sur chaque transaction on-chain (ex: Payment, TrustSet).
-- XCANNES ne preleve pas de frais separes: le cout est un spread FX.
-- Spread par paliers selon la devise (A/B/C), ex: 0.60 %, 1.00 %, 1.80 % .e
-- Conversions FX et paiements avec conversion: spread applique selon la devise (ex: EUR -> GBP, RLUSD -> EUR); preleve en RLUSD et envoye on-chain vers un wallet XCANNES.
+- XCANNES ne preleve pas de frais separes: le cout est un frais de conversion fixe.
+- Frais de conversion: 1 % quelle que soit la devise.
+- Conversions FX et paiements avec conversion: 1 % preleve en RLUSD et envoye on-chain vers un wallet XCANNES.
 - Activation d une nouvelle devise: paiement unique en rlusd (1 rlusd), paye on-chain sur le wallet de l'entreprise xcannes.
-- Validation: si spread applique, 2 signatures peuvent etre demandees (frais puis paiement principal).
+- Validation: si une demande de paiement est reglee dans une devise non detenue (ou solde insuffisant), 2 signatures peuvent etre demandees (frais de conversion vers XCANNES puis paiement principal).
 - Sources de taux: Pyth quand disponible, sinon FX EOD (1x/jour); le weekend, les prix temps reel peuvent ne pas etre disponibles.
 - XRPL est la source de verite des soldes; allocations totales <= RLUSD on-chain; montants locaux indicatifs, reference RLUSD.
 - Objectif: envoyer ou recevoir un montant exact dans la devise du destinataire.

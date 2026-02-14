@@ -193,8 +193,7 @@ Le montant correspondant dans la devise de cotation s affiche automatiquement, s
 
 Pour valider la conversion, Xcannes génère une transaction en RLUSD pour régler les frais de conversion uniquement.
 La conversion elle-même est faite en interne : on débite la ligne de base en RLUSD brut et on crédite la ligne cible en RLUSD net (après frais). Le RLUSD de la conversion ne quitte pas le wallet.
-Le taux de frais dépend de la catégorie de la devise de destination.
-Exception XRPL: pour les conversions entre actifs XRPL (XRP, RLUSD, XCS), il n y a pas de spread (hors frais XRPL).
+Frais de conversion fixes: 1 % quelle que soit la devise (hors frais reseau XRPL).
 Si un memo conversion est emis, amountRlusdGross et amountBase/fxRate peuvent etre omis; hors XRPL, au moins l un des deux est requis.
 
 Le memo de la transaction contient:
@@ -233,7 +232,7 @@ Xcannes génère ensuite une transaction préremplie contenant :
 - **Cas actif XRPL natif (XRP/XCS/actif trustline)** : transaction XRPL classique dans la devise sélectionnée.
 
 Le mémo de la transaction (cas ligne locale) précise la devise cible pour l’envoi. Si le destinataire dispose de cette ligne de compte active, les fonds reçus sont automatiquement crédités sur celle-ci.  
-Si un spread s’applique, une transaction de frais RLUSD précède le paiement principal.
+Si une conversion est necessaire, une transaction de frais RLUSD (1 %) precede le paiement principal.
 
 Apres validation via l application Xaman:
 - La transaction est executee.
@@ -242,7 +241,7 @@ Apres validation via l application Xaman:
 #### Envoi de fonds – Smartphone
 
 Sur smartphone, l’envoi de fonds reprend les mêmes principes que sur desktop :
-- **Cas ligne de compte locale (devises XCANNES)** : paiement RLUSD on-chain + mémo `payreq` (origin=manual), avec éventuelle transaction de frais si spread.
+- **Cas ligne de compte locale (devises XCANNES)** : paiement RLUSD on-chain + mémo `payreq` (origin=manual), avec éventuelle transaction de frais (1 %) si conversion necessaire.
 - **Cas actif XRPL natif (XRP/XCS/actif trustline)** : transaction XRPL classique dans la devise sélectionnée.
 
 Avec une option supplémentaire :
@@ -288,7 +287,7 @@ La transaction RLUSD générée par Xcannes inclut les informations techniques d
 
 #### Cas ou la ligne de compte demandee n est pas disponible
 
-Si l utilisateur ne possede pas la ligne de compte demandee:
+Si l utilisateur ne possede pas la ligne de compte demandee (ou solde insuffisant):
 - Un message l informe qu il ne dispose pas de la devise requise.
 - XCANNES peut proposer des options alternatives de paiement (payer dans une autre devise disponible, ou payer via le pool RLUSD).
 - Le tout selon les regles de conversion definies par la plateforme.
@@ -296,9 +295,9 @@ Si l utilisateur ne possede pas la ligne de compte demandee:
 L’utilisateur choisit alors s’il souhaite procéder au paiement avec une devise alternative ou non.
 L’UI affiche automatiquement un **montant calculé** dans la devise payeur.
 
-Si le paiement est effectué dans une devise différente de celle demandée, une conversion interne est appliquée et des frais de conversion peuvent s’appliquer (selon la catégorie de la devise de destination).
-Quelle que soit la devise utilisée par le payeur, le bénéficiaire reçoit toujours le montant net dans la devise qu’il a demandée.
-Dans ce cas, il peut y avoir **2 transactions RLUSD** : une première pour régler les frais de conversion (si un spread s’applique), puis une seconde pour l’envoi de valeur au bénéficiaire. Si aucun spread ne s’applique, une seule transaction suffit.  
+Si le paiement est effectué dans une devise différente de celle demandee, une conversion interne est appliquee et des frais de conversion fixes (1 %) s appliquent.
+Quelle que soit la devise utilisee par le payeur, le beneficiaire recoit toujours le montant net dans la devise qu il a demandee.
+Dans ce cas, il peut y avoir **2 transactions RLUSD** : une premiere pour regler les frais de conversion (1 %) vers le wallet XCANNES, puis une seconde pour l envoi de valeur au beneficiaire. Si aucune conversion n est necessaire, une seule transaction suffit.  
 Le mémo de la transaction principale contient les informations de la demande (origin=payreq, devise cible, montant affiché, montant RLUSD, taux, source, etc.) pour garantir la traçabilité.
 
 #### Paiement d une demande de paiement – Smartphone
@@ -424,9 +423,9 @@ Note: on prevoit de passer a WebSocket XUMM pour eviter le polling trop frequent
 5) L ecran se rafraichit avec les nouveaux soldes.
 Note: la conversion est interne; sur XRPL on ne voit que le paiement des frais, le memo sert de preuve.
 Note: pour XRP/XCS <-> RLUSD, on passe par le DEX (`/dex/orders/preview` -> `/dex/orders` -> `/dex/orders/confirm`).
-Note: pour les conversions entre actifs XRPL (XRP, RLUSD, XCS), pas de spread (hors frais XRPL).
+Note: pour les conversions entre actifs XRPL (XRP, RLUSD, XCS), des frais reseau XRPL peuvent s appliquer en plus.
 Si un memo conversion est emis, amountRlusdGross et amountBase/fxRate peuvent etre omis; hors XRPL, au moins l un des deux est requis.
-Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 108.5, amountRlusd: 108.5, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.5, spreadTier: "A" }.
+Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 110, amountRlusd: 108.9, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.1 }.
 
 ### Parcours deconnexion (simple)
 1) L utilisateur clique sur "Deconnecter".
@@ -470,7 +469,7 @@ reste la seule source fiable pour l etat wallet, sans dependance a une base de d
 - Transactions du wallet avec historique complet (account_tx full history ou indexer).
 - Compatibilite account_tx: parsing supporte `entry.tx` (rippled) et `entry.tx_json` (clio).
 - account_lines pour le solde RLUSD on-chain (source de verite du pool RLUSD).
-- Liste des wallets XCANNES (activation/spread) + issuers (RLUSD, XCS).
+- Liste des wallets XCANNES (activation/frais de conversion) + issuers (RLUSD, XCS).
 
 ### Hors replay (etat natif XRPL)
 - account_info (activation wallet + reserve XRP).
@@ -492,7 +491,7 @@ reste la seule source fiable pour l etat wallet, sans dependance a une base de d
   (front: builders dans `Xcannes-/src/utils/xrplMemo.js`).
 - Note: memos sans MemoType/MemoFormat ou schema/v manquants peuvent etre toleres si le payload permet d identifier le type.
 Exemple MemoData (JSON avant encodage hex):
-{ xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 108.5, amountRlusd: 108.5, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.5, spreadTier: "A" }
+{ xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 110, amountRlusd: 108.9, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.1 }
 
 ### Observabilite memo (encodage/decodage)
 - Backend replay: logs agreges JSON avec compteurs (ex: hex invalide, JSON invalide, schema invalide, memo non standard accepte, parse OK).
@@ -514,15 +513,15 @@ Exemple MemoData (JSON avant encodage hex):
 3) conversion
    - schema: "xcannes-convert-v1"
    - champs cles:
-     base, quote, amountRlusd (net), amountRlusdGross (gross), amountBase, amountQuote, fxRate, fxSource, spreadRlusd, spreadTier
+     base, quote, amountRlusd (net), amountRlusdGross (gross), amountBase, amountQuote, fxRate, fxSource, spreadRlusd (frais de conversion, libelle historique), spreadTier (optionnel, legacy)
    - optionnel: `lineStates` = [{ currencyCode, allocatedRlusdAfter }]
-   - Note: si base/quote sont des actifs XRPL (XRP, RLUSD, XCS), il n y a pas de spread (hors frais XRPL)
+   - Note: si base/quote sont des actifs XRPL (XRP, RLUSD, XCS), des frais reseau XRPL peuvent s appliquer en plus.
      et le memo peut omettre amountRlusdGross et amountBase/fxRate; le debit utilise alors amountRlusd.
      Hors actifs XRPL, au moins amountRlusdGross OU (amountBase + fxRate) est requis.
-4) payreq / manual / spread
+4) payreq / manual / spread (spread = transaction de frais de conversion)
    - schema: "xcannes-payreq-v1"
    - champs cles:
-     origin: "payreq" | "manual" | "spread"
+     origin: "payreq" | "manual" | "spread" (spread = frais de conversion)
      targetCurrencyCode, displayAmount, displayCurrencyCode, amountRlusd, fxRate, fxSource
    - optionnel: `allocatedRlusdAfter` (solde RLUSD de la ligne cible apres tx)
    - Note: targetCurrencyCode = devise demandee/creditee (meme si le payeur choisit une devise alternative); la devise payeur reste off-chain.
@@ -546,8 +545,8 @@ Exemple MemoData (JSON avant encodage hex):
 | amountQuote | Montant calcule dans la devise cible | 108.5 (USD) |
 | amountRlusd | Montant RLUSD net (credit) | 108.5 |
 | amountRlusdGross | Montant RLUSD brut (debit avant frais) | 110 (obligatoire hors actifs XRPL) |
-| spreadRlusd | Frais de conversion en RLUSD | 1.5 |
-| spreadTier | Palier de frais applique | "A", "B", "C" |
+| spreadRlusd | Frais de conversion en RLUSD (champ historique "spread") | 1.1 |
+| spreadTier | Optionnel (legacy). Non utilise avec frais fixes 1 % | null |
 | fxRate | Taux de change utilise | 1.085 |
 | fxSource | Source du taux | "PYTH" |
 | origin | Type de paiement RLUSD | "payreq", "manual", "spread" |
@@ -624,7 +623,7 @@ Exemple MemoData (JSON avant encodage hex):
   - si base == RLUSD: diminuer pool RLUSD puis crediter la ligne quote
   - si quote == RLUSD: debiter la ligne base puis augmenter pool RLUSD
   - sinon: debiter base, crediter quote
-  - totalConversionFeesRlusd += spreadRlusd (si present)
+  - totalConversionFeesRlusd += spreadRlusd (si present, frais de conversion)
 
 - payreq / manual (paiement RLUSD avec memo):
   - si la transaction est receive:
@@ -632,7 +631,7 @@ Exemple MemoData (JSON avant encodage hex):
     - sinon: rester en RLUSD (pool), aucun mouvement "pending"
   - si la transaction est send:
     - debiter amountRlusd de la ligne targetCurrencyCode
-    - si origin = "spread", considerer comme frais (pas de credit en face)
+    - si origin = "spread", considerer comme frais de conversion (pas de credit en face)
 
 - paiement RLUSD sans memo:
   - n impacte pas les lignes internes, uniquement le pool RLUSD on-chain
@@ -869,7 +868,7 @@ XRPL (account_tx full history)
        - wallet_label
        - currency_line activate/delete
        - conversion (gross/net)
-       - payreq/manual/spread
+       - payreq/manual/spread (spread = frais de conversion)
        - allocation_adjust
        - moonpay (buy/sell)
   -> etat reconstruit

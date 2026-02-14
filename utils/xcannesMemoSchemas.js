@@ -15,6 +15,7 @@ const SCHEMA_TO_TYPE = Object.entries(XCANNES_MEMO_SCHEMAS).reduce((acc, [type, 
   return acc;
 }, {});
 
+// "spread" origin = conversion fee transaction (legacy naming).
 const VALID_ORIGINS = new Set(['payreq', 'manual', 'spread']);
 const VALID_LINE_ACTIONS = new Set(['activate', 'delete']);
 const VALID_ALLOC_ACTIONS = new Set(['allocate', 'deallocate']);
@@ -154,6 +155,7 @@ function normalizeConversionPayload(payload, errors) {
   });
   if (!fxRateRes.ok) errors.push('conversion.fxRate');
 
+  // "spreadRlusd" is the legacy field name for the conversion fee amount (now fixed 1%).
   const spreadRlusdRes = parseOptionalNumber(payload?.spreadRlusd, { min: 0 });
   if (!spreadRlusdRes.ok) errors.push('conversion.spreadRlusd');
 
