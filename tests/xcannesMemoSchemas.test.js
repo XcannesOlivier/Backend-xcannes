@@ -132,7 +132,7 @@ test('conversion memo allows missing gross/base/fxRate for XRPL assets', () => {
     schema: 'xcannes-convert-v1',
     v: 1,
     base: 'XRP',
-    quote: 'XCS',
+    quote: 'RLUSD',
     amountRlusd: 5,
   };
 

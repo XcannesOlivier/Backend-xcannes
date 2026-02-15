@@ -205,4 +205,4 @@
 - Warm-up a la connexion: appel `/wallet/statement` avec `forceFullReplay=true` pour reconstruire le cache.
 - Cache frontend persistant (localStorage) pour `/wallet/statement` et `/wallet/xrpl/payments`.
 - WebSocket wallet `wallet:<address>` pour rafraichir automatiquement le cache et l onglet XRPL.
-- Collecte XRPL externe elargie pour le releve individuel (XRP/RLUSD/XCS) quand `forceFullReplay` / `includeRaw`.
+- Collecte XRPL externe elargie pour le releve individuel (XRP/RLUSD/XRP) quand `forceFullReplay` / `includeRaw`.

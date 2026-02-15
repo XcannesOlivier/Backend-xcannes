@@ -130,8 +130,7 @@ function normalizeCurrencyCode(code) {
   return String(code || '').trim().toUpperCase();
 }
 
-const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD', 'XCS']);
-const CURRENCY_LINE_FEE_RLUSD = 1;
+const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD', 'RLUSD']);
 const WALLET_LABEL_FEE_RLUSD = 1;
 
 function parseNumber(value) {
@@ -264,26 +263,6 @@ function applyCurrencyLineMemo(state, payload, meta = {}, options = {}) {
     ? meta.ledgerIndex
     : line.lastLedgerIndex;
   line.lastTxHash = meta?.txHash || line.lastTxHash;
-
-  const direction = String(meta?.direction || '').trim().toLowerCase();
-  const shouldEmitFee = !direction || direction === 'send';
-  if (shouldEmitFee && typeof options.emitMovement === 'function') {
-    const kind = action === 'activate' ? 'CURRENCY_LINE_ACTIVATE' : 'CURRENCY_LINE_DELETE';
-    const movement = buildMovement({
-      kind,
-      fromCurrencyCode: 'RLUSD',
-      toCurrencyCode: 'XCANNES',
-      amountRlusd: CURRENCY_LINE_FEE_RLUSD,
-      fxRate: null,
-      fxSource: null,
-      note: null,
-      meta,
-    });
-    if (movement) {
-      movement.targetCurrencyCode = currencyCode;
-      options.emitMovement(movement);
-    }
-  }
 
   return true;
 }

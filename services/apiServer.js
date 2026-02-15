@@ -102,7 +102,6 @@ function resolveReturnUrl(candidate) {
 }
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
-const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 const MOONPAY_TAG_XRP_RAW = process.env.MOONPAY_TAG_XRP || process.env.MOONPAY_TAG;
 const MOONPAY_TAG_RLUSD_RAW = process.env.MOONPAY_TAG_RLUSD;
 const MOONPAY_TAG_XRP = Number.isFinite(Number.parseInt(MOONPAY_TAG_XRP_RAW, 10))
@@ -111,11 +110,11 @@ const MOONPAY_TAG_XRP = Number.isFinite(Number.parseInt(MOONPAY_TAG_XRP_RAW, 10)
 const MOONPAY_TAG_RLUSD = Number.isFinite(Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10))
   ? Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10)
   : 590;
-const DEFAULT_XCS_ISSUER =
-  (settings.pairs || []).find((p) => p.base === 'XCS' && (p.issuer || p.baseIssuer))?.issuer ||
-  (settings.pairs || []).find((p) => p.base === 'XCS' && (p.issuer || p.baseIssuer))?.baseIssuer ||
-  null;
-const XCS_ISSUER = process.env.XCS_ISSUER || DEFAULT_XCS_ISSUER;
+const DEFAULT_RLUSD_ISSUER =
+  (settings.pairs || []).find((p) => p.base === 'RLUSD' && (p.issuer || p.baseIssuer))?.issuer ||
+  (settings.pairs || []).find((p) => p.base === 'RLUSD' && (p.issuer || p.baseIssuer))?.baseIssuer ||
+  'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
+const RLUSD_ISSUER = process.env.RLUSD_ISSUER || DEFAULT_RLUSD_ISSUER;
 
 let xummClient = null;
 
@@ -1078,14 +1077,19 @@ async function collectRlusdMemoTransactions({
         stopEarly = true;
         break;
       }
-      if (payment.currencyCode !== 'RLUSD') continue;
-      if (RLUSD_ISSUER && payment.issuer !== RLUSD_ISSUER) continue;
+      const memoEntries = extractXcannesMemoEntries(payment.memos, { allowLegacySchema: true });
       const hasMemos = Array.isArray(payment.memos) && payment.memos.length > 0;
+      const hasCurrencyLineMemo = memoEntries.some((memoEntry) => memoEntry?.type === 'currency_line');
       const hasMoonpayTag =
         Number.isFinite(MOONPAY_TAG_RLUSD) &&
         Number.isFinite(payment.destinationTag) &&
         payment.destinationTag === MOONPAY_TAG_RLUSD;
-      if (!hasMemos && !hasMoonpayTag) continue;
+
+      const isRlusdPayment =
+        payment.currencyCode === 'RLUSD' &&
+        (!RLUSD_ISSUER || payment.issuer === RLUSD_ISSUER);
+      if (!isRlusdPayment && !hasCurrencyLineMemo) continue;
+      if (isRlusdPayment && !hasMemos && !hasMoonpayTag) continue;
 
       collected.push({
         txHash: payment.txHash,
@@ -1093,7 +1097,10 @@ async function collectRlusdMemoTransactions({
         memos: payment.memos,
         direction: payment.direction,
         createdAt: payment.createdAt || null,
-        amountRlusd: Number.isFinite(payment.value) ? payment.value : null,
+        amountRlusd:
+          isRlusdPayment && Number.isFinite(payment.value)
+            ? payment.value
+            : 0,
         destinationTag: payment.destinationTag ?? null,
         moonpayTag: hasMoonpayTag,
         ...(includeRaw
@@ -1230,9 +1237,9 @@ async function collectExternalCurrencyMovements({
       if (txType === 'Payment') {
         const parsed = parsePaymentForAddress(entry, address);
         if (!parsed || !parsed.validated || !parsed.txHash) continue;
-        if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER, xcsIssuer: XCS_ISSUER })) continue;
+        if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER })) continue;
         if (parsed.currencyCode !== normalizedCurrency) continue;
-        if (hasXcannesMemo(parsed.memos) && normalizedCurrency !== 'XRP' && normalizedCurrency !== 'XCS') {
+        if (hasXcannesMemo(parsed.memos) && normalizedCurrency !== 'XRP' && normalizedCurrency !== 'RLUSD') {
           continue;
         }
         if (
@@ -1270,7 +1277,6 @@ async function collectExternalCurrencyMovements({
         if (normalizedCurrency !== 'XRP') continue;
         const trustlineTargets = [
           { currencyCode: 'RLUSD', issuer: RLUSD_ISSUER },
-          { currencyCode: 'XCS', issuer: XCS_ISSUER },
         ];
 
         for (const target of trustlineTargets) {
@@ -1339,10 +1345,6 @@ async function buildOnchainReplayPayload({
   const rlusdOnChain = extractRlusdBalanceFromAccountLines(accountLines?.result?.lines, {
     issuer: RLUSD_ISSUER,
     currencyCode: 'RLUSD',
-  });
-  const xcsOnChain = extractRlusdBalanceFromAccountLines(accountLines?.result?.lines, {
-    issuer: XCS_ISSUER,
-    currencyCode: 'XCS',
   });
   let xrpOnChain = null;
   if (normalizedCurrency === 'XRP') {
@@ -1510,7 +1512,7 @@ async function buildOnchainReplayPayload({
     });
 
     let externalMovements = [];
-    if (normalizedCurrency === 'XRP' || normalizedCurrency === 'RLUSD' || normalizedCurrency === 'XCS') {
+    if (normalizedCurrency === 'XRP' || normalizedCurrency === 'RLUSD') {
       const useFullExternal = Boolean(includeRaw || forceFullReplay);
       externalMovements = await collectExternalCurrencyMovements({
         address,
@@ -1549,8 +1551,8 @@ async function buildOnchainReplayPayload({
       currentBalanceForStatement = poolRlusd;
     } else if (normalizedCurrency === 'XRP' && Number.isFinite(xrpOnChain)) {
       currentBalanceForStatement = xrpOnChain;
-    } else if (normalizedCurrency === 'XCS' && Number.isFinite(xcsOnChain)) {
-      currentBalanceForStatement = xcsOnChain;
+    } else if (normalizedCurrency === 'RLUSD' && Number.isFinite(rlusdOnChain)) {
+      currentBalanceForStatement = rlusdOnChain;
     }
 
     const statement = buildCurrencyStatement({
@@ -1732,83 +1734,6 @@ async function setWalletActiveState(walletDb, address, isActive, options = {}) {
   }
   await walletDb.collection(WALLET_ADDRESSES_COLLECTION).updateOne({ address }, update, { upsert: true });
 }
-
-function resolveFloatEnv(name, fallback) {
-  const raw = process.env[name];
-  if (raw == null || raw === '') return fallback;
-  const parsed = Number.parseFloat(raw);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function extractXummTxjson(payload) {
-  return payload?.payload?.txjson || payload?.txjson || payload?.request?.txjson || null;
-}
-
-function parseIssuedAmount(amount) {
-  if (!amount || typeof amount !== 'object') return null;
-  const currencyCode = normalizeXrplCurrency(amount.currency);
-  const issuer = String(amount.issuer || '').trim();
-  const value = Number.parseFloat(amount.value);
-  if (!currencyCode || !issuer || !Number.isFinite(value)) return null;
-  return { currencyCode, issuer, value };
-}
-
-function validateActivationFeePayment(payload, { address, destination, minAmount, issuer, currencyCode }) {
-  const txjson = extractXummTxjson(payload);
-  if (!txjson || String(txjson.TransactionType || '') !== 'Payment') {
-    return { ok: false, error: 'Activation fee payment required' };
-  }
-
-  if (address && txjson.Account && String(txjson.Account).trim() !== address) {
-    return { ok: false, error: 'Activation payment account mismatch' };
-  }
-
-  if (!destination) {
-    return { ok: false, error: 'Activation wallet not configured' };
-  }
-
-  if (String(txjson.Destination || '').trim() !== destination) {
-    return { ok: false, error: 'Activation fee must be paid to XCANNES wallet' };
-  }
-
-  const amount = parseIssuedAmount(txjson.Amount);
-  if (!amount) {
-    return { ok: false, error: `Activation fee must be paid in ${currencyCode || 'RLUSD'}` };
-  }
-
-  if (currencyCode && amount.currencyCode !== currencyCode) {
-    return { ok: false, error: `Activation fee must be paid in ${currencyCode}` };
-  }
-
-  if (issuer && amount.issuer !== issuer) {
-    return { ok: false, error: 'Activation fee issuer mismatch' };
-  }
-
-  const min = Number(minAmount);
-  if (Number.isFinite(min) && min > 0) {
-    const epsilon = 1e-9;
-    if (amount.value + epsilon < min) {
-      return { ok: false, error: `Activation fee must be at least ${min} XCS` };
-    }
-  }
-
-  return { ok: true };
-}
-
-const DEFAULT_ACTIVATION_FEE_RLUSD = 1;
-const ACTIVATION_FEE_RLUSD = resolveFloatEnv(
-  'WALLET_ACTIVATION_FEE_RLUSD',
-  DEFAULT_ACTIVATION_FEE_RLUSD
-);
-const DEFAULT_XCANNES_ACTIVATION_WALLET_ADDRESS = 'rGt44i8APV6KMLCCkuaJpY19RVkj2JhnHC';
-const XCANNES_ACTIVATION_WALLET_ADDRESS = (
-  process.env.XCANNES_ACTIVATION_WALLET_ADDRESS ||
-  process.env.NEXT_PUBLIC_XCANNES_ACTIVATION_WALLET_ADDRESS ||
-  process.env.XCANNES_SPREAD_WALLET_ADDRESS ||
-  process.env.NEXT_PUBLIC_XCANNES_SPREAD_WALLET_ADDRESS ||
-  DEFAULT_XCANNES_ACTIVATION_WALLET_ADDRESS
-)
-  .trim();
 
 async function fetchRlusdOnChainBalance(address) {
   const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
@@ -2391,7 +2316,7 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, r
         if (!parsed) continue;
         if (!parsed.validated) continue;
         if (!parsed.txHash) continue;
-        if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER, xcsIssuer: XCS_ISSUER })) continue;
+        if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER })) continue;
 
         if (normalizedCurrency && parsed.currencyCode !== normalizedCurrency) continue;
         if (normalizedDirection && parsed.direction !== normalizedDirection) continue;

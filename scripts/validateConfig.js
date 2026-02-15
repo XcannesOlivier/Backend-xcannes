@@ -3,7 +3,7 @@
 /**
  * ✅ validate:config
  * Vérifie la cohérence:
- * - des paires RLUSD/XCS entre config/settings.json et config/settings.example.json
+ * - des paires XRPL XRP/RLUSD entre config/settings.json et config/settings.example.json
  * - des ports entre ecosystem.config.js et les conventions (API 3001, WS 3002, Market Data 3003)
  */
 
@@ -61,7 +61,7 @@ function findPair(pairs, base, counter) {
 }
 
 function validatePairs(settings, settingsExample) {
-  console.log('🔎 Vérification des paires RLUSD/XCS dans settings.json ...');
+  console.log('🔎 Vérification des paires XRPL XRP/RLUSD dans settings.json ...');
 
   if (!settings || !Array.isArray(settings.pairs)) {
     addError('config/settings.json: champ "pairs" manquant ou invalide.');
@@ -74,8 +74,7 @@ function validatePairs(settings, settingsExample) {
 
   const requiredPairs = [
     { base: 'XRP', counter: 'RLUSD', label: 'XRP/RLUSD' },
-    { base: 'XCS', counter: 'XRP', label: 'XCS/XRP' },
-    { base: 'XCS', counter: 'RLUSD', label: 'XCS/RLUSD' },
+    { base: 'RLUSD', counter: 'XRP', label: 'RLUSD/XRP' },
   ];
 
   requiredPairs.forEach(({ base, counter, label }) => {
@@ -103,29 +102,15 @@ function validatePairs(settings, settingsExample) {
     }
   });
 
-  // Cohérence globale des issuers RLUSD et XCS
+  // Cohérence globale des issuers RLUSD
   const rlusdIssuers = new Set();
-  const xcsIssuers = new Set();
 
   settings.pairs.forEach((pair) => {
     if (!pair) return;
     if (pair.base === 'RLUSD' || pair.counter === 'RLUSD') {
-      const candidate =
-        pair.counter === 'RLUSD'
-          ? pair.counterIssuer || pair.issuer || pair.baseIssuer
-          : pair.issuer || pair.baseIssuer || pair.counterIssuer;
-      if (candidate) {
-        rlusdIssuers.add(String(candidate));
-      }
-    }
-    if (pair.base === 'XCS' || pair.counter === 'XCS') {
-      const candidate =
-        pair.base === 'XCS'
-          ? pair.issuer || pair.baseIssuer
-          : pair.counterIssuer || pair.issuer || pair.baseIssuer;
-      if (candidate) {
-        xcsIssuers.add(String(candidate));
-      }
+      [pair.issuer, pair.baseIssuer, pair.counterIssuer]
+        .filter(Boolean)
+        .forEach((candidate) => rlusdIssuers.add(String(candidate)));
     }
   });
 
@@ -137,16 +122,8 @@ function validatePairs(settings, settingsExample) {
     );
   }
 
-  if (xcsIssuers.size > 1) {
-    addError(
-      `Incohérence issuer XCS dans settings.json: plusieurs comptes détectés (${Array.from(
-        xcsIssuers,
-      ).join(', ')}).`,
-    );
-  }
-
   // Vérifier quickAccess
-  const expectedQuickAccess = ['XRP_RLUSD', 'XCS_XRP', 'XCS_RLUSD'];
+  const expectedQuickAccess = ['XRP_RLUSD', 'RLUSD_XRP'];
   if (Array.isArray(settings.quickAccess)) {
     expectedQuickAccess.forEach((symbol) => {
       if (!settings.quickAccess.includes(symbol)) {
@@ -266,7 +243,7 @@ function validatePorts(ecosystemConfig, backendDoc) {
 }
 
 async function main() {
-  console.log('🔎 validate:config – contrôle des paires RLUSD/XCS et des ports ...');
+  console.log('🔎 validate:config – contrôle des paires XRP/RLUSD et des ports ...');
 
   const settings = loadJson('config/settings.json', 'config/settings.json');
   const settingsExample = loadJson(
@@ -305,7 +282,7 @@ async function main() {
     return;
   }
 
-  console.log('✅ validate:config OK – paires RLUSD/XCS et ports cohérents.');
+  console.log('✅ validate:config OK – paires XRP/RLUSD et ports cohérents.');
 }
 
 main().catch((err) => {

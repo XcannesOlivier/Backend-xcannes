@@ -105,7 +105,7 @@ Impact: feeds actifs (via pythId en config) peuvent etre caches cote UI.
 Impact: nouvelles paires pas visibles ou mal classees.
 
 5) Issuers XRPL en fallback frontend
-- marketMetadata fallback vers NEXT_PUBLIC_RLUSD_ISSUER / NEXT_PUBLIC_XCS_ISSUER.
+- marketMetadata fallback vers NEXT_PUBLIC_RLUSD_ISSUER / NEXT_PUBLIC_RLUSD_ISSUER.
 - Si ces env different de config/settings.json, les ids d orderbook peuvent etre faux
   lorsque l appel /markets/all echoue.
 
@@ -248,7 +248,7 @@ consomme une seule source de verite (backend) avec un format stable.
 3) Centraliser les metadonnees (issuers, source, type)
 - Toujours passer par Xcannes-/src/lib/marketMetadata.js hydratee
   a partir de /api/v1/markets/all.
-- Supprimer les fallbacks env dans l UI pour RLUSD/XCS
+- Supprimer les fallbacks env dans l UI pour RLUSD/XRP
   (ou les garder uniquement si /markets/all n est pas disponible).
 
 4) Unifier le flux de prix

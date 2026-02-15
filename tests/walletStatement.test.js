@@ -3,13 +3,13 @@ const assert = require('node:assert/strict');
 
 const { buildCurrencyStatement } = require('../services/walletStatement');
 
-test('buildCurrencyStatement includes currency line activation fee in RLUSD', () => {
+test('buildCurrencyStatement excludes currency line operations when no fee movement exists', () => {
   const movements = [
     {
       kind: 'CURRENCY_LINE_ACTIVATE',
       fromCurrencyCode: 'RLUSD',
       toCurrencyCode: 'XCANNES',
-      amountRlusd: 1,
+      amountRlusd: 0,
       targetCurrencyCode: 'EUR',
     },
   ];
@@ -20,9 +20,5 @@ test('buildCurrencyStatement includes currency line activation fee in RLUSD', ()
     movements,
   });
 
-  assert.equal(rlusdStatement.transactions.length, 1);
-  assert.equal(rlusdStatement.transactions[0].type, 'debit');
-  assert.ok(
-    String(rlusdStatement.transactions[0].description || '').includes('Currency line activated')
-  );
+  assert.equal(rlusdStatement.transactions.length, 0);
 });

@@ -1024,7 +1024,7 @@ async function requestHandler(req, res) {
     else if (pathname === '/api/v1/fx/eod') {
       route = '/api/v1/fx/eod';
     }
-    // Pour les routes avec paramètres (/api/v1/ticker/XCS_XRP)
+    // Pour les routes avec paramètres (/api/v1/ticker/RLUSD_XRP)
     else if (parts.length > 4) {
       route = parts.slice(0, 4).join('/');
       params.pair = parts[4];
@@ -1065,9 +1065,9 @@ if (require.main === module) {
     console.log(`📡 Endpoints disponibles :`);
     console.log(`   GET /api/v1/markets`);
     console.log(`   GET /api/v1/markets/all`);
-    console.log(`   GET /api/v1/ticker?pair=XCS_XRP`);
-    console.log(`   GET /api/v1/trades?pair=XCS_XRP&limit=50`);
-    console.log(`   GET /api/v1/klines?pair=XCS_XRP&interval=1h&limit=100`);
+    console.log(`   GET /api/v1/ticker?pair=RLUSD_XRP`);
+    console.log(`   GET /api/v1/trades?pair=RLUSD_XRP&limit=50`);
+    console.log(`   GET /api/v1/klines?pair=RLUSD_XRP&interval=1h&limit=100`);
     console.log(`📦 Endpoints MongoDB (nouveaux) :`);
   });
 

@@ -3,7 +3,7 @@
 /**
  * 🔥 test:smoke
  * Batterie de tests rapides:
- * - API 3001 (health + pairs + ticker XCS/XRP)
+ * - API 3001 (health + pairs + ticker RLUSD/XRP)
  * - Market Data 3003 (health + markets)
  * - WebSocket 3002 (connexion + message "connected")
  * - XRPL (server_info via xrplClient)
@@ -65,15 +65,15 @@ async function checkApi() {
       return { ok: false, message: 'API /pairs ne retourne aucune paire', fatal: true };
     }
 
-    // Ticker de base pour une paire XRPL clé (XCS_XRP)
-    const ticker = await httpJson(`${apiBase}/api/v1/ticker?pair=XCS_XRP`, 'API ticker XCS_XRP');
-    if (!ticker || ticker.success !== true || !ticker.data || ticker.data.symbol !== 'XCS_XRP') {
-      return { ok: false, message: 'Ticker XCS_XRP invalide via API 3001', fatal: true };
+    // Ticker de base pour une paire XRPL clé (RLUSD_XRP)
+    const ticker = await httpJson(`${apiBase}/api/v1/ticker?pair=RLUSD_XRP`, 'API ticker RLUSD_XRP');
+    if (!ticker || ticker.success !== true || !ticker.data || ticker.data.symbol !== 'RLUSD_XRP') {
+      return { ok: false, message: 'Ticker RLUSD_XRP invalide via API 3001', fatal: true };
     }
 
     return {
       ok: true,
-      message: `API OK – ${pairs.pairs.length} paires, ticker XCS_XRP disponible.`,
+      message: `API OK – ${pairs.pairs.length} paires, ticker RLUSD_XRP disponible.`,
       fatal: true,
     };
   } catch (err) {

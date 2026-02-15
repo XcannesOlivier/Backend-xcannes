@@ -10,7 +10,7 @@ is picked up.
 - `scripts/manual/monitoring/checkApiHealth.js`: Health checks for API 3001 and Market Data 3003.
 - `scripts/manual/monitoring/checkWebsocketStatus.js`: Check WebSocket status endpoint.
 - `scripts/manual/monitoring/checkDataFeeds.js`: Check Pyth (EUR_USD) and Fawaz FX.
-- `scripts/manual/monitoring/checkLedgerPairsRLUSDXCS.js`: Verify RLUSD/XCS issuers on XRPL ledger.
+- `scripts/manual/monitoring/checkLedgerPairsRLUSD.js`: Verify XRP/RLUSD issuers on XRPL ledger.
 
 ## Data backfills
 - `scripts/manual/data/backfillCandleTimeDate.js`: Add timeDate to candle collections (TTL fix).

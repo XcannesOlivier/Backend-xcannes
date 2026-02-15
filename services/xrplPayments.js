@@ -129,7 +129,7 @@ function parsePaymentForAddress(accountTxEntry, address) {
   };
 }
 
-function shouldTrackPayment(payment, { rlusdIssuer, xcsIssuer } = {}) {
+function shouldTrackPayment(payment, { rlusdIssuer } = {}) {
   const currencyCode = normalizeCurrencyCode(payment?.currencyCode);
   if (!currencyCode) return false;
 
@@ -137,12 +137,7 @@ function shouldTrackPayment(payment, { rlusdIssuer, xcsIssuer } = {}) {
 
   if (currencyCode === 'RLUSD') {
     const issuer = String(payment?.issuer || '').trim();
-    return Boolean(rlusdIssuer) ? issuer === rlusdIssuer : Boolean(issuer);
-  }
-
-  if (currencyCode === 'XCS') {
-    const issuer = String(payment?.issuer || '').trim();
-    return xcsIssuer ? issuer === xcsIssuer : Boolean(issuer);
+    return rlusdIssuer ? issuer === rlusdIssuer : Boolean(issuer);
   }
 
   return false;

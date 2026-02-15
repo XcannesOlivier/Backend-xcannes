@@ -14,7 +14,7 @@ const CANDLESTICK_DEBUG = (process.env.CANDLESTICK_DEBUG || process.env.DEBUG_LO
  * ✅ Performance: 28-35ms pour 100 bougies (x9.4 plus rapide)
  * 
  * Ce module (candlestickGenerator) est maintenant utilisé UNIQUEMENT comme:
- * 1. FALLBACK si MongoDB.candles_* est vide (paires sans volume: XCS/XRP, XCS/RLUSD)
+ * 1. FALLBACK si MongoDB.candles_* est vide (paires sans volume: RLUSD/XRP, RLUSD/XRP)
  * 2. PLAN B si problème avec MongoDB
  * 3. Fonctions utilitaires (formatForLightweightCharts)
  * 

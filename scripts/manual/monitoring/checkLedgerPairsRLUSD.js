@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 /**
- * Monitoring: checkLedgerPairsRLUSDXCS
+ * Monitoring: checkLedgerPairsRLUSD
  *
- * - Vérifie que les comptes issuer RLUSD/XCS existent sur le ledger (account_info)
+ * - Vérifie que les comptes issuer XRPL pour les paires XRP/RLUSD existent sur le ledger (account_info)
  */
 
 const path = require('path');
@@ -24,15 +24,14 @@ async function run() {
   const targetPairs = pairs.filter((pair) => {
     if (!pair) return false;
     if (pair.base === 'XRP' && pair.counter === 'RLUSD') return true;
-    if (pair.base === 'XCS' && pair.counter === 'XRP') return true;
-    if (pair.base === 'XCS' && pair.counter === 'RLUSD') return true;
+    if (pair.base === 'RLUSD' && pair.counter === 'XRP') return true;
     return false;
   });
 
   if (targetPairs.length === 0) {
     // eslint-disable-next-line no-console
     console.error(
-      '❌ Aucune paire RLUSD/XCS trouvée dans config/settings.json (XRP/RLUSD, XCS/XRP, XCS/RLUSD).',
+      '❌ Aucune paire XRP/RLUSD trouvée dans config/settings.json (XRP/RLUSD, RLUSD/XRP).',
     );
     process.exitCode = 1;
     return;
@@ -77,19 +76,19 @@ async function run() {
 
   if (!ok) {
     // eslint-disable-next-line no-console
-    console.error('❌ checkLedgerPairsRLUSDXCS: echec sur au moins un issuer RLUSD/XCS.');
+    console.error('❌ checkLedgerPairsRLUSD: echec sur au moins un issuer XRP/RLUSD.');
     process.exitCode = 1;
     return;
   }
 
   // eslint-disable-next-line no-console
-  console.log('✅ checkLedgerPairsRLUSDXCS: tous les issuers et books RLUSD/XCS sont accessibles.');
+  console.log('✅ checkLedgerPairsRLUSD: tous les issuers et books XRP/RLUSD sont accessibles.');
 }
 
 run().catch((err) => {
   // eslint-disable-next-line no-console
   console.error(
-    '❌ Erreur inattendue dans checkLedgerPairsRLUSDXCS:',
+    '❌ Erreur inattendue dans checkLedgerPairsRLUSD:',
     err && err.message ? err.message : err,
   );
   process.exitCode = 1;

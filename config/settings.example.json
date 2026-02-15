@@ -10,27 +10,17 @@
       "recommended": true
     },
     {
-      "base": "XCS",
+      "base": "RLUSD",
       "counter": "XRP",
-      "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
-      "description": "Token Xcannes vs XRP",
-      "icon": "💎",
-      "recommended": true
-    },
-    {
-      "base": "XCS",
-      "counter": "RLUSD",
-      "issuer": "rBxQY3dc4mJtcDA5UgmLvtKsdc7vmCGgxx",
-      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
-      "description": "Token Xcannes vs Ripple USD",
+      "issuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
+      "description": "Ripple USD vs XRP",
       "icon": "💶",
       "recommended": true
     }
   ],
   "quickAccess": [
     "XRP_RLUSD",
-    "XCS_XRP",
-    "XCS_RLUSD",
+    "RLUSD_XRP",
     "EUR_USD",
     "GBP_USD",
     "XAU_USD"

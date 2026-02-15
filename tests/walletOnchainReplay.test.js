@@ -385,7 +385,7 @@ test('replayWalletTransactions accepts XRPL asset conversion without gross/base/
         schema: 'xcannes-convert-v1',
         v: 1,
         base: 'XRP',
-        quote: 'XCS',
+        quote: 'RLUSD',
         amountRlusd: 5,
       }),
     },
@@ -393,11 +393,11 @@ test('replayWalletTransactions accepts XRPL asset conversion without gross/base/
 
   const state = replayWalletTransactions(txs);
   const xrp = state.lines.get('XRP');
-  const xcs = state.lines.get('XCS');
+  const rlusd = state.lines.get('RLUSD');
   assert.ok(xrp);
-  assert.ok(xcs);
+  assert.ok(rlusd);
   assert.equal(xrp.allocatedRlusd, 15);
-  assert.equal(xcs.allocatedRlusd, 5);
+  assert.equal(rlusd.allocatedRlusd, 5);
 });
 
 test('replayWalletTransactions ignores payreq receive when line inactive', () => {
@@ -495,7 +495,7 @@ test('replayWalletTransactionsDetailed emits PAYMENT_IN movement when line activ
   assert.equal(paymentIn.amountRlusd, 25);
 });
 
-test('replayWalletTransactionsDetailed emits currency line fee movement', () => {
+test('replayWalletTransactionsDetailed does not emit currency line fee movement', () => {
   const txs = [
     {
       txHash: 'CL1',
@@ -513,11 +513,7 @@ test('replayWalletTransactionsDetailed emits currency line fee movement', () => 
 
   const result = replayWalletTransactionsDetailed(txs);
   const movement = result.movements.find((m) => m.kind === 'CURRENCY_LINE_ACTIVATE');
-  assert.ok(movement);
-  assert.equal(movement.amountRlusd, 1);
-  assert.equal(movement.fromCurrencyCode, 'RLUSD');
-  assert.equal(movement.toCurrencyCode, 'XCANNES');
-  assert.equal(movement.targetCurrencyCode, 'EUR');
+  assert.equal(movement, undefined);
 });
 
 test('replayWalletTransactionsDetailed ignores payreq receive when line inactive', () => {

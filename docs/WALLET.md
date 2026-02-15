@@ -81,13 +81,13 @@ Lors de la connexion du wallet à Xcannes — que ce soit lors de la première c
 L ordre d affichage est le suivant:
 - XRP
 - RLUSD
-- XCS
+- RLUSD
 
 Ces trois lignes de comptes sont visibles par défaut dans le wallet, indépendamment du solde disponible.
 
 #### Messages associes aux lignes de comptes
 
-Pour les trois lignes de comptes XRP, RLUSD et XCS, des messages spécifiques peuvent s’afficher selon l’état du wallet.
+Pour les trois lignes de comptes XRP, RLUSD et RLUSD, des messages spécifiques peuvent s’afficher selon l’état du wallet.
 
 ##### XRP
 
@@ -99,7 +99,7 @@ Si le wallet est déjà activé, aucun message n’est affiché.
 ##### Note UX (activation)
 - Le bouton « Activer le wallet » ouvre la modale « Obtenir XRP » (3 choix).
 - « Demander a un tiers » genere un QR Xaman + un code de transaction (lien Xaman) + bouton Partager.
-- Option « 1.40 XRP » possible pour couvrir activation + activation RLUSD/XCS.
+- Option « 1.40 XRP » possible pour couvrir activation + activation RLUSD/XRP.
 
 ##### Obtenir XRP (details UX)
 - Ouverture: depuis la ligne XRP, bouton « Activer le wallet ».
@@ -117,10 +117,10 @@ Si la trustline RLUSD n’est pas activée, la ligne affiche :
 « Devise non activée. Autoriser RLUSD sur votre wallet. » + bouton « Activer » (message affiché dans la ligne RLUSD).
 Sur mobile, le message est plus court : « Autoriser RLUSD sur votre wallet. »
 
-##### XCS
+##### RLUSD
 
-Si la trustline XCS n’est pas activée, la ligne affiche :
-« Devise non activée. Elle permet de détenir du XCS et de profiter d’avantages. » + bouton « Activer » (message affiché dans la ligne XCS).
+Si la trustline RLUSD n’est pas activée, la ligne affiche :
+« Devise non activée. Elle permet de détenir du RLUSD et de profiter d’avantages. » + bouton « Activer » (message affiché dans la ligne RLUSD).
 Sur mobile, le message est plus court : « Profiter d’avantages. »
 
 Ces messages guident l’utilisateur pour activer les éléments nécessaires à l’utilisation complète de son wallet.
@@ -132,7 +132,7 @@ Ces messages guident l’utilisateur pour activer les éléments nécessaires à
 
 #### Notes releves
 - Les transactions XRPL (avec ou sans memo) apparaissent dans le meme releve.
-- Pour XRP/XCS, les paiements XRPL sont affiches meme si un memo XCANNES est present.
+- Pour XRP/RLUSD, les paiements XRPL sont affiches meme si un memo XCANNES est present.
 - Les doublons XRPL sont filtres: une transaction = une ligne.
 - La transaction de nommage (wallet_label, 1 RLUSD) apparait dans le releve RLUSD.
 - Les compteurs "Tous / Credits / Debits / Conversions" refletent la periode selectionnee.
@@ -229,7 +229,7 @@ Pour la destination, l utilisateur renseigne uniquement une adresse XRP (format 
 Xcannes génère ensuite une transaction préremplie contenant :
 
 - **Cas ligne de compte locale (devises XCANNES)** : paiement RLUSD on-chain vers l’adresse XRPL du destinataire, avec un mémo `payreq` (origin=manual) qui indique la devise cible, le montant affiché, le montant RLUSD, le taux, etc.  
-- **Cas actif XRPL natif (XRP/XCS/actif trustline)** : transaction XRPL classique dans la devise sélectionnée.
+- **Cas actif XRPL natif (XRP/RLUSD/actif trustline)** : transaction XRPL classique dans la devise sélectionnée.
 
 Le mémo de la transaction (cas ligne locale) précise la devise cible pour l’envoi. Si le destinataire dispose de cette ligne de compte active, les fonds reçus sont automatiquement crédités sur celle-ci.  
 Si une conversion est necessaire, une transaction de frais RLUSD (1 %) precede le paiement principal.
@@ -242,7 +242,7 @@ Apres validation via l application Xaman:
 
 Sur smartphone, l’envoi de fonds reprend les mêmes principes que sur desktop :
 - **Cas ligne de compte locale (devises XCANNES)** : paiement RLUSD on-chain + mémo `payreq` (origin=manual), avec éventuelle transaction de frais (1 %) si conversion necessaire.
-- **Cas actif XRPL natif (XRP/XCS/actif trustline)** : transaction XRPL classique dans la devise sélectionnée.
+- **Cas actif XRPL natif (XRP/RLUSD/actif trustline)** : transaction XRPL classique dans la devise sélectionnée.
 
 Avec une option supplémentaire :
 
@@ -403,7 +403,7 @@ Les relevés offrent ainsi une lecture claire et structurée de l’historique d
 12) Suppression ligne de compte (detail): l utilisateur clique "Supprimer" sur une ligne. Si la ligne n est pas a zero, la suppression est refusee. Le site demande confirmation, puis prepare un paiement de 1 RLUSD vers le wallet XCANNES avec un memo "currency_line / delete". L utilisateur signe dans Xaman. Le serveur verifie la signature et la transaction, puis marque la ligne supprimee. Le site recharge et la ligne disparait. (Le memo sert de preuve on-chain.) Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "delete", currencyCode: "EUR" }.
 Note: les schemas/version des memos sont centralises dans `utils/xcannesMemoSchemas.js`
 (builders front dans `Xcannes-/src/utils/xrplMemo.js`) pour eviter les hardcodes.
-13) Activation trustline XRPL (RLUSD, XCS, autres): si une trustline manque, l utilisateur clique "Activer". Le site demande confirmation puis prepare une transaction XRPL "TrustSet" (currency + issuer). L utilisateur signe dans Xaman. Apres signature, le site rafraichit le solde et la trustline apparait. (Si l issuer n est pas connu dans la config, on bloque.)
+13) Activation trustline XRPL (RLUSD, RLUSD, autres): si une trustline manque, l utilisateur clique "Activer". Le site demande confirmation puis prepare une transaction XRPL "TrustSet" (currency + issuer). L utilisateur signe dans Xaman. Apres signature, le site rafraichit le solde et la trustline apparait. (Si l issuer n est pas connu dans la config, on bloque.)
 14) Mode sans DB (100% on-chain): voir la section "Moteur on-chain (replay)".
 
 
@@ -422,8 +422,8 @@ Note: on prevoit de passer a WebSocket XUMM pour eviter le polling trop frequent
 4) Le backend applique la conversion interne: on retire sur la devise source, on ajoute sur la devise cible.
 5) L ecran se rafraichit avec les nouveaux soldes.
 Note: la conversion est interne; sur XRPL on ne voit que le paiement des frais, le memo sert de preuve.
-Note: la route DEX (XRP/XCS <-> RLUSD via `/dex/orders*`) a ete retiree.
-Note: pour les conversions entre actifs XRPL (XRP, RLUSD, XCS), des frais reseau XRPL peuvent s appliquer en plus.
+Note: la route DEX (XRP/RLUSD <-> RLUSD via `/dex/orders*`) a ete retiree.
+Note: pour les conversions entre actifs XRPL (XRP, RLUSD, RLUSD), des frais reseau XRPL peuvent s appliquer en plus.
 Si un memo conversion est emis, amountRlusdGross et amountBase/fxRate peuvent etre omis; hors XRPL, au moins l un des deux est requis.
 Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 110, amountRlusd: 108.9, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.1 }.
 
@@ -469,11 +469,11 @@ reste la seule source fiable pour l etat wallet, sans dependance a une base de d
 - Transactions du wallet avec historique complet (account_tx full history ou indexer).
 - Compatibilite account_tx: parsing supporte `entry.tx` (rippled) et `entry.tx_json` (clio).
 - account_lines pour le solde RLUSD on-chain (source de verite du pool RLUSD).
-- Liste des wallets XCANNES (activation/frais de conversion) + issuers (RLUSD, XCS).
+- Liste des wallets XCANNES (activation/frais de conversion) + issuers (RLUSD, RLUSD).
 
 ### Hors replay (etat natif XRPL)
 - account_info (activation wallet + reserve XRP).
-- account_lines (etat des trustlines RLUSD/XCS et autres actifs XRPL).
+- account_lines (etat des trustlines RLUSD/XRP et autres actifs XRPL).
 
 ### Hors scope replay: donnees marche (charts/live/trades) qui restent sur le systeme actuel.
 
@@ -515,7 +515,7 @@ Exemple MemoData (JSON avant encodage hex):
    - champs cles:
      base, quote, amountRlusd (net), amountRlusdGross (gross), amountBase, amountQuote, fxRate, fxSource, spreadRlusd (frais de conversion, libelle historique), spreadTier (optionnel, legacy)
    - optionnel: `lineStates` = [{ currencyCode, allocatedRlusdAfter }]
-   - Note: si base/quote sont des actifs XRPL (XRP, RLUSD, XCS), des frais reseau XRPL peuvent s appliquer en plus.
+   - Note: si base/quote sont des actifs XRPL (XRP, RLUSD, RLUSD), des frais reseau XRPL peuvent s appliquer en plus.
      et le memo peut omettre amountRlusdGross et amountBase/fxRate; le debit utilise alors amountRlusd.
      Hors actifs XRPL, au moins amountRlusdGross OU (amountBase + fxRate) est requis.
 4) payreq / manual / spread (spread = transaction de frais de conversion)
@@ -617,7 +617,7 @@ Exemple MemoData (JSON avant encodage hex):
 
 - conversion:
   - debit base: amountRlusdGross (ou amountBase * fxRate si gross absent)
-  - exception XRPL (XRP/RLUSD/XCS): si gross et amountBase/fxRate absents, debit = amountRlusd (net)
+  - exception XRPL (XRP/RLUSD/XRP): si gross et amountBase/fxRate absents, debit = amountRlusd (net)
   - hors XRPL: si gross ET amountBase/fxRate absents, la conversion est rejetee
   - credit quote: amountRlusd (net)
   - si base == RLUSD: diminuer pool RLUSD puis crediter la ligne quote
@@ -750,7 +750,7 @@ Exemple MemoData (JSON avant encodage hex):
 - Cache frontend persistant (localStorage) pour `/wallet/statement` et `/wallet/xrpl/payments`.
 - Rebuild complet a la connexion (warm-up) via `forceFullReplay` + `includeRaw`.
 - Mises a jour "live" du wallet via WebSocket `wallet:<address>` (refresh automatique).
-- Pour le releve individuel XRPL (XRP/RLUSD/XCS), `forceFullReplay` / `includeRaw`
+- Pour le releve individuel XRPL (XRP/RLUSD/XRP), `forceFullReplay` / `includeRaw`
   elargissent la collecte des paiements sans memo (limites/pages plus hautes).
 
 ### Pseudo-code (replay)
@@ -958,12 +958,12 @@ XRPL (account_tx full history)
 - tri: `ledgerIndex` desc
 - `currentAllocatedRlusd` derive du replay (etat courant de la ligne)
 - **XRPL externe**:
-  - `XRP`/`XCS`: inclusion des paiements avec ou sans memo XCANNES + TrustSet (activation/suppression trustline).
+  - `XRP`/`RLUSD`: inclusion des paiements avec ou sans memo XCANNES + TrustSet (activation/suppression trustline).
   - `RLUSD`: inclusion des paiements sans memo XCANNES (les memos XCANNES passent par le replay).
 - **XRPL externe (complet)**: si `forceFullReplay=true` ou `includeRaw=true`, la collecte XRPL externe est elargie
   (plus de pages/limites) pour ne pas tronquer les paiements sans memo dans la fenetre.
 - **RLUSD**: les paiements externes affichent un flag `adjustmentRequired` si `excessAllocatedRlusd > 0`.
-- **XRP/XCS**: le running balance utilise le solde on-chain (`account_info` / `account_lines`) si disponible.
+- **XRP/RLUSD**: le running balance utilise le solde on-chain (`account_info` / `account_lines`) si disponible.
 - response:
   - `currentAllocatedRlusd`, `hasCurrencyLine`
   - `movements` enrichis
@@ -1002,7 +1002,7 @@ XRPL (account_tx full history)
 - Transactions regroupees par mois:
   - vue "mois courant": affiche uniquement le mois selectionne (mois vide autorise).
   - vue "Archives": liste des mois plus anciens avec entetes.
-- onglet XRPL (ledger) utilise `/wallet/xrpl/payments` pour `XRP|RLUSD|XCS`
+- onglet XRPL (ledger) utilise `/wallet/xrpl/payments` pour `XRP|RLUSD|RLUSD`
 - onglet XRPL "live": mise a jour via WebSocket wallet (refresh automatique)
 - RLUSD: banniere "ajustement requis" + bouton "Ajuster maintenant", et
   ouverture auto de la modale d ajustement si `excessAllocatedRlusd > 0`.
