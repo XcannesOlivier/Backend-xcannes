@@ -71,10 +71,10 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 - Recevoir: paiements XRPL; pour une demande payreq, le payeur passe par le code/QR dans le wallet (schema `xcannes-payreq-v1`); le memo technique ne contient pas le libelle.
 - Releves globaux et par devise via endpoints `wallet/statement` + `wallet/xrpl/payments`.
 
-### DEX / marches
-- DEX UI (chart + ticker) pour paires XRPL.
-- Endpoints `/dex/orders` (preview/create/confirm) dans l API.
-- Market pages globales avec paires FX + crypto et widgets en temps reel.
+### Marches
+- La page DEX historique a ete retiree.
+- Les endpoints `/dex/orders` (preview/create/confirm) ont ete retires de l API.
+- Les donnees marches (pairs, ticker, klines, FX) restent disponibles via `/api/v1/*`.
 
 ### Hors perimetre
 - Conservation des fonds ou des cles privees.
@@ -233,16 +233,9 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Actions: Exporter en PDF, Export CSV, Imprimer, bouton "Details".
 - Mention preview: validation ledger indisponible en mode demo.
 
-#### Marche / DEX
-- Page marché avec graphique de prix.
-- Paires affichees en haut (ex. EUR/USD, XRP/RLUSD) avec variation.
-- Controles du graphique (periode) et donnees de marche en temps reel.
-- Mode "En direct" avec bouton "Ajouter" pour gerer les paires suivies.
-- Selection de paires par categories (XRPL: XRP, XCS; Devises par region: Europe, Americas, Asia-Pacific, Other).
-- Ajout de devises via formulaire: choix base/contrepartie (ex. EUR/USD), recherche par code/nom, favoris, liste par regions (Europe, Asia, Oceania, Africa).
-- Bloc wallet a droite: solde, actions rapides (Envoyer, Recevoir, Convertir, Acheter/Vendre).
-- Liste des devises avec soldes et acces "Gerer les lignes".
-- Bouton "Connecter le wallet" pour activer les actions.
+#### Marche (etat actuel)
+- La page DEX avec graphique a ete retiree du frontend.
+- Le wallet reste le point d entree principal pour les actions utilisateur.
 
 ### Statut et acces
 - D apres la documentation, le produit est en developpement.

@@ -27,7 +27,7 @@ Les details et variantes UX sont dans le parcours detaille ci-dessous.
 ## Parcours detaille
 ### 1. Connexion au wallet Xcannes
 
-Depuis xcannes.com, l’utilisateur peut connecter son wallet via la page Wallet ou la page dex en cliquant sur « Connect wallet ». 
+Depuis xcannes.com, l’utilisateur peut connecter son wallet via la page Wallet en cliquant sur « Connect wallet ». 
 Depuis l'application (prochainement), en cliquant sur l'icone de bureau pour ouvrir le wallet xcannes.
 
 Sur desktop, l utilisateur accede a la fenetre de connexion « Connect Wallet », ou il peut scanner un QR code ou via le bouton de connexion pour ouvrir l application Xaman (XUMM). Apres validation dans l application Xaman (XUMM) (authentification et acceptation), le wallet se connecte automatiquement et les informations s affichent dans les wallets du site.
@@ -422,7 +422,7 @@ Note: on prevoit de passer a WebSocket XUMM pour eviter le polling trop frequent
 4) Le backend applique la conversion interne: on retire sur la devise source, on ajoute sur la devise cible.
 5) L ecran se rafraichit avec les nouveaux soldes.
 Note: la conversion est interne; sur XRPL on ne voit que le paiement des frais, le memo sert de preuve.
-Note: pour XRP/XCS <-> RLUSD, on passe par le DEX (`/dex/orders/preview` -> `/dex/orders` -> `/dex/orders/confirm`).
+Note: la route DEX (XRP/XCS <-> RLUSD via `/dex/orders*`) a ete retiree.
 Note: pour les conversions entre actifs XRPL (XRP, RLUSD, XCS), des frais reseau XRPL peuvent s appliquer en plus.
 Si un memo conversion est emis, amountRlusdGross et amountBase/fxRate peuvent etre omis; hors XRPL, au moins l un des deux est requis.
 Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 110, amountRlusd: 108.9, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.1 }.
@@ -463,7 +463,7 @@ reste la seule source fiable pour l etat wallet, sans dependance a une base de d
   - `totalConversionFeesRlusd` et invariants derives du replay + `account_lines`
 - DB (hors etat wallet):
   - sessions + meta adresses (ex: `wallet_addresses` pour lastSeen/session)
-  - autres features hors scope (ex: `wallet_dex_orders`, caches market data)
+  - autres features hors scope (ex: caches market data)
 
 ### Sources XRPL requises (scope: replay wallet XCANNES)
 - Transactions du wallet avec historique complet (account_tx full history ou indexer).

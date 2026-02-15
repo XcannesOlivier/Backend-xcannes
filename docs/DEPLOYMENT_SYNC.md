@@ -111,7 +111,7 @@ Valeurs coherentes (exemple prod):
 - `XUMM_RETURN_URL_ALLOWLIST=https://www.xcannes.com,https://xcannes.com,...`
 - `NEXT_PUBLIC_RETURN_URL_WEB=https://www.xcannes.com`
 - `NEXT_PUBLIC_APP_URL=https://www.xcannes.com`
-- `XUMM_RETURN_URL_WEB=https://www.xcannes.com/dex`
+- `XUMM_RETURN_URL_WEB=https://www.xcannes.com/wallet`
 
 ## 7) Deploiement
 

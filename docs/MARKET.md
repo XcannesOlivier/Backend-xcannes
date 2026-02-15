@@ -261,15 +261,12 @@ consomme une seule source de verite (backend) avec un format stable.
 - Eviter de reutiliser le meme state que le mode live.
 
 #### Changements concrets (fichiers)
-- Xcannes-/src/pages/dex.jsx:
-  - utiliser markets/all pour paires
-  - supprimer le fallback manuel de paires
 - Xcannes-/src/utils/marketStructure.js:
   - remplacer par un "marketOrder" optionnel (liste d ordre)
 - Xcannes-/src/lib/marketMetadata.js:
   - rendre obligatoire la source backend (plus de fallback env)
-- Xcannes-/src/components/dex/XrplCandleChart/hooks/useMarketData.js:
-  - simplifier la logique pairCategory si la categorie vient du backend
+- Note:
+  - la page `Xcannes-/src/pages/dex.jsx` et les composants `Xcannes-/src/components/dex/*` ont ete retires.
 
 #### Benefices attendus
 - Moins de duplication de mapping (moins de bugs d incoherence).
