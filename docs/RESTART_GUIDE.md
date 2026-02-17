@@ -60,10 +60,10 @@ A faire apres:
 
 ---
 
-## 6) Redemarrer feeds XRPL/Forex/Pyth
+## 6) Redemarrer feeds ticker/Forex/Pyth
 
 ```bash
-pm2 restart xcannes-trades --update-env
+pm2 restart xcannes-ticker --update-env
 pm2 restart xcannes-fawaz-forex --update-env
 pm2 restart xcannes-pyth --update-env
 ```

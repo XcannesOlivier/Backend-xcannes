@@ -3,18 +3,19 @@
 ## Meta
 - Type: Document central
 - Statut: A confirmer
-- Derniere mise a jour: 2026-01-31
+- Derniere mise a jour: 2026-02-17
 
 ## Audit marche et liaison backend/frontend
 
 ### Contexte audit
 - Date: 2026-01-27
 - Scope: audit statique du code (pas de tests ou d execution)
+- Note (2026-02-17): le worker XRPL trades/candles (`tradeHistoryReader`) a ete retire avec le process PM2 `xcannes-trades`.
 
 ### Perimetre
-- Backend marche: services/tickerReader.js, services/tradeHistoryReader.js, services/pythPriceFeed.js, services/fawazForexFeed.js, services/marketDataAPI.js
+- Backend marche: services/tickerReader.js, services/pythPriceFeed.js, services/fawazForexFeed.js, services/marketDataAPI.js
 - API/WS: services/apiServer.js, services/websocketEnhanced.js
-- Frontend: Xcannes-/src/lib/xcannesApi.js, Xcannes-/src/lib/runtimeConfig.js, Xcannes-/src/lib/xcannesWebSocket.js, Xcannes-/src/context/XcannesWSContext.js, Xcannes-/src/lib/marketMetadata.js
+- Frontend: Xcannes-/src/lib/xcannesApi.js, Xcannes-/src/lib/runtimeConfig.js, Xcannes-/src/lib/xcannesWebSocket.js, Xcannes-/src/context/XcannesWSContext.js, Xcannes-/src/utils/xrpl.js
 - Config: config/settings.json, config/pythFeeds.json, ecosystem.config.js, .env.example, Xcannes-/.env.local.example
 
 ### Cartographie des donnees de marche
@@ -23,27 +24,19 @@
 - Source prix: services/tickerReader.js interroge book_offers XRPL et publie:
   - Redis key: ticker:{PAIR} (TTL)
   - Redis pubsub: ticker:update:{PAIR}
-- Source trades/candles: services/tradeHistoryReader.js ecoute le flux XRPL et ecrit:
-  - Mongo: mongo_xrpl_trades
-  - Mongo: mongo_xrpl_candles_{1m,5m,15m,1h,4h,1d}
-  - Redis pubsub: trade:update:{PAIR}
 - REST: services/marketDataAPI.js
-  - /api/v1/ticker lit Redis puis calcule stats 24h via Mongo (fallback tradeTracker)
-  - /api/v1/trades lit tradeTracker puis Mongo fallback
-  - /api/v1/klines lit Mongo puis fallback XRPL si vide
+  - /api/v1/ticker lit Redis (tickerReader)
 - WS: services/websocketEnhanced.js
-  - abonne aux channels Redis ticker/update et trade/update
-  - broadcast ticker/trades vers clients
+  - abonne aux channels Redis ticker/update
+  - broadcast ticker vers clients
   - backup XRPL optionnel (WS_ENABLE_XRPL_BACKUP)
 
 #### Pyth (forex/metaux temps reel)
 - Source prix: services/pythPriceFeed.js (Hermes)
   - Redis key: pyth:price:{SYMBOL}
   - Redis pubsub: pyth:price:update
-  - Mongo: mongo_pyth_prices + mongo_pyth_candles_{tf}
 - REST: services/marketDataAPI.js
-  - /api/v1/ticker: Redis -> Mongo fallback (getLatestExternalPriceFromMongo)
-  - /api/v1/klines: Mongo candles (pyth)
+  - /api/v1/ticker: Redis (pas de fallback Mongo)
   - /api/v1/markets/all: liste des feeds depuis config/pythFeeds.json
 - WS: services/websocketEnhanced.js
   - abonne pyth:price:update (Redis)
@@ -62,14 +55,14 @@
 #### REST
 - Frontend utilise Xcannes-/src/lib/xcannesApi.js
   - base URL via Xcannes-/src/lib/runtimeConfig.js
-  - endpoints /api/v1/* (markets, ticker, trades, klines, fx)
+  - endpoints /api/v1/* (markets, ticker, fx)
 - Backend API 3001 proxifie /api/v1/* vers Market Data 3003 (services/apiServer.js)
   - circuit breaker + timeout pour l amont Market Data
 
 #### WebSocket
 - Frontend utilise Xcannes-/src/lib/xcannesWebSocket.js
   - URL via runtimeConfig (port 3002 par defaut)
-  - channels: ticker, trades, pyth, eod-summary
+  - channels: ticker, pyth, eod-summary, wallet
 - Backend WS (services/websocketEnhanced.js)
   - verifie Origin (ALLOWED_ORIGINS)
   - subscription par paire
@@ -78,7 +71,7 @@
 - Backend: BASE_QUOTE (underscore)
 - Frontend: BASE/QUOTE (slash)
 - Conversion: Xcannes-/src/utils/xrpl.js::pairToBackendFormat
-- Metadata: Xcannes-/src/lib/marketMetadata.js hydrate via /api/v1/markets/all
+- Mapping issuer RLUSD: Xcannes-/src/utils/xrpl.js (NEXT_PUBLIC_RLUSD_ISSUER)
 
 ### Points d attention (risques)
 
@@ -86,7 +79,7 @@
 - cacheClient a un fallback memoire par process.
 - Les services sont separes (ecosystem.config.js), donc:
   - tickerReader peut ecrire en memoire locale sans que marketDataAPI/WS ne le voient
-  - tradeHistoryReader publie en Redis; sans Redis, WS et tradeTracker ne recoivent rien
+  - sans Redis, WS ne recoit plus les updates ticker/pyth
 Impact: donnees temps reel manquantes ou stale en mode degrade (Redis down).
 
 2) WS Pyth sans fallback Mongo
@@ -100,13 +93,11 @@ Impact: donnees temps reel manquantes ou stale en mode degrade (Redis down).
 Impact: feeds actifs (via pythId en config) peuvent etre caches cote UI.
 
 4) Liste Pyth cote UI statique
-- Xcannes-/src/utils/marketStructure.js contient une liste fixe de paires.
-- Le backend peut evoluer (config/pythFeeds.json) sans que l UI se mette a jour.
-Impact: nouvelles paires pas visibles ou mal classees.
+Ce point etait valide quand l UI avait une liste statique. Aujourd hui l UI consomme /api/v1/markets/all via Xcannes-/src/lib/xcannesApi.js.
 
 5) Issuers XRPL en fallback frontend
-- marketMetadata fallback vers NEXT_PUBLIC_RLUSD_ISSUER / NEXT_PUBLIC_RLUSD_ISSUER.
-- Si ces env different de config/settings.json, les ids d orderbook peuvent etre faux
+- L UI derive l issuer RLUSD via NEXT_PUBLIC_RLUSD_ISSUER (Xcannes-/src/utils/xrpl.js).
+- Si cette env differe de config/settings.json, les ids d orderbook peuvent etre faux
   lorsque l appel /markets/all echoue.
 
 6) Contraintes Origin WS
@@ -120,9 +111,9 @@ Impact: nouvelles paires pas visibles ou mal classees.
 - Ajouter des healthchecks qui exposent "redis degraded" et prevoir un mode
   de repli (pull REST) cote frontend quand WS/Redis down.
 
-2) Ajouter fallback Mongo pour Pyth en WS
-- Reutiliser la logique getLatestExternalPriceFromMongo (marketDataAPI)
-  pour initialiser marketCache.external et repondre aux subscribe "pyth".
+2) Clarifier la dependance Redis pour Pyth en WS
+- En mode "wallet-only", le WS Pyth depend de Redis (pas de fallback Mongo).
+- Si Redis down, exposer un etat "degraded" et laisser le frontend basculer en REST/polling.
 
 3) Aligner la notion de feed actif
 - Dans /api/v1/markets/all, utiliser feed.pythId (resolve envVar + config)
@@ -155,7 +146,7 @@ regrouper la logique REST/WS dans un "market-gateway" unique.
 2) Normaliser un seul point d entree
 - Exposer:
   - /health
-  - /api/v1/markets, /api/v1/ticker, /api/v1/trades, /api/v1/klines
+  - /api/v1/markets, /api/v1/ticker
   - /api/v1/fx/eod, /api/v1/fx/currencies
 - Supprimer MARKET_DATA_BASE_URL et MARKET_API_PORT (plus utiles).
 
@@ -166,10 +157,8 @@ regrouper la logique REST/WS dans un "market-gateway" unique.
   (un seul port), si la charge est faible. Cela reduit 1 service.
 
 4) Clarifier les workers
-- Conserver tickerReader, tradeHistoryReader, pythPriceFeed, fawazForexFeed
-  comme workers, mais documenter qu ils alimentent le meme gateway.
-- Option future: fusion tickerReader + tradeHistoryReader en un "xrpl-worker"
-  (un seul process) si la charge le permet.
+- Conserver tickerReader, pythPriceFeed, fawazForexFeed comme workers,
+  et documenter qu ils alimentent le meme gateway.
 
 #### Benefices attendus
 - Moins de ports et moins de variables d environnement.
@@ -194,13 +183,11 @@ eviter les comportements differents selon l etat des services.
 - Justification: eviter la double logique (tickerReader + marketDataAPI).
 
 2) XRPL trades / candles
-- Source de verite: Mongo (tradeHistoryReader alimente candles).
-- Si Mongo indisponible: pas de fallback XRPL direct (no candlestickGenerator).
-- Justification: un seul format historique, pas de "candles synthetiques".
+- En mode "wallet-only": pas d endpoints trades/klines.
 
 3) Pyth prices
 - Source de verite: Redis (pythPriceFeed), Mongo uniquement pour historique.
-- WS et REST lisent Redis; Mongo ne sert qu a /klines.
+- WS et REST lisent Redis; Mongo sert uniquement de fallback/persistance si activé.
 - Si Redis indisponible: renvoyer 503 (et un indicateur "degrade").
 
 4) Fawaz EOD
@@ -209,12 +196,12 @@ eviter les comportements differents selon l etat des services.
 
 #### Concretement (changements de code)
 - services/marketDataAPI.js:
-  - retirer le fallback XRPL pour /api/v1/klines
+  - (fait) suppression des endpoints /api/v1/trades et /api/v1/klines
   - retirer le fallback Mongo->XRPL pour /api/v1/ticker
   - renvoyer des erreurs explicites si Redis/Mongo down
 - services/websocketEnhanced.js:
   - si Redis down, renvoyer un status "degraded" et refuser les subscriptions
-    qui dependaient de Redis (ticker/pyth/trades)
+    qui dependaient de Redis (ticker/pyth)
 - utils/cacheClient.js:
   - option pour desactiver le fallback memoire en production (feature flag)
 
@@ -237,8 +224,7 @@ consomme une seule source de verite (backend) avec un format stable.
 
 1) Liste de marches 100% dynamique
 - Utiliser /api/v1/markets/all comme source unique.
-- Supprimer la liste statique Xcannes-/src/utils/marketStructure.js
-  ou la garder uniquement pour l ordre d affichage (pas pour l existence).
+- (fait) Suppression de la liste statique cote UI.
 
 2) Normaliser le format de paire dans l UI
 - Choisir un format unique cote frontend: "BASE/QUOTE".
@@ -246,25 +232,21 @@ consomme une seule source de verite (backend) avec un format stable.
 - Eviter les conversions repetitives pairToBackendFormat dans chaque composant.
 
 3) Centraliser les metadonnees (issuers, source, type)
-- Toujours passer par Xcannes-/src/lib/marketMetadata.js hydratee
-  a partir de /api/v1/markets/all.
-- Supprimer les fallbacks env dans l UI pour RLUSD/XRP
-  (ou les garder uniquement si /markets/all n est pas disponible).
+- Utiliser /api/v1/markets/all comme source de verite quand disponible.
+- Garder NEXT_PUBLIC_RLUSD_ISSUER comme fallback minimal (Xcannes-/src/utils/xrpl.js).
 
 4) Unifier le flux de prix
 - Utiliser uniquement WS (ticker/pyth) pour le prix live.
 - Utiliser REST uniquement pour l historique (klines/fx).
-- Eviter de melanger WS + REST pour le meme champ (ex: %24h).
+- Eviter de melanger WS + REST pour le meme champ (ex: prix live).
 
 5) Nettoyer les affichages FX EOD
 - Isoler le mode EOD dans un composant (hook dedie).
 - Eviter de reutiliser le meme state que le mode live.
 
 #### Changements concrets (fichiers)
-- Xcannes-/src/utils/marketStructure.js:
-  - remplacer par un "marketOrder" optionnel (liste d ordre)
-- Xcannes-/src/lib/marketMetadata.js:
-  - rendre obligatoire la source backend (plus de fallback env)
+- (fait) Suppression de la liste statique cote UI (marketStructure).
+- (fait) Suppression du module marketMetadata; l UI s appuie sur /api/v1/markets/all et un fallback minimal NEXT_PUBLIC_RLUSD_ISSUER (Xcannes-/src/utils/xrpl.js).
 - Note:
   - la page `Xcannes-/src/pages/dex.jsx` et les composants `Xcannes-/src/components/dex/*` ont ete retires.
 
@@ -279,9 +261,8 @@ consomme une seule source de verite (backend) avec un format stable.
 - Proxy REST: services/apiServer.js
 - WS marche: services/websocketEnhanced.js
 - XRPL ticker: services/tickerReader.js
-- XRPL trades/candles: services/tradeHistoryReader.js
 - Pyth feeds: services/pythPriceFeed.js + config/pythFeeds.json
 - Fawaz EOD: services/fawazForexFeed.js
 - Frontend REST: Xcannes-/src/lib/xcannesApi.js
 - Frontend WS: Xcannes-/src/lib/xcannesWebSocket.js + Xcannes-/src/context/XcannesWSContext.js
-- Pair/issuer mapping: Xcannes-/src/lib/marketMetadata.js + Xcannes-/src/utils/xrpl.js
+- Pair/issuer mapping: Xcannes-/src/utils/xrpl.js

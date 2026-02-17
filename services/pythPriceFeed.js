@@ -2,7 +2,6 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 
 const axios = require('axios');
 const { setJSON, publish } = require('../utils/cacheClient');
-const { mongoClient } = require('../utils/mongoClient');
 const { buildPythFeeds, logInactiveFeeds } = require('./pythFeeds');
 
 const HERMES_BASE_URL = process.env.PYTH_HERMES_URL || 'https://hermes.pyth.network';
@@ -26,19 +25,6 @@ if (activeFeeds.length === 0) {
   console.error('❌ Aucun flux PYTH configuré. Ajoutez les IDs dans .env (PYTH_FEED_XXX) pour démarrer.');
   process.exit(1);
 }
-
-mongoClient.connect().catch((err) => {
-  console.warn('⚠️ MongoDB indisponible pour PYTH Price Feed:', err.message);
-});
-
-const TIMEFRAMES = {
-  '1m': 60,
-  '5m': 300,
-  '15m': 900,
-  '1h': 3600,
-  '4h': 14400,
-  '1d': 86400
-};
 
 function chunk(array, size) {
   const result = [];
@@ -141,58 +127,8 @@ async function persistPrice(payload, { publishUpdate = true, persistHistory = tr
   if (publishUpdate) {
     await publish(REDIS_CHANNEL, payload);
   }
-  if (persistHistory) {
-    await persistMongo(payload);
-  }
-}
-
-async function persistMongo(payload) {
-  const db = await mongoClient.connect().catch(() => null);
-  if (!db) return;
-
-  try {
-  await db.collection('mongo_pyth_prices').insertOne({
-      ...payload,
-      publishTime: new Date(payload.publishTime),
-      receivedAt: new Date(payload.receivedAt),
-      createdAt: new Date()
-    }).catch(() => {});
-  } catch (err) {
-    console.warn(`⚠️ Insert historique PYTH ${payload.symbol} échoué:`, err.message);
-  }
-
-  await updateCandles(payload, db);
-}
-
-async function updateCandles(payload, db) {
-  const timestampSec = Math.floor((payload.publishTime || Date.now()) / 1000);
-  for (const [tfName, seconds] of Object.entries(TIMEFRAMES)) {
-    const bucket = Math.floor(timestampSec / seconds) * seconds;
-    const bucketDate = new Date(bucket * 1000);
-    try {
-      await db.collection(`mongo_pyth_candles_${tfName}`).updateOne(
-        { symbol: payload.symbol, time: bucket },
-        {
-          $setOnInsert: {
-            symbol: payload.symbol,
-            time: bucket,
-            open: payload.midPrice
-          },
-          $max: { high: payload.midPrice },
-          $min: { low: payload.midPrice },
-          $set: {
-            close: payload.midPrice,
-            lastUpdate: new Date(payload.publishTime || Date.now()),
-            timeDate: bucketDate
-          },
-          $inc: { volume: 0 }
-        },
-        { upsert: true }
-      );
-    } catch (err) {
-      console.warn(`⚠️ Update candle ${tfName} ${payload.symbol} échoué:`, err.message);
-    }
-  }
+  // Note: projet "wallet-only" => prix Pyth en Redis uniquement (pas de persistance Mongo).
+  void persistHistory;
 }
 
 async function pollFeeds() {

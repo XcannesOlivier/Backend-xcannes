@@ -132,6 +132,13 @@ function normalizeCurrencyCode(code) {
 
 const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD', 'RLUSD']);
 const WALLET_LABEL_FEE_RLUSD = 1;
+const RLUSD_ROUND_FACTOR = 1e6;
+
+function roundRlusd(value) {
+  const num = Number.parseFloat(value);
+  if (!Number.isFinite(num)) return num;
+  return Math.round(num * RLUSD_ROUND_FACTOR) / RLUSD_ROUND_FACTOR;
+}
 
 function parseNumber(value) {
   const num = Number.parseFloat(value);
@@ -206,7 +213,18 @@ function applyWalletLabelMemo(state, payload, meta = {}, options = {}) {
   if (!state || !payload) return false;
   const label = String(payload?.label || '').trim();
   if (!label) return false;
-  if (state.walletLabel) return false;
+  const incomingLedgerIndex = Number.isFinite(meta?.ledgerIndex) ? meta.ledgerIndex : null;
+  const currentLedgerIndex = Number.isFinite(state.walletLabelLedgerIndex)
+    ? state.walletLabelLedgerIndex
+    : null;
+  const hadLabel = Boolean(state.walletLabel);
+  if (
+    hadLabel &&
+    (incomingLedgerIndex == null ||
+      (currentLedgerIndex != null && incomingLedgerIndex < currentLedgerIndex))
+  ) {
+    return false;
+  }
   state.walletLabel = label;
   if (Number.isFinite(meta?.ledgerIndex)) {
     state.walletLabelLedgerIndex = meta.ledgerIndex;
@@ -218,7 +236,7 @@ function applyWalletLabelMemo(state, payload, meta = {}, options = {}) {
     state.walletLabelUpdatedAt = meta.createdAt;
   }
   const direction = String(meta?.direction || '').trim().toLowerCase();
-  const shouldEmitFee = !direction || direction === 'send';
+  const shouldEmitFee = !hadLabel && (!direction || direction === 'send');
   if (shouldEmitFee && typeof options.emitMovement === 'function') {
     const amount = Number.isFinite(Number(meta?.amountRlusd))
       ? Number(meta.amountRlusd)
@@ -286,7 +304,8 @@ function adjustLineAllocation(state, currencyCode, delta, meta = {}, options = {
   }
   const current = Number.parseFloat(line.allocatedRlusd ?? 0);
   const safeCurrent = Number.isFinite(current) ? current : 0;
-  line.allocatedRlusd = safeCurrent + delta;
+  const next = roundRlusd(safeCurrent + delta);
+  line.allocatedRlusd = Number.isFinite(next) ? Math.max(0, next) : safeCurrent;
   line.lastLedgerIndex = Number.isFinite(meta?.ledgerIndex)
     ? meta.ledgerIndex
     : line.lastLedgerIndex;
@@ -334,7 +353,7 @@ function applyLineAnchors(state, anchors, meta = {}) {
   for (const [currencyCode, amount] of anchors.entries()) {
     const line = ensureLine(state, currencyCode);
     if (!line) continue;
-    line.allocatedRlusd = amount;
+    line.allocatedRlusd = roundRlusd(amount);
     line.anchorSeen = true;
     line.lastLedgerIndex = Number.isFinite(meta?.ledgerIndex)
       ? meta.ledgerIndex
@@ -392,7 +411,7 @@ function applyConversionMemo(state, payload, meta = {}, options = {}) {
   const quote = normalizeCurrencyCode(payload?.quote);
   if (!base || !quote) return false;
 
-  const amountRlusd = parseNumber(payload?.amountRlusd);
+  const amountRlusd = roundRlusd(parseNumber(payload?.amountRlusd));
   const amountRlusdGross = parseNumber(payload?.amountRlusdGross);
   const amountBase = parseNumber(payload?.amountBase);
   const fxRate = parseNumber(payload?.fxRate);
@@ -400,7 +419,7 @@ function applyConversionMemo(state, payload, meta = {}, options = {}) {
   let debitAmount = amountRlusdGross;
   if (!Number.isFinite(debitAmount)) {
     if (Number.isFinite(amountBase) && Number.isFinite(fxRate)) {
-      debitAmount = amountBase * fxRate;
+      debitAmount = roundRlusd(amountBase * fxRate);
     } else if (XRPL_ASSET_CODES.has(base) && XRPL_ASSET_CODES.has(quote)) {
       debitAmount = amountRlusd;
     } else {
@@ -408,18 +427,17 @@ function applyConversionMemo(state, payload, meta = {}, options = {}) {
     }
   }
 
+  debitAmount = roundRlusd(debitAmount);
   if (!Number.isFinite(debitAmount) || !Number.isFinite(amountRlusd)) return false;
 
-  if (base !== 'RLUSD') {
-    adjustLineAllocation(state, base, -debitAmount, meta, options);
-  }
-  if (quote !== 'RLUSD') {
-    adjustLineAllocation(state, quote, amountRlusd, meta, options);
-  }
+  adjustLineAllocation(state, base, -debitAmount, meta, options);
+  adjustLineAllocation(state, quote, amountRlusd, meta, options);
 
   const spreadRlusd = parseNumber(payload?.spreadRlusd);
   if (Number.isFinite(spreadRlusd) && spreadRlusd > 0) {
-    state.totalConversionFeesRlusd += spreadRlusd;
+    state.totalConversionFeesRlusd = roundRlusd(
+      Number(state.totalConversionFeesRlusd ?? 0) + spreadRlusd
+    );
   }
 
   if (typeof options.emitMovement === 'function') {

@@ -3,7 +3,6 @@ const http = require('http');
 const WebSocket = require('ws');
 const { connectXRPL, xrplRequest } = require('./xrplClient');
 const { calculatePrice } = require('../utils/xrplHelpers');
-const { mongoClient } = require('../utils/mongoClient');
 const settings = require('../config/settings.json');
 const { getJSON, createSubscriber } = require('../utils/cacheClient');
 const {
@@ -194,7 +193,6 @@ async function unsubscribeWalletAccount(address) {
 // Cache des données de marché
 const marketCache = {
   tickers: new Map(),
-  trades: new Map(),
   external: new Map(),
   lastUpdated: new Map()
 };
@@ -287,94 +285,6 @@ async function hydrateExternalPrice(feed) {
   }
 }
 
-function normalizeTradePayload(payload) {
-  if (!payload) return null;
-  const symbol = payload.symbol;
-  if (!symbol) return null;
-
-  const price = Number(payload.price != null ? payload.price : payload.executedPrice);
-  const amount = Number(payload.amount != null ? payload.amount : payload.tradedGets || 0);
-  if (!Number.isFinite(price) || !Number.isFinite(amount) || price <= 0 || amount <= 0) {
-    return null;
-  }
-
-  const total = Number(payload.total != null ? payload.total : price * amount);
-  const side = payload.side || (payload.tradeType === 'complete' ? 'sell' : 'buy');
-
-  return {
-    symbol,
-    price,
-    amount,
-    total: Number.isFinite(total) ? total : price * amount,
-    side,
-    txHash: payload.txHash || null,
-    account: payload.account || null,
-    tradeType: payload.tradeType || 'live',
-    timestamp: toMillis(payload.timestamp),
-    source: payload.source || 'cache'
-  };
-}
-
-function storeTrade(pairKey, trade) {
-  if (!trade) return [];
-  if (!marketCache.trades.has(pairKey)) {
-    marketCache.trades.set(pairKey, []);
-  }
-  const list = marketCache.trades.get(pairKey);
-  list.unshift(trade);
-  if (list.length > 100) {
-    list.length = 100;
-  }
-  marketCache.lastUpdated.set(`trades:${pairKey}`, Date.now());
-  return list;
-}
-
-async function loadTradesFromMongo(pairKey, limit = 50) {
-  try {
-    const db = await mongoClient.connect();
-    if (!db) return [];
-
-    const trades = await db.collection('mongo_xrpl_trades')
-      .find({ symbol: pairKey })
-      .sort({ timestamp: -1 })
-      .limit(limit)
-      .toArray();
-
-    const normalized = trades
-      .map(record => normalizeTradePayload({
-        symbol: record.symbol || pairKey,
-        price: record.price,
-        amount: record.amount || record.tradedGets,
-        total: record.total || record.tradedPays,
-        side: record.side,
-        txHash: record.txHash,
-        account: record.account,
-        tradeType: record.tradeType || 'history',
-        timestamp: record.timestamp,
-        source: 'mongo'
-      }))
-      .filter(Boolean);
-
-    if (normalized.length > 0) {
-      marketCache.trades.set(pairKey, normalized);
-      marketCache.lastUpdated.set(`trades:${pairKey}`, Date.now());
-    }
-
-    return normalized;
-  } catch (err) {
-    console.warn(`⚠️ Impossible de charger les trades Mongo pour ${pairKey}:`, err.message);
-    return [];
-  }
-}
-
-async function ensureTradesCache(pairKey, limit = 50) {
-  const existing = marketCache.trades.get(pairKey);
-  if (existing && existing.length > 0) {
-    return existing;
-  }
-  return loadTradesFromMongo(pairKey, limit);
-}
-
 // Monitoring
 let xrplRequestCount = 0;
 let xrplErrorCount = 0;
@@ -408,14 +318,6 @@ async function hydrateCacheFromRedis() {
   for (const feed of externalFeeds) {
     await hydrateExternalPrice(feed);
   }
-}
-
-async function hydrateTradesFromMongo() {
-  const pairs = settings.pairs.map(pair => `${pair.base}_${pair.counter}`);
-  for (const pairKey of pairs) {
-    await ensureTradesCache(pairKey, 50);
-  }
-  console.log('💾 Cache WebSocket hydraté pour les trades depuis MongoDB');
 }
 
 function createResilientSubscriber(channels, handler, options = {}) {
@@ -486,7 +388,6 @@ function createResilientSubscriber(channels, handler, options = {}) {
 function subscribeToCacheUpdates() {
   const pairs = settings.pairs.map(pair => `${pair.base}_${pair.counter}`);
   const tickerChannels = pairs.map(pairKey => `ticker:update:${pairKey}`);
-  const tradeChannels = pairs.map(pairKey => `trade:update:${pairKey}`);
 
   redisSubscriberControllers.push(createResilientSubscriber(tickerChannels, (payload, channel) => {
     if (!payload || !payload.symbol) return;
@@ -521,21 +422,6 @@ function subscribeToCacheUpdates() {
       data: formattedTicker
     });
   }, { label: 'ticker-subscriber' }));
-
-  redisSubscriberControllers.push(createResilientSubscriber(tradeChannels, (payload, channel) => {
-    if (!payload || !payload.symbol) return;
-    const pairKey = payload.symbol;
-    const normalized = normalizeTradePayload(payload);
-    if (!normalized) return;
-
-    const list = storeTrade(pairKey, normalized);
-
-    broadcastToChannel(`trades:${pairKey}`, {
-      type: 'trade',
-      channel: `trades:${pairKey}`,
-      data: normalized
-    });
-  }, { label: 'trades-subscriber' }));
 }
 
 function subscribeToPythPrices() {
@@ -576,9 +462,6 @@ console.log(`🚀 WebSocket Server Enhanced lancé sur ws://0.0.0.0:${WS_PORT}`)
 hydrateCacheFromRedis()
   .then(() => console.log('💾 Cache WebSocket hydraté depuis Redis'))
   .catch(err => console.warn('⚠️ Impossible d\'hydrater le cache WebSocket:', err.message));
-
-hydrateTradesFromMongo()
-  .catch(err => console.warn('⚠️ Impossible d\'hydrater les trades WebSocket:', err.message));
 
 subscribeToCacheUpdates();
 subscribeToPythPrices();
@@ -724,12 +607,6 @@ function startEodSummaryBroadcast() {
           lastPrice: external.midPrice?.toFixed(8) || '0',
           bidPrice: external.midPrice?.toFixed(8) || '0',
           askPrice: external.midPrice?.toFixed(8) || '0',
-          change24h: '0',
-          changePercent24h: '0.00',
-          high24h: external.midPrice?.toFixed(8) || '0',
-          low24h: external.midPrice?.toFixed(8) || '0',
-          volume24h: '0.0000',
-          sparkline24h: [],
           timestamp: external.receivedAt || external.publishTime || Date.now(),
           source: external.source || 'pyth'
         });
@@ -744,12 +621,6 @@ function startEodSummaryBroadcast() {
             lastPrice: ticker.lastPrice,
             bidPrice: ticker.bidPrice,
             askPrice: ticker.askPrice,
-            change24h: ticker.change24h || '0',
-            changePercent24h: ticker.changePercent24h || '0.00',
-            high24h: ticker.high24h || ticker.lastPrice,
-            low24h: ticker.low24h || ticker.lastPrice,
-            volume24h: ticker.volume24h || '0.0000',
-            sparkline24h: ticker.sparkline24h || [],
             timestamp: ticker.timestamp || Date.now(),
             source: ticker.source || 'cache'
           });
@@ -804,30 +675,6 @@ function stopEodSummaryBroadcast() {
   }
 }
 
-async function computeExternalStats24h(symbol, lastPrice) {
-  if (!mongoClient.isConnected) return null;
-  try {
-    const nowSec = Math.floor(Date.now() / 1000);
-    const h24ago = nowSec - 86400;
-    const docs = await mongoClient.db.collection('mongo_pyth_candles_1h')
-      .find({ symbol, time: { $gte: h24ago } })
-      .toArray();
-    if (!docs.length) return null;
-
-    const high = Math.max(...docs.map((c) => c.high));
-    const low = Math.min(...docs.map((c) => c.low));
-    const volume = docs.reduce((sum, c) => sum + (c.volume || 0), 0);
-    const openPrice = docs[0].open;
-    const change = lastPrice - openPrice;
-    const changePercent = openPrice > 0 ? (change / openPrice) * 100 : 0;
-
-    return { high, low, volume, change, changePercent };
-  } catch (err) {
-    console.warn(`⚠️ Stats 24h Pyth (${symbol}) indisponibles:`, err.message);
-    return null;
-  }
-}
-
 function toCurrency(code, issuer) {
   if (code === 'XRP') return { currency: 'XRP' };
   const hex = Buffer.from(code, 'ascii').toString('hex').toUpperCase();
@@ -856,7 +703,6 @@ async function updateTicker(pairStr) {
       if (!payload) return;
 
       const mid = Number(payload.midPrice || 0);
-      const stats24h = await computeExternalStats24h(symbol, mid);
       const timestamp = payload.receivedAt || payload.publishTime || Date.now();
       const { ageMs, stale } = buildStaleMeta(timestamp, PYTH_STALE_THRESHOLD_MS);
       const formattedTicker = {
@@ -867,14 +713,7 @@ async function updateTicker(pairStr) {
         timestamp, // ✅ receivedAt en priorité
         ageMs,
         stale,
-        source: payload.source || 'pyth',
-        change24h: stats24h ? stats24h.change.toFixed(8) : '0',
-        changePercent24h: stats24h ? stats24h.changePercent.toFixed(2) : '0.00',
-        high24h: stats24h ? stats24h.high.toFixed(8) : mid.toFixed(8),
-        low24h: stats24h ? stats24h.low.toFixed(8) : mid.toFixed(8),
-        volume24h: stats24h ? stats24h.volume.toFixed(4) : '0.0000',
-        tradeCount24h: 0,
-        sparkline24h: []
+        source: payload.source || 'pyth'
       };
 
       marketCache.tickers.set(symbol, formattedTicker);
@@ -1001,7 +840,7 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({
     type: 'connected',
     message: 'WebSocket Enhanced XCANNES DEX',
-    availableChannels: ['ticker', 'trades', 'pyth', 'eod-summary', 'wallet'],
+    availableChannels: ['ticker', 'pyth', 'eod-summary', 'wallet'],
     totalPairs: settings.pairs.length,
     activePairs: settings.pairs.length,
     externalMarkets: externalFeeds.length,
@@ -1094,11 +933,6 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'error', message: `Paire ${requestedPair} inconnue` }));
             return;
           }
-        } else if (channel === 'trades') {
-          if (!isXrplSymbol) {
-            ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} indisponible pour ${requestedPair}` }));
-            return;
-          }
         } else if (channel === 'pyth' && !isExternalSymbol) {
           ws.send(JSON.stringify({ type: 'error', message: `Flux externe ${requestedPair} inconnu` }));
           return;
@@ -1110,7 +944,7 @@ wss.on('connection', (ws, req) => {
         const channelKey = `${channel}:${requestedPair}`;
 
         // Rate-limit simple pour éviter le spam côté client,
-        // mais laisser suffisamment de marge pour le DEX (chart + PriceTicker).
+        // mais laisser suffisamment de marge pour l'app.
         const MAX_NEW_SUBS_PER_WINDOW = 150; // nombre de souscriptions neuves autorisées
         const WINDOW_MS = 5000; // fenêtre de temps (5s)
 
@@ -1164,21 +998,6 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'ticker', channel: channelKey, data: cached }));
           } else {
             await updateTicker(requestedPair);
-          }
-        } else if (channel === 'trades') {
-          let cached = marketCache.trades.get(requestedPair);
-          if (!cached || cached.length === 0) {
-            cached = await ensureTradesCache(requestedPair, 50);
-          }
-          if (cached && cached.length > 0) {
-            ws.send(JSON.stringify({
-              type: 'trades',
-              channel: channelKey,
-              data: {
-                symbol: requestedPair,
-                trades: cached
-              }
-            }));
           }
         } else if (channel === 'pyth') {
           const feed = externalFeedMap.get(requestedPair);

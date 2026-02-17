@@ -475,7 +475,7 @@ reste la seule source fiable pour l etat wallet, sans dependance a une base de d
 - account_info (activation wallet + reserve XRP).
 - account_lines (etat des trustlines RLUSD/XRP et autres actifs XRPL).
 
-### Hors scope replay: donnees marche (charts/live/trades) qui restent sur le systeme actuel.
+### Hors scope replay: donnees marche (tickers XRPL + prix Pyth live + FX EOD Fawaz).
 
 ### Donnees internes reconstruites (etat)
 - walletLabel: string

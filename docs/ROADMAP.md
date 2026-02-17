@@ -41,7 +41,7 @@
 - Objectif: basculer le wallet en source de verite on-chain (memos XRPL), sans dependance DB pour les releves.
 - Note scope:
   - `account_info` / `account_lines` = sources XRPL pour etat natif (activation, trustlines), hors replay memos.
-  - Donnees marche (tickers/trades/candles) restent sur le systeme actuel (Mongo + workers).
+  - Donnees marche (tickers XRPL + prix Pyth live + FX EOD Fawaz) restent hors scope replay.
 
 ### Phase 1 - Moteur de replay
 

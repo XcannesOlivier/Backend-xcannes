@@ -110,99 +110,21 @@ class MongoDBClient {
 
     try {
       console.log('📑 Création des indexes MongoDB...');
-
-      // Collection: mongo_xrpl_trades
-      const tradesCollection = marketDb.collection('mongo_xrpl_trades');
-      await tradesCollection.createIndex({ symbol: 1, timestamp: -1 });
-      await tradesCollection.createIndex({ timestamp: -1 });
-      await tradesCollection.createIndex({ txHash: 1 }, { unique: true });
-      // TTL: 90 jours (données transactionnelles précieuses)
-      await tradesCollection.createIndex({ timestamp: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
-
-      // Collection: mongo_xrpl_candles_1m (TTL: 14 jours - day trading court terme)
-      const candles1m = marketDb.collection('mongo_xrpl_candles_1m');
-      await candles1m.createIndex({ symbol: 1, time: -1 });
-      await candles1m.createIndex({ time: -1 });
-      await candles1m.createIndex({ time: 1 }, { expireAfterSeconds: 14 * 24 * 3600 });
-      await candles1m.createIndex({ timeDate: 1 }, { expireAfterSeconds: 14 * 24 * 3600 });
-
-      // Collection: mongo_xrpl_candles_5m (TTL: 30 jours - intraday)
-      const candles5m = marketDb.collection('mongo_xrpl_candles_5m');
-      await candles5m.createIndex({ symbol: 1, time: -1 });
-      await candles5m.createIndex({ time: 1 }, { expireAfterSeconds: 30 * 24 * 3600 });
-      await candles5m.createIndex({ timeDate: 1 }, { expireAfterSeconds: 30 * 24 * 3600 });
-
-      // Collection: mongo_xrpl_candles_15m (TTL: 60 jours - swing trading)
-      const candles15m = marketDb.collection('mongo_xrpl_candles_15m');
-      await candles15m.createIndex({ symbol: 1, time: -1 });
-      await candles15m.createIndex({ time: 1 }, { expireAfterSeconds: 60 * 24 * 3600 });
-      await candles15m.createIndex({ timeDate: 1 }, { expireAfterSeconds: 60 * 24 * 3600 });
-
-      // Collection: mongo_xrpl_candles_1h (TTL: 180 jours - analyse tendances)
-      const candles1h = marketDb.collection('mongo_xrpl_candles_1h');
-      await candles1h.createIndex({ symbol: 1, time: -1 });
-      await candles1h.createIndex({ time: 1 }, { expireAfterSeconds: 180 * 24 * 3600 });
-      await candles1h.createIndex({ timeDate: 1 }, { expireAfterSeconds: 180 * 24 * 3600 });
-
-      // Collection: mongo_xrpl_candles_4h (TTL: 365 jours - cycles annuels)
-      const candles4h = marketDb.collection('mongo_xrpl_candles_4h');
-      await candles4h.createIndex({ symbol: 1, time: -1 });
-      await candles4h.createIndex({ time: 1 }, { expireAfterSeconds: 365 * 24 * 3600 });
-      await candles4h.createIndex({ timeDate: 1 }, { expireAfterSeconds: 365 * 24 * 3600 });
-
-      // Collection: mongo_xrpl_candles_1d (TTL: 730 jours - historique macro 2 ans)
-      const candles1d = marketDb.collection('mongo_xrpl_candles_1d');
-      await candles1d.createIndex({ symbol: 1, time: -1 });
-      await candles1d.createIndex({ time: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
-      await candles1d.createIndex({ timeDate: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
-
-      // Collections PYTH
-      const pythPrices = marketDb.collection('mongo_pyth_prices');
-      await pythPrices.createIndex({ symbol: 1, publishTime: -1 });
-      await pythPrices.createIndex({ publishTime: -1 });
-      // TTL: 7 jours (prix bruts déjà agrégés en candles)
-      await pythPrices.createIndex({ publishTime: 1 }, { expireAfterSeconds: 7 * 24 * 3600 });
-
-      // PYTH Candles avec TTL gradués (même stratégie que XRPL)
-      const pythTimeframes = [
-        { name: '1m', ttlDays: 14 },   // Day trading court terme
-        { name: '5m', ttlDays: 30 },   // Intraday
-        { name: '15m', ttlDays: 60 },  // Swing trading
-        { name: '1h', ttlDays: 180 },  // Analyse tendances
-        { name: '4h', ttlDays: 365 },  // Cycles annuels
-        { name: '1d', ttlDays: 730 }   // Historique macro 2 ans
-      ];
-      
-      for (const tf of pythTimeframes) {
-        const collection = marketDb.collection(`mongo_pyth_candles_${tf.name}`);
-        await collection.createIndex({ symbol: 1, time: -1 });
-        await collection.createIndex({ time: -1 });
-        await collection.createIndex({ time: 1 }, { expireAfterSeconds: tf.ttlDays * 24 * 3600 });
-        await collection.createIndex({ timeDate: 1 }, { expireAfterSeconds: tf.ttlDays * 24 * 3600 });
+      if (marketDb) {
+        // Collection: mongo_fawaz_prices_eod (TTL: 730 jours - historique EOD 2 ans)
+        const forexPricesEod = marketDb.collection('mongo_fawaz_prices_eod');
+        await forexPricesEod.createIndex({ symbol: 1, date: 1 }, { unique: true });
+        await forexPricesEod.createIndex({ date: 1 }); // Index pour requêtes par date
+        // TTL basé sur 'timestamp' car 'date' est une string YYYY-MM-DD
+        await forexPricesEod.createIndex({ timestamp: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
       }
 
-      // Collection: mongo_fawaz_prices_eod (TTL: 730 jours - historique EOD 2 ans)
-      const forexPricesEod = marketDb.collection('mongo_fawaz_prices_eod');
-      await forexPricesEod.createIndex({ symbol: 1, date: 1 }, { unique: true });
-      await forexPricesEod.createIndex({ date: 1 }); // Index pour requêtes par date
-      // TTL basé sur 'timestamp' car 'date' est une string YYYY-MM-DD
-      await forexPricesEod.createIndex({ timestamp: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
-
-      // Collections wallet (DB dédiée)
       if (walletDb) {
+        // Collection: wallet_addresses (meta sessions/lastSeen)
         const walletAddresses = walletDb.collection('wallet_addresses');
         await walletAddresses.createIndex({ address: 1 }, { unique: true });
         await walletAddresses.createIndex({ lastSeenAt: -1 });
         await walletAddresses.createIndex({ isActive: 1, lastConnectedAt: -1 });
-
-        const walletCurrencyLines = walletDb.collection('wallet_currency_lines');
-        await walletCurrencyLines.createIndex(
-          { address: 1, currencyCode: 1 },
-          { unique: true }
-        );
-        await walletCurrencyLines.createIndex({ address: 1 });
-        await walletCurrencyLines.createIndex({ updatedAt: -1 });
-
       }
 
       console.log('✅ Indexes créés avec succès');
@@ -220,138 +142,6 @@ class MongoDBClient {
       this.db = null;
       this.walletDb = null;
       console.log('🛑 MongoDB déconnecté');
-    }
-  }
-
-  // Helper: Insérer un trade
-  async insertTrade(trade) {
-    if (!this.isConnected) return null;
-    
-    try {
-      const db = this.getDb(this.marketDbName);
-      if (!db) return null;
-      const collection = db.collection('mongo_xrpl_trades');
-      await collection.insertOne({
-        ...trade,
-        insertedAt: new Date()
-      });
-      return true;
-    } catch (error) {
-      // Ignorer les doublons (unique constraint sur txHash)
-      if (error.code === 11000) return false;
-      console.error('❌ Erreur insertTrade:', error.message);
-      return false;
-    }
-  }
-
-  // Helper: Insérer un candle
-  async insertCandle(symbol, timeframe, candle) {
-    if (!this.isConnected) return null;
-    
-    try {
-      const db = this.getDb(this.marketDbName);
-      if (!db) return null;
-      const collection = db.collection(`mongo_xrpl_candles_${timeframe}`);
-      const rawTime = Number(candle.time);
-      const timeMs = Number.isFinite(rawTime)
-        ? rawTime > 1e12
-          ? rawTime
-          : rawTime * 1000
-        : null;
-      const timeDate = timeMs != null ? new Date(timeMs) : null;
-      const update = {
-        $set: {
-          open: candle.open,
-          high: candle.high,
-          low: candle.low,
-          close: candle.close,
-          volume: candle.volume,
-          updatedAt: new Date()
-        }
-      };
-      if (Number.isFinite(rawTime)) {
-        update.$set.time = rawTime;
-      }
-      if (timeDate && Number.isFinite(timeDate.getTime())) {
-        update.$set.timeDate = timeDate;
-      }
-      
-      // Upsert: update si existe, insert sinon
-      await collection.updateOne(
-        { symbol, time: candle.time },
-        update,
-        { upsert: true }
-      );
-      
-      return true;
-    } catch (error) {
-      console.error(`❌ Erreur insertCandle ${timeframe}:`, error.message);
-      return false;
-    }
-  }
-
-  // Helper: Récupérer les trades
-  async getTrades(symbol, limit = 100, startTime = null, endTime = null) {
-    if (!this.isConnected) return [];
-    
-    try {
-      const db = this.getDb(this.marketDbName);
-      if (!db) return [];
-      const collection = db.collection('mongo_xrpl_trades');
-      const query = { symbol };
-      
-      if (startTime || endTime) {
-        query.timestamp = {};
-        if (startTime) query.timestamp.$gte = startTime;
-        if (endTime) query.timestamp.$lte = endTime;
-      }
-      
-      const trades = await collection
-        .find(query)
-        .sort({ timestamp: -1 })
-        .limit(limit)
-        .toArray();
-      
-      return trades;
-    } catch (error) {
-      console.error('❌ Erreur getTrades:', error.message);
-      return [];
-    }
-  }
-
-  // Helper: Récupérer les candles
-  async getCandles(symbol, timeframe, limit = 100, startTime = null, endTime = null) {
-    if (!this.isConnected) return [];
-    
-    try {
-      const db = this.getDb(this.marketDbName);
-      if (!db) return [];
-      const collection = db.collection(`mongo_xrpl_candles_${timeframe}`);
-      const query = { symbol };
-      
-      if (startTime || endTime) {
-        query.time = {};
-        if (startTime) query.time.$gte = startTime;
-        if (endTime) query.time.$lte = endTime;
-      }
-      
-      const candles = await collection
-        .find(query)
-        .sort({ time: 1 }) // Ordre chronologique
-        .limit(limit)
-        .toArray();
-      
-      return candles.map(c => ({
-        time: c.time,
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume
-      }));
-    } catch (error) {
-      console.error(`❌ Erreur getCandles ${timeframe}:`, error.message);
-      return [];
     }
   }
 

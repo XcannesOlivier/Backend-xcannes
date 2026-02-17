@@ -20,20 +20,6 @@ module.exports = {
       }
     },
     {
-      "name": "xcannes-trades",
-      "script": rootPath("services", "tradeHistoryReader.js"),
-      "cwd": ROOT,
-      "instances": 1,
-      "autorestart": true,
-      "watch": false,
-      "max_memory_restart": "500M",
-      "error_file": "./logs/trades-error.log",
-      "out_file": "./logs/trades-out.log",
-      "env": {
-        "NODE_ENV": "production"
-      }
-    },
-    {
       "name": "xcannes-api",
       "script": rootPath("services", "apiServer.js"),
       "cwd": ROOT,

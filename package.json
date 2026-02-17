@@ -12,10 +12,7 @@
     "restart": "pm2 restart ecosystem.config.js",
     "logs": "pm2 logs",
     "status": "pm2 status",
-    "test": "node --test tests",
-    "validate:config": "node scripts/validateConfig.js",
-    "check:env": "node scripts/checkEnv.js",
-    "test:smoke": "node scripts/smokeTests.js"
+    "test": "node --test tests"
   },
   "dependencies": {
     "axios": "^1.13.2",
@@ -24,13 +21,9 @@
     "express": "^5.1.0",
     "mongodb": "^7.0.0",
     "redis": "^5.9.0",
-    "rss-parser": "^3.13.0",
     "ws": "^8.18.3",
     "xrpl": "^4.4.3",
     "xumm-sdk": "^1.11.2"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.10"
   },
   "overrides": {
     "body-parser": "^2.2.1",

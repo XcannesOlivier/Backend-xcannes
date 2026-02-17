@@ -60,8 +60,7 @@ Objectif: identifier les flux MoonPay uniquement via XRPL (pas de DB locale).
 2) Stockage:
    - cible: tracabilite on-chain, sans stockage MongoDB pour MoonPay.
 3) Documentation MoonPay:
-   - moonpay-service/README.md pointe vers docs/40_integrations/moonpay/MOONPAY_INTEGRATION.md
-     qui n existe pas dans ce repo; a creer plus tard.
+   - A completer si besoin (pas de README moonpay-service dedie dans ce repo).
 4) Dependances implicites:
    - XUMM_CHECK_URL est obligatoire pour generer les URLs (sinon 503).
 5) Vente via lignes de devise locales:

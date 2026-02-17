@@ -4,8 +4,6 @@ const url = require('url');
 const { connectXRPL, xrplRequest } = require('./xrplClient');
 const { calculatePrice } = require('../utils/xrplHelpers');
 const { toCurrency } = require('../utils/currency');
-const { CandlestickGenerator } = require('../utils/candlestickGenerator'); // ⚠️ LEGACY - Utilisé comme fallback uniquement
-const { tradeTracker } = require('../utils/tradeTracker');
 const { mongoClient } = require('../utils/mongoClient');
 const { EXCLUDED_FAWAZ_CURRENCY_SET } = require('../utils/fawazExcludedCurrencies');
 const { getJSON } = require('../utils/cacheClient');
@@ -25,34 +23,10 @@ const resolvedPort = parseInt(process.env.MARKET_API_PORT || process.env.MARKET_
 const PORT = Number.isFinite(resolvedPort) ? resolvedPort : 3003;
 const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
 
-// Instance du générateur de candles (FALLBACK uniquement - paires sans volume)
-// ✅ Système principal: MongoDB mongo_xrpl_candles_* (lecture directe, 28-35ms)
-const candleGenerator = new CandlestickGenerator();
-
-// Initialiser le trade tracker
-tradeTracker.connect().catch(err => console.error('❌ Erreur TradeTracker:', err));
-tradeTracker.startCleanupTask();
-
 // Cache en mémoire
 const cache = {
   tickers: new Map(),
-  trades: new Map(),
-  candles: new Map(),
   external: new Map(),
-  sparkline: new Map()
-};
-
-const SPARKLINE_POINTS = Math.max(4, parseInt(process.env.SPARKLINE_POINTS || '24', 10));
-const SPARKLINE_CACHE_MS = Math.max(5000, parseInt(process.env.SPARKLINE_CACHE_MS || '60000', 10));
-
-// Timeframes supportés
-const TIMEFRAMES = {
-  '1m': 60,
-  '5m': 300,
-  '15m': 900,
-  '1h': 3600,
-  '4h': 14400,
-  '1d': 86400
 };
 
 const TICKER_STALE_THRESHOLD_MS = parseInt(
@@ -169,38 +143,6 @@ function buildStaleMeta(timestampMs, thresholdMs) {
   return { ageMs, stale: ageMs > thresholdMs };
 }
 
-async function getLatestExternalPriceFromMongo(symbol) {
-  try {
-    if (!mongoClient.isConnected) {
-      const db = await mongoClient.connect();
-      if (!db) return null;
-    }
-    if (!mongoClient.db) return null;
-
-    const doc = await mongoClient.db
-      .collection('mongo_pyth_prices')
-      .find({ symbol })
-      .sort({ publishTime: -1, receivedAt: -1 })
-      .limit(1)
-      .next();
-
-    if (!doc) return null;
-
-    return {
-      symbol: doc.symbol || symbol,
-      midPrice: doc.midPrice ?? doc.price ?? doc.value ?? doc.mid ?? doc.lastPrice,
-      conf: doc.conf ?? null,
-      expo: doc.expo ?? null,
-      publishTime: normalizeTimestampMs(doc.publishTime) || Date.now(),
-      receivedAt: normalizeTimestampMs(doc.receivedAt) || normalizeTimestampMs(doc.publishTime) || Date.now(),
-      source: doc.source || 'pyth-mongo'
-    };
-  } catch (err) {
-    console.warn(`⚠️ Pyth Mongo fallback échoué (${symbol}):`, err.message);
-    return null;
-  }
-}
-
 async function getExternalPrice(feed) {
   const cacheKey = `pyth:${feed.symbol}`;
   const cached = cache.external.get(cacheKey);
@@ -210,16 +152,7 @@ async function getExternalPrice(feed) {
 
   const shared = await getJSON(`pyth:price:${feed.symbol}`);
   if (!shared) {
-    const fallback = await getLatestExternalPriceFromMongo(feed.symbol);
-    if (!fallback) {
-      throw { status: 503, message: `${feed.displayName} indisponible` };
-    }
-    const normalizedFallback = normalizeExternalPrice(feed, fallback);
-    if (!normalizedFallback) {
-      throw { status: 503, message: `${feed.displayName} données invalides` };
-    }
-    cache.external.set(cacheKey, { data: normalizedFallback, timestamp: Date.now() });
-    return normalizedFallback;
+    throw { status: 503, message: `${feed.displayName} indisponible` };
   }
 
   const normalized = normalizeExternalPrice(feed, shared);
@@ -250,116 +183,6 @@ async function listExternalPrices() {
     }
   }
   return results;
-}
-
-async function getSparklineMetrics(symbol, type) {
-  const cacheKey = `${type}:${symbol}`;
-  const cached = cache.sparkline.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < SPARKLINE_CACHE_MS) {
-    return cached.data;
-  }
-
-  if (!mongoClient.isConnected) {
-    return { sparkline: [], openPrice: null, volume: 0 };
-  }
-
-  const collection = type === 'external' ? 'mongo_pyth_candles_1m' : 'mongo_xrpl_candles_1h';
-  const docs = await mongoClient.db
-    .collection(collection)
-    .find({ symbol })
-    .sort({ time: -1 })
-    .limit(SPARKLINE_POINTS)
-    .toArray();
-
-  if (!docs.length) {
-    return { sparkline: [], openPrice: null, volume: 0 };
-  }
-
-  const ordered = docs.reverse();
-  const sparkline = ordered.map((doc) => Number(doc.close));
-  const openPrice = Number(ordered[0].open ?? ordered[0].close ?? 0) || null;
-  const volume = ordered.reduce((sum, doc) => sum + Number(doc.volume || 0), 0);
-  const payload = { sparkline, openPrice, volume };
-  cache.sparkline.set(cacheKey, { data: payload, timestamp: Date.now() });
-  return payload;
-}
-
-async function computeXrplStats24h(symbol, lastPrice) {
-  // Si Mongo est dispo, on privilégie les bougies 1m sur 24h
-  if (mongoClient.isConnected) {
-    try {
-      const nowSec = Math.floor(Date.now() / 1000);
-      const h24ago = nowSec - 86400;
-      const candles24h = await mongoClient.getCandles(
-        symbol,
-        '1m',
-        2000,
-        h24ago,
-        nowSec
-      );
-
-      if (Array.isArray(candles24h) && candles24h.length > 0) {
-        const high = Math.max(...candles24h.map(c => c.high));
-        const low = Math.min(...candles24h.map(c => c.low));
-        const volume = candles24h.reduce((sum, c) => sum + (c.volume || 0), 0);
-        const firstPrice = candles24h[0].open;
-        const change = lastPrice - firstPrice;
-        const changePercent = firstPrice > 0 ? (change / firstPrice) * 100 : 0;
-
-        return {
-          high,
-          low,
-          volume,
-          change,
-          changePercent,
-          tradeCount: candles24h.length
-        };
-      }
-    } catch (err) {
-      console.warn(`⚠️ Stats 24h XRPL (1m) indisponibles pour ${symbol}:`, err.message);
-    }
-  }
-
-  // Fallback: utiliser le tracker en mémoire
-  return tradeTracker.getStats24h(symbol, lastPrice);
-}
-
-async function fetchExternalCandles(symbol, interval, limit, startTime, endTime) {
-  if (!mongoClient.isConnected) {
-    const db = await mongoClient.connect();
-    if (!db) {
-      throw { status: 503, message: 'MongoDB requis pour les marchés externes' };
-    }
-  }
-  const collectionName = `mongo_pyth_candles_${interval}`;
-  const query = { symbol };
-  const normalizeTime = (value) => {
-    if (!value && value !== 0) return null;
-    return value > 1e12 ? Math.floor(value / 1000) : value;
-  };
-  const start = normalizeTime(startTime);
-  const end = normalizeTime(endTime);
-  if (startTime || endTime) {
-    query.time = {};
-    if (start) query.time.$gte = start;
-    if (end) query.time.$lte = end;
-  }
-
-  const cursor = mongoClient.db
-    .collection(collectionName)
-    .find(query)
-    .sort({ time: -1 })
-    .limit(limit);
-
-  const records = await cursor.toArray();
-  return records.reverse().map((c) => ({
-    time: c.time,
-    open: parseFloat(c.open),
-    high: parseFloat(c.high),
-    low: parseFloat(c.low),
-    close: parseFloat(c.close),
-    volume: parseFloat(c.volume || 0)
-  }));
 }
 
 /**
@@ -558,11 +381,8 @@ const routes = {
       timestamp: new Date().toISOString(),
       services: {
         xrpl: client.isConnected() ? 'connected' : 'disconnected',
-        tradeTracker: 'running',
         cache: {
-          tickers: cache.tickers.size,
-          trades: cache.trades.size,
-          candles: cache.candles.size
+          tickers: cache.tickers.size
         },
         pairs: {
           trading: settings.pairs.length,
@@ -685,21 +505,6 @@ const routes = {
 
       const price = await getExternalPrice(resolution.feed);
       const mid = Number(price.midPrice || 0);
-      const metrics = await getSparklineMetrics(cacheKey, 'external');
-      const changeValue =
-        metrics.openPrice != null ? mid - metrics.openPrice : 0;
-      const changePercent =
-        metrics.openPrice != null && metrics.openPrice !== 0
-          ? (changeValue / metrics.openPrice) * 100
-          : 0;
-      const high =
-        metrics.sparkline.length > 0
-          ? Math.max(...metrics.sparkline, mid)
-          : mid;
-      const low =
-        metrics.sparkline.length > 0
-          ? Math.min(...metrics.sparkline, mid)
-          : mid;
 
       const timestamp = price.publishTime || Date.now();
       const { ageMs, stale } = buildStaleMeta(price.receivedAt || timestamp, PYTH_STALE_THRESHOLD_MS);
@@ -710,17 +515,10 @@ const routes = {
         askPrice: mid.toFixed(8),
         spread: '0.00000000',
         spreadPercent: '0.00',
-        high24h: high.toFixed(8),
-        low24h: low.toFixed(8),
-        volume24h: metrics.volume.toFixed(4),
-        change24h: changeValue.toFixed(8),
-        changePercent24h: changePercent.toFixed(2),
-        tradeCount24h: 0,
         timestamp,
         ageMs,
         stale,
-        source: price.source || 'pyth',
-        sparkline24h: metrics.sparkline
+        source: price.source || 'pyth'
       };
 
       cache.tickers.set(cacheKey, { data: ticker, timestamp: Date.now() });
@@ -736,8 +534,6 @@ const routes = {
       const bidPrice = Number(cachedShared.bidPrice || 0);
       const lastPrice = Number(cachedShared.lastPrice || askPrice || bidPrice || 0);
       const spread = askPrice && bidPrice ? askPrice - bidPrice : 0;
-
-      const stats24h = await computeXrplStats24h(cacheKey, lastPrice);
       
       const timestamp = cachedShared.timestamp || Date.now();
       const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
@@ -748,17 +544,10 @@ const routes = {
         askPrice: askPrice.toFixed(8),
         spread: spread.toFixed(8),
         spreadPercent: lastPrice > 0 ? ((spread / lastPrice) * 100).toFixed(2) : '0',
-        high24h: stats24h.high.toFixed(8),
-        low24h: stats24h.low.toFixed(8),
-        volume24h: stats24h.volume.toFixed(4),
-        change24h: stats24h.change.toFixed(8),
-        changePercent24h: stats24h.changePercent.toFixed(2),
-        tradeCount24h: stats24h.tradeCount,
         timestamp,
         ageMs,
         stale,
-        source: cachedShared.source || 'cache',
-        sparkline24h: cachedShared.sparkline24h || []
+        source: cachedShared.source || 'cache'
       };
 
       cache.tickers.set(cacheKey, { data: tickerFromCache, timestamp: Date.now() });
@@ -796,9 +585,6 @@ const routes = {
     const bidPrice = bestBid ? 1 / calculatePrice(bestBid) : 0;
     const lastPrice = askPrice > 0 ? askPrice : bidPrice;
     const spread = askPrice - bidPrice;
-    const stats24h = await computeXrplStats24h(cacheKey, lastPrice);
-    
-    const sparklineMetrics = await getSparklineMetrics(cacheKey, 'xrpl');
 
     const timestamp = Date.now();
     const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
@@ -809,189 +595,14 @@ const routes = {
       askPrice: askPrice.toFixed(8),
       spread: spread.toFixed(8),
       spreadPercent: lastPrice > 0 ? ((spread / lastPrice) * 100).toFixed(2) : '0',
-      high24h: stats24h.high.toFixed(8),
-      low24h: stats24h.low.toFixed(8),
-      volume24h: stats24h.volume.toFixed(4),
-      change24h: stats24h.change.toFixed(8),
-      changePercent24h: stats24h.changePercent.toFixed(2),
-      tradeCount24h: stats24h.tradeCount,
       timestamp,
       ageMs,
       stale,
-      source: 'xrpl',
-      sparkline24h: sparklineMetrics.sparkline
+      source: 'xrpl'
     };
 
     cache.tickers.set(cacheKey, { data: ticker, timestamp: Date.now() });
     return { success: true, data: ticker };
-  },
-
-
-  // GET /api/v1/trades/:pair - Trades récents
-  '/api/v1/trades': async (params) => {
-    const pairStr = params.pair || params.symbol;
-    const limit = Math.min(parseInt(params.limit || 50), 500);
-    
-    if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
-
-    const resolution = resolveSymbol(pairStr);
-    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
-    if (resolution.type === 'external') {
-      throw { status: 501, message: 'Trades indisponibles pour ce marché externe' };
-    }
-
-    const cacheKey = resolution.symbol;
-
-    // Récupérer les trades depuis TradeTracker
-    let trades = tradeTracker.getTrades(cacheKey, limit);
-
-    // Si aucun trade en mémoire, récupérer l'historique depuis MongoDB
-    if (trades.length === 0) {
-      try {
-        const mongoTrades = await mongoClient.getTrades(cacheKey, limit);
-        trades = mongoTrades.map(t => ({
-          id: t.txHash,
-          txHash: t.txHash,
-          timestamp: t.timestamp instanceof Date ? t.timestamp.getTime() : new Date(t.timestamp).getTime(),
-          price: parseFloat(t.price).toFixed(8),
-          amount: parseFloat(t.amount || t.tradedGets || 0).toFixed(8),
-          side: t.side || (t.tradeType === 'sell' ? 'sell' : 'buy')
-        }));
-      } catch (error) {
-        console.error('Erreur récupération trades MongoDB:', error.message);
-      }
-    }
-
-    return {
-      success: true,
-      data: {
-        symbol: cacheKey,
-        trades: trades.map(trade => ({
-          id: trade.txHash,
-          timestamp: trade.timestamp,
-          price: typeof trade.price === 'number' ? trade.price.toFixed(8) : trade.price,
-          amount: typeof trade.amount === 'number' ? trade.amount.toFixed(4) : trade.amount,
-          side: trade.side,
-          txHash: trade.txHash
-        })),
-        timestamp: Date.now()
-      }
-    };
-  },
-
-  // GET /api/v1/klines/:pair - OHLCV candlesticks
-  '/api/v1/klines': async (params) => {
-    const pairStr = params.pair || params.symbol;
-    const interval = params.interval || '1h';
-    const rawLimit = params.limit != null ? parseInt(params.limit, 10) : 100;
-    const limit = Number.isFinite(rawLimit) ? rawLimit : 100;
-    
-    if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
-    if (!TIMEFRAMES[interval]) throw { status: 400, message: 'Interval invalide' };
-
-    const resolution = resolveSymbol(pairStr);
-    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
-
-    if (resolution.type === 'external') {
-      const candles = await fetchExternalCandles(resolution.symbol, interval, limit);
-      const result = {
-        symbol: resolution.symbol,
-        interval,
-        candles
-      };
-      cache.candles.set(`${resolution.symbol}_${interval}_${limit}`, { data: result, timestamp: Date.now() });
-      return { success: true, data: result };
-    }
-
-    const pair = resolution.pair;
-    const cacheKey = `${resolution.symbol}_${interval}_${limit}`;
-    const cached = cache.candles.get(cacheKey);
-    if (cached && Date.now() - cached.timestamp < 60000) {
-      return { success: true, data: cached.data };
-    }
-
-    // ✨ Lecture préférentielle depuis MongoDB (performance x10) si disponible
-    try {
-      if (!mongoClient.isConnected) {
-        await mongoClient.connect();
-      }
-
-      if (mongoClient.isConnected && mongoClient.db) {
-        const symbol = `${pair.base}_${pair.counter}`;
-        let cursor = mongoClient.db
-          .collection(`mongo_xrpl_candles_${interval}`)
-          .find({ symbol })
-          .sort({ time: -1 });
-
-        // Si limit > 0, on l'applique; si limit <= 0, on renvoie toutes les bougies disponibles
-        if (limit > 0) {
-          cursor = cursor.limit(limit);
-        }
-
-        const mongoCandlesRaw = await cursor.toArray();
-
-        if (mongoCandlesRaw.length > 0) {
-          const mongoCandles = mongoCandlesRaw
-            .reverse()
-            .map(c => ({
-              time: c.time,
-              open: parseFloat(c.open),
-              high: parseFloat(c.high),
-              low: parseFloat(c.low),
-              close: parseFloat(c.close),
-              volume: parseFloat(c.volume || 0)
-            }));
-
-          const result = {
-            symbol: formatPairKey(pair.base, pair.counter),
-            interval,
-            candles: mongoCandles
-          };
-
-          cache.candles.set(cacheKey, { data: result, timestamp: Date.now() });
-          return { success: true, data: result };
-        }
-      }
-    } catch (err) {
-      console.error(`⚠️ Erreur lecture MongoDB candles, fallback vers générateur:`, err.message);
-    }
-
-    // 🔄 FALLBACK : Générer les candles depuis XRPL (ancien système sans données synthétiques)
-    console.log(`⚠️ Pas de bougies MongoDB pour ${pair.base}/${pair.counter}, tentative récupération via historique XRPL`);
-    try {
-      const candles = await candleGenerator.generateCandles(pair, interval, limit);
-      const formatted = candleGenerator.formatForLightweightCharts(candles);
-
-      const result = {
-        symbol: formatPairKey(pair.base, pair.counter),
-        interval,
-        candles: formatted,
-        source: 'xrpl'
-      };
-
-      // Mettre en cache uniquement si des données existent vraiment
-      cache.candles.set(cacheKey, { data: result, timestamp: Date.now() });
-
-      return { success: true, data: result };
-    } catch (error) {
-      if (error.code === 'NO_MARKET_DATA') {
-        const emptyResult = {
-          symbol: formatPairKey(pair.base, pair.counter),
-          interval,
-          candles: [],
-          source: 'none'
-        };
-
-        return {
-          success: false,
-          error: 'NO_MARKET_DATA',
-          message: `Aucune donnée de marché disponible pour ${pair.base}/${pair.counter} sur ${interval}`,
-          data: emptyResult
-        };
-      }
-
-      throw error;
-    }
   },
 };
 
@@ -1066,8 +677,6 @@ if (require.main === module) {
     console.log(`   GET /api/v1/markets`);
     console.log(`   GET /api/v1/markets/all`);
     console.log(`   GET /api/v1/ticker?pair=RLUSD_XRP`);
-    console.log(`   GET /api/v1/trades?pair=RLUSD_XRP&limit=50`);
-    console.log(`   GET /api/v1/klines?pair=RLUSD_XRP&interval=1h&limit=100`);
     console.log(`📦 Endpoints MongoDB (nouveaux) :`);
   });
 
