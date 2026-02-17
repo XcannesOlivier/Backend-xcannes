@@ -112,7 +112,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Securite: chaque transaction est validee sous le controle exclusif de l utilisateur.
 - Economie: frais optimises, conversion affichee avant confirmation.
 - Positionnement: "Une interface de compte multi-devises. Les essentiels, au quotidien."
-- Demo: demo interactive sans transaction reelle, avec reinitialisation, comparaison Wallet A/B, donnees fictives.
+- Demo: demo interactive sans transaction reelle, avec reinitialisation, donnees fictives.
 - Parcours mis en avant: "Payer / Envoyer", "Recevoir / Demander", "Conversion", "Acheter / Vendre", "Lignes de devises", "Releves d operation", "Configuration".
 - Acces fiat: achat et vente selon disponibilite du pays.
 - Lignes de devises: activer et gerer des devises locales en quelques etapes.
