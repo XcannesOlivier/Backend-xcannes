@@ -427,8 +427,7 @@ const routes = {
 
     // Paires Pyth (externes)
     const pythPairs = externalFeeds.map((feed) => {
-      const envVar = feed.envVar;
-      const hasId = process.env[envVar] && process.env[envVar].length > 0;
+      const hasId = Boolean(feed.pythId);
       return {
         symbol: feed.symbol,
         base: feed.base,

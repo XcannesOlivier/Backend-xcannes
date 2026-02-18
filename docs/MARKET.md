@@ -82,25 +82,19 @@
   - sans Redis, WS ne recoit plus les updates ticker/pyth
 Impact: donnees temps reel manquantes ou stale en mode degrade (Redis down).
 
-2) WS Pyth sans fallback Mongo
-- websocketEnhanced hydrate les prix Pyth uniquement via Redis (getJSON).
-- Si Redis down mais Mongo ok, REST continue a fonctionner,
-  mais WS ne peut plus livrer les prix Pyth.
+2) Pyth depend de Redis
+- websocketEnhanced et /api/v1/ticker lisent les prix Pyth via Redis.
+- Si Redis down, les prix Pyth live sont indisponibles (reste le fallback FX EOD via Fawaz).
 
-3) Actif Pyth: mismatch envVar vs pythId
-- buildPythFeeds utilise envVar OU pythId present dans config/pythFeeds.json.
-- /api/v1/markets/all marque active=true uniquement si envVar est set.
-Impact: feeds actifs (via pythId en config) peuvent etre caches cote UI.
-
-4) Liste Pyth cote UI statique
+3) Liste Pyth cote UI statique
 Ce point etait valide quand l UI avait une liste statique. Aujourd hui l UI consomme /api/v1/markets/all via Xcannes-/src/lib/xcannesApi.js.
 
-5) Issuers XRPL en fallback frontend
+4) Issuers XRPL en fallback frontend
 - L UI derive l issuer RLUSD via NEXT_PUBLIC_RLUSD_ISSUER (Xcannes-/src/utils/xrpl.js).
 - Si cette env differe de config/settings.json, les ids d orderbook peuvent etre faux
   lorsque l appel /markets/all echoue.
 
-6) Contraintes Origin WS
+5) Contraintes Origin WS
 - websocketEnhanced refuse les connexions sans Origin.
 - Ok pour navigateur, mais bloque les clients server-side ou scripts sans header Origin.
 
@@ -111,19 +105,11 @@ Ce point etait valide quand l UI avait une liste statique. Aujourd hui l UI cons
 - Ajouter des healthchecks qui exposent "redis degraded" et prevoir un mode
   de repli (pull REST) cote frontend quand WS/Redis down.
 
-2) Clarifier la dependance Redis pour Pyth en WS
+2) Clarifier la dependance Redis pour Pyth
 - En mode "wallet-only", le WS Pyth depend de Redis (pas de fallback Mongo).
-- Si Redis down, exposer un etat "degraded" et laisser le frontend basculer en REST/polling.
+- Si Redis down, exposer un etat "degraded" et laisser le frontend basculer sur un polling REST des endpoints FX EOD si possible.
 
-3) Aligner la notion de feed actif
-- Dans /api/v1/markets/all, utiliser feed.pythId (resolve envVar + config)
-  au lieu de verifier uniquement process.env[envVar].
-
-4) Rendre la liste Pyth dynamique cote UI
-- Construire la liste a partir de /api/v1/markets/all (pyth)
-  et seulement utiliser MARKET_STRUCTURE pour l ordre / grouping par defaut.
-
-5) Centraliser les issuers XRPL
+3) Centraliser les issuers XRPL
 - Exposer les issuers officiels dans /api/v1/markets/all
   et supprimer le fallback env cote frontend (ou verifier la coherence).
 

@@ -22,7 +22,9 @@ logInactiveFeeds(allFeeds);
 const { feeds: activeFeeds, feedById } = buildPythFeeds({ includeInactive: false });
 
 if (activeFeeds.length === 0) {
-  console.error('❌ Aucun flux PYTH configuré. Ajoutez les IDs dans .env (PYTH_FEED_XXX) pour démarrer.');
+  console.error(
+    '❌ Aucun flux PYTH actif. Vérifiez `config/pythFeeds.json` (pythId) ou définissez les overrides `PYTH_FEED_*` dans l’environnement.'
+  );
   process.exit(1);
 }
 

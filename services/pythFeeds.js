@@ -30,7 +30,7 @@ function logInactiveFeeds(feeds) {
     .filter((feed) => !feed.pythId)
     .forEach((feed) => {
       console.warn(
-        `⚠️  Flux ${feed.symbol} ignoré: définir ${feed.envVar} dans l'environnement (.env) pour activer ce marché`
+        `⚠️  Flux ${feed.symbol} ignoré: définir feed.pythId dans config/pythFeeds.json (ou override ${feed.envVar} dans l'environnement) pour activer ce marché`
       );
     });
 }
