@@ -873,12 +873,35 @@ app.get('/xumm/balance', rateLimiters.balance, async (req, res) => {
       account: address,
       ledger_index: 'validated',
     });
-    const tokens = accountLines.result.lines.map(line => ({
-      currency: line.currency,
-      value: parseFloat(line.balance),
-      issuer: line.account,
-      limit: parseFloat(line.limit),
-    }));
+    // ── Whitelist: seuls les actifs reconnus par XCANNES sont retournés ──
+    // XRP est retourné séparément (champ `xrp`). Ici on ne garde que RLUSD.
+    const ACCEPTED_CURRENCIES = new Set(['RLUSD']);
+
+    // Décoder les currency codes hex (ex: 524C555344… → RLUSD)
+    const decodeCurrencyCode = (code) => {
+      const raw = String(code || '').trim();
+      if (!raw) return '';
+      if (raw.length === 40 && /^[0-9A-Fa-f]+$/.test(raw)) {
+        try {
+          return Buffer.from(raw, 'hex').toString('utf8').replace(/\0+$/g, '').trim().toUpperCase();
+        } catch (_) { /* fall through */ }
+      }
+      return raw.toUpperCase();
+    };
+
+    const tokens = accountLines.result.lines
+      .map(line => {
+        const decoded = decodeCurrencyCode(line.currency);
+        return {
+          currency: decoded,
+          value: parseFloat(line.balance),
+          issuer: line.account,
+          limit: parseFloat(line.limit),
+        };
+      })
+      .filter(token => {
+        return ACCEPTED_CURRENCIES.has(token.currency);
+      });
 
     try {
       const walletDb = await mongoClient.connectWallet();
