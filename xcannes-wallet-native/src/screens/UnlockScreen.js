@@ -1,7 +1,8 @@
 /**
  * Xcannes Wallet Native — Unlock Screen
  *
- * Biometric unlock to access the wallet.
+ * Biometric unlock with multi-wallet selector.
+ * Supports switching between wallets and navigating to settings.
  */
 
 import React, { useEffect, useState, useCallback } from 'react';
@@ -12,77 +13,76 @@ import {
   TouchableOpacity,
   SafeAreaView,
   StatusBar,
+  FlatList,
 } from 'react-native';
 
-import { getWalletList } from '../services/keychainService';
-import { getSeedFromKeychain } from '../services/keychainService';
+import { getWalletList, getSeedFromKeychain } from '../services/keychainService';
 import { checkBiometricAvailability } from '../services/biometricService';
 import { walletFromSeed } from '../services/walletService';
 import { setRelayUrl } from '../services/relayService';
-
-// TODO: Move to config
-const RELAY_URL = 'https://api.xcannes.com';
+import { getSettings } from '../services/settingsService';
 
 export default function UnlockScreen({ navigation }) {
-  const [address, setAddress] = useState(null);
+  const [wallets, setWallets] = useState([]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [status, setStatus] = useState('');
   const [biometricType, setBiometricType] = useState('Biométrie');
 
   useEffect(() => {
-    setRelayUrl(RELAY_URL);
-    loadWallet();
+    initRelay();
+    loadWallets();
   }, []);
 
-  const loadWallet = async () => {
-    const wallets = await getWalletList();
-    if (wallets.length === 0) {
+  const initRelay = async () => {
+    const settings = await getSettings();
+    if (settings.relayUrl) setRelayUrl(settings.relayUrl);
+  };
+
+  const loadWallets = async () => {
+    const list = await getWalletList();
+    if (list.length === 0) {
       navigation.replace('Welcome');
       return;
     }
 
-    const lastWallet = wallets[wallets.length - 1];
-    setAddress(lastWallet.address);
+    setWallets(list);
+    setSelectedIndex(list.length - 1);
 
     const bio = await checkBiometricAvailability();
     if (bio.isFaceId) setBiometricType('Face ID');
     else if (bio.isTouchId) setBiometricType('Touch ID');
 
-    // Auto-trigger biometric
-    setTimeout(() => unlock(lastWallet.address), 500);
+    setTimeout(() => unlock(list[list.length - 1].address), 500);
   };
 
   const unlock = useCallback(async (walletAddress) => {
-    const addr = walletAddress || address;
-    if (!addr) return;
+    if (!walletAddress) return;
 
     try {
       setStatus('Authentification...');
 
-      // getSeedFromKeychain triggers Face ID / Touch ID automatically
-      const seed = await getSeedFromKeychain(addr);
+      const seed = await getSeedFromKeychain(walletAddress);
       if (!seed) {
         setStatus('Authentification annulée. Réessayez.');
         return;
       }
 
-      // Verify seed produces correct address
       const { address: derivedAddress } = walletFromSeed(seed);
-      if (derivedAddress !== addr) {
+      if (derivedAddress !== walletAddress) {
         setStatus('Erreur: seed ne correspond pas à l\'adresse');
         return;
       }
 
-      // Navigate to scanner
-      navigation.replace('Scanner', { address: addr });
+      navigation.replace('Scanner', { address: walletAddress });
     } catch (error) {
       console.error('Unlock error:', error);
       setStatus(`Erreur: ${error.message}`);
     }
-  }, [address, navigation]);
+  }, [navigation]);
 
-  const shortAddress = address
-    ? `${address.slice(0, 8)}...${address.slice(-6)}`
-    : '...';
+  const shortAddr = (addr) => `${addr.slice(0, 8)}...${addr.slice(-6)}`;
+
+  const selectedWallet = wallets[selectedIndex];
 
   return (
     <SafeAreaView style={styles.container}>
@@ -90,67 +90,80 @@ export default function UnlockScreen({ navigation }) {
       <View style={styles.content}>
         <Text style={styles.icon}>🔓</Text>
         <Text style={styles.title}>Déverrouiller</Text>
-        <Text style={styles.address}>{shortAddress}</Text>
 
-        <TouchableOpacity style={styles.button} onPress={() => unlock()}>
+        {wallets.length > 1 && (
+          <View style={styles.walletList}>
+            <Text style={styles.walletListLabel}>Choisissez un wallet :</Text>
+            <FlatList
+              data={wallets}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyExtractor={(item) => item.address}
+              renderItem={({ item, index }) => (
+                <TouchableOpacity
+                  style={[styles.walletChip, index === selectedIndex && styles.walletChipActive]}
+                  onPress={() => setSelectedIndex(index)}
+                >
+                  <Text style={[styles.walletChipText, index === selectedIndex && styles.walletChipTextActive]}>
+                    {item.label || shortAddr(item.address)}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            />
+          </View>
+        )}
+
+        {selectedWallet && (
+          <Text style={styles.address}>{shortAddr(selectedWallet.address)}</Text>
+        )}
+
+        <TouchableOpacity
+          style={styles.button}
+          onPress={() => selectedWallet && unlock(selectedWallet.address)}
+        >
           <Text style={styles.buttonIcon}>👆</Text>
           <Text style={styles.buttonText}>{biometricType}</Text>
         </TouchableOpacity>
 
         {status ? <Text style={styles.status}>{status}</Text> : null}
+
+        <TouchableOpacity
+          onPress={() => navigation.navigate('Settings')}
+          style={styles.settingsLink}
+        >
+          <Text style={styles.settingsText}>⚙️ Paramètres</Text>
+        </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0a0a0a',
-  },
+  container: { flex: 1, backgroundColor: '#0a0a0a' },
   content: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+    flex: 1, justifyContent: 'center', alignItems: 'center',
     paddingHorizontal: 20,
   },
-  icon: {
-    fontSize: 64,
-    marginBottom: 16,
+  icon: { fontSize: 64, marginBottom: 16 },
+  title: { fontSize: 22, fontWeight: '600', color: '#ffffff', marginBottom: 12 },
+  walletList: { width: '100%', marginBottom: 16 },
+  walletListLabel: { fontSize: 13, color: '#a0a0a0', marginBottom: 8, textAlign: 'center' },
+  walletChip: {
+    paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, marginHorizontal: 4,
+    backgroundColor: '#1a1a1a', borderWidth: 1, borderColor: '#2a2a2a',
   },
-  title: {
-    fontSize: 22,
-    fontWeight: '600',
-    color: '#ffffff',
-    marginBottom: 12,
-  },
-  address: {
-    fontFamily: 'Menlo',
-    fontSize: 16,
-    color: '#a0a0a0',
-    marginBottom: 32,
-  },
+  walletChipActive: { backgroundColor: '#c9a84c', borderColor: '#c9a84c' },
+  walletChipText: { fontFamily: 'Menlo', fontSize: 12, color: '#a0a0a0' },
+  walletChipTextActive: { color: '#0a0a0a' },
+  address: { fontFamily: 'Menlo', fontSize: 16, color: '#a0a0a0', marginBottom: 32 },
   button: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#c9a84c',
-    paddingHorizontal: 32,
-    paddingVertical: 20,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8, backgroundColor: '#c9a84c', paddingHorizontal: 32, paddingVertical: 20,
     borderRadius: 20,
   },
-  buttonIcon: {
-    fontSize: 24,
-  },
-  buttonText: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#0a0a0a',
-  },
-  status: {
-    marginTop: 16,
-    fontSize: 14,
-    color: '#a0a0a0',
-  },
+  buttonIcon: { fontSize: 24 },
+  buttonText: { fontSize: 18, fontWeight: '600', color: '#0a0a0a' },
+  status: { marginTop: 16, fontSize: 14, color: '#a0a0a0' },
+  settingsLink: { marginTop: 32, padding: 12 },
+  settingsText: { fontSize: 14, color: '#a0a0a0' },
 });

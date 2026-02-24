@@ -177,6 +177,21 @@ export function signTransaction(wallet, txJson) {
   };
 }
 
+/**
+ * Sign a challenge to prove wallet ownership (connect flow).
+ * No on-chain transaction — the signature proves the address.
+ * @param {Wallet} wallet
+ * @param {string} challengeHex - Hex challenge from the relay server
+ * @returns {{ signature: string, publicKey: string }}
+ */
+export function signChallenge(wallet, challengeHex) {
+  const signature = wallet.sign(challengeHex);
+  return {
+    signature,
+    publicKey: wallet.publicKey,
+  };
+}
+
 // ==========================================
 // VALIDATION
 // ==========================================
@@ -308,4 +323,21 @@ export function parseMemos(memos) {
       data: memo.MemoData ? convertHexToString(memo.MemoData) : '',
     };
   });
+}
+
+// ==========================================
+// MEMORY SECURITY
+// ==========================================
+
+/**
+ * Wipe the wallet from memory (clear references).
+ * Call this on lock/disconnect.
+ * @param {object} walletRef - Object containing { wallet } — will be nullified
+ */
+export function clearWalletFromMemory(walletRef) {
+  if (walletRef) {
+    walletRef.wallet = null;
+    walletRef.seed = null;
+    walletRef.mnemonic = null;
+  }
 }

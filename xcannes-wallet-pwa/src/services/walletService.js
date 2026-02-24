@@ -88,7 +88,6 @@ export function walletFromMnemonic(mnemonic) {
  */
 export function walletFromRFC1751Mnemonic(mnemonic) {
   const keyBytes = xrpl.rfc1751MnemonicToKey(mnemonic.trim());
-  const hexKey = Array.from(keyBytes).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   const seed = xrpl.encodeSeed(keyBytes, 'ed25519');
   const wallet = xrpl.Wallet.fromSeed(seed);
   return {

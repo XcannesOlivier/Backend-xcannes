@@ -14,6 +14,7 @@ import BackupScreen from '../screens/BackupScreen';
 import ImportScreen from '../screens/ImportScreen';
 import UnlockScreen from '../screens/UnlockScreen';
 import ScannerScreen from '../screens/ScannerScreen';
+import SettingsScreen from '../screens/SettingsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -36,6 +37,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Import" component={ImportScreen} />
         <Stack.Screen name="Unlock" component={UnlockScreen} />
         <Stack.Screen name="Scanner" component={ScannerScreen} />
+        <Stack.Screen name="Settings" component={SettingsScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

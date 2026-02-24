@@ -35,7 +35,7 @@ export default function WelcomeScreen({ navigation }) {
             style={styles.btnSecondary}
             onPress={() => navigation.navigate('Import')}
           >
-            <Text style={styles.btnSecondaryText}>Importer un seed existant</Text>
+            <Text style={styles.btnSecondaryText}>Importer un wallet existant</Text>
           </TouchableOpacity>
         </View>
 
