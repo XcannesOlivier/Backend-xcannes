@@ -1,0 +1,13 @@
+{
+  "name": "xcannes-wallet-pwa",
+  "version": "1.0.0",
+  "description": "Xcannes Wallet PWA — Non-custodial XRPL wallet with biometric auth",
+  "private": true,
+  "scripts": {
+    "dev": "npx serve public -l 4200 --cors",
+    "build": "echo 'Static PWA — no build step needed'",
+    "test": "echo 'Tests TBD'"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

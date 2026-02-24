@@ -5,7 +5,10 @@ const cors = require('cors');
 const { XummSdk } = require('xumm-sdk');
 const crypto = require('crypto');
 
+const path = require('path');
 const { xrplRequest, xrplRequestOnServer } = require('./xrplClient');
+const walletRelay = require('../xcannes-wallet-pwa/relay/walletRelayRouter');
+const { publish } = require('../utils/cacheClient');
 const {
   normalizeXrplCurrency,
   xrplDateToJsDate,
@@ -597,6 +600,50 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+// ─── Xcannes Wallet Relay ────────────────────────────────────────────────────
+// Mount the relay router (challenge / connect / sign / status)
+app.use('/wallet-relay', walletRelay);
+
+// Wire XRPL transaction submission into the relay
+walletRelay.setXrplSubmitter(async (tx_blob) => {
+  const result = await xrplRequestOnServer(XRPL_NETWORK, {
+    command: 'submit',
+    tx_blob,
+  });
+  return result;
+});
+
+// Wire WebSocket push notifications via Redis pub/sub
+// websocketEnhanced.js subscribes to 'wallet-relay:event' channel
+walletRelay.setWebSocketNotifier(async (challengeId, eventType, data) => {
+  try {
+    await publish('wallet-relay:event', {
+      type: 'wallet-relay',
+      challengeId,
+      eventType,
+      data,
+      timestamp: Date.now(),
+    });
+  } catch (err) {
+    console.warn('[wallet-relay] Redis publish failed:', err.message);
+  }
+});
+
+// Serve PWA static files at /wallet-app
+// Serve both /public (html, manifest, sw, icons) and /src (js, css) under same path
+const pwaRoot = path.resolve(__dirname, '../xcannes-wallet-pwa');
+app.use('/wallet-app', express.static(
+  path.join(pwaRoot, 'public'),
+  { maxAge: '1h', index: 'index.html' }
+));
+app.use('/wallet-app/src', express.static(
+  path.join(pwaRoot, 'src'),
+  { maxAge: '1h' }
+));
+
+console.log('✅ Wallet Relay monté sur /wallet-relay');
+console.log('✅ Wallet PWA servi sur /wallet-app');
 
 app.use('/api/v1', async (req, res, next) => {
   try {
@@ -2447,6 +2494,9 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`   GET /xumm/check?uuid=...`);
   console.log(`   POST /xumm/sign`);
   console.log(`   GET /xumm/balance?address=rXXXX`);
+  console.log(`   POST /wallet-relay/challenge`);
+  console.log(`   GET /wallet-relay/status/:id`);
+  console.log(`   GET /wallet-app/ (PWA)`);
 });
 
 process.on('SIGINT', () => {

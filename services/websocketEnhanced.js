@@ -466,6 +466,24 @@ hydrateCacheFromRedis()
 subscribeToCacheUpdates();
 subscribeToPythPrices();
 
+// ─── Wallet Relay events (from apiServer via Redis pub/sub) ───
+// The relay router publishes signed/completed events, we broadcast
+// them to the desktop client watching the challengeId channel.
+redisSubscriberControllers.push(createResilientSubscriber('wallet-relay:event', (payload) => {
+  if (!payload || payload.type !== 'wallet-relay') return;
+  const { challengeId, eventType, data } = payload;
+  if (!challengeId) return;
+  const channel = `wallet-relay:${challengeId}`;
+  broadcastToChannel(channel, {
+    type: 'wallet-relay',
+    event: eventType,
+    challengeId,
+    ...(data || {}),
+  });
+  wsDebugLog(`[WalletRelay] 📡 ${eventType} → ${channel}`);
+}, { label: 'wallet-relay' }));
+console.log('🔔 Wallet Relay subscriber Redis activé');
+
 // ✅ Démarrer le broadcast EOD Summary agrégé
 startEodSummaryBroadcast();
 
