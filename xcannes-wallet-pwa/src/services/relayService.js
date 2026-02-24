@@ -51,6 +51,7 @@ export async function fetchChallenge(challengeId) {
   const response = await fetch(`${relayBaseUrl}/wallet-relay/challenge/${challengeId}`, {
     method: 'GET',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(15000),
   });
 
   if (!response.ok) {
@@ -79,6 +80,7 @@ export async function submitConnect(challengeId, proof) {
       publicKey: proof.publicKey,
       signature: proof.signature,
     }),
+    signal: AbortSignal.timeout(15000),
   });
 
   if (!response.ok) {
@@ -106,6 +108,7 @@ export async function submitTransaction(challengeId, signedTx) {
       hash: signedTx.hash,
       address: signedTx.address,
     }),
+    signal: AbortSignal.timeout(15000),
   });
 
   if (!response.ok) {

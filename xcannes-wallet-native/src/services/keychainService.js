@@ -163,11 +163,12 @@ export async function getWalletList() {
  * Add a wallet address to the list.
  * @param {string} address
  * @param {string} [label]
+ * @param {string} [type='seed'] - Secret format: 'seed' | 'bip39' | 'rfc1751' | 'secret'
  */
-export async function addWalletToList(address, label = null) {
+export async function addWalletToList(address, label = null, type = 'seed') {
   const wallets = await getWalletList();
   if (!wallets.find(w => w.address === address)) {
-    wallets.push({ address, label, createdAt: Date.now() });
+    wallets.push({ address, label, type, createdAt: Date.now() });
     await saveWalletList(wallets);
   }
 }

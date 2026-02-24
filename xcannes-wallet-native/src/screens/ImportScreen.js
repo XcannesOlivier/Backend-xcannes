@@ -109,7 +109,7 @@ export default function ImportScreen({ navigation }) {
         return;
       }
 
-      await addWalletToList(address);
+      await addWalletToList(address, null, currentFormat.key);
       setInput('');
       navigation.replace('Unlock');
     } catch (error) {

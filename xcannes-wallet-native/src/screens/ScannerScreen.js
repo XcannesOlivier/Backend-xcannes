@@ -21,7 +21,7 @@ import {
   useCodeScanner,
 } from 'react-native-vision-camera';
 
-import { walletFromSeed, signTransaction, signChallenge, clearWalletFromMemory } from '../services/walletService';
+import { walletFromSeed, walletFromMnemonic, walletFromRFC1751Mnemonic, walletFromSecretNumbers, signTransaction, signChallenge, clearWalletFromMemory } from '../services/walletService';
 import { getSeedFromKeychain } from '../services/keychainService';
 import { fetchChallenge, submitConnect, submitTransaction } from '../services/relayService';
 import { promptBiometric } from '../services/biometricService';
@@ -62,8 +62,18 @@ function parseQRCode(rawQR) {
   return null;
 }
 
+function restoreByType(secret, type) {
+  switch (type) {
+    case 'bip39':   return walletFromMnemonic(secret);
+    case 'rfc1751': return walletFromRFC1751Mnemonic(secret);
+    case 'secret':  return walletFromSecretNumbers(secret);
+    case 'seed':
+    default:        return walletFromSeed(secret);
+  }
+}
+
 export default function ScannerScreen({ navigation, route }) {
-  const { address } = route.params;
+  const { address, walletType } = route.params;
   const [status, setStatus] = useState('Scannez le QR code');
   const [processing, setProcessing] = useState(false);
   const [cameraActive, setCameraActive] = useState(true);
@@ -118,7 +128,7 @@ export default function ScannerScreen({ navigation, route }) {
           return;
         }
 
-        const { wallet, publicKey } = walletFromSeed(seed);
+        const { wallet, publicKey } = restoreByType(seed, walletType);
 
         const challengeHex = challenge.challenge || challengeId;
         const { signature } = signChallenge(wallet, challengeHex);
@@ -150,7 +160,7 @@ export default function ScannerScreen({ navigation, route }) {
         }
 
         setStatus('Signature en cours...');
-        const { wallet } = walletFromSeed(seed);
+        const { wallet } = restoreByType(seed, walletType);
         const { tx_blob, hash } = signTransaction(wallet, challenge.txjson);
 
         setStatus('Envoi de la transaction...');

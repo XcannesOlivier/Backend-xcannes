@@ -18,7 +18,7 @@ import {
 
 import { getWalletList, getSeedFromKeychain } from '../services/keychainService';
 import { checkBiometricAvailability } from '../services/biometricService';
-import { walletFromSeed } from '../services/walletService';
+import { walletFromSeed, walletFromMnemonic, walletFromRFC1751Mnemonic, walletFromSecretNumbers } from '../services/walletService';
 import { setRelayUrl } from '../services/relayService';
 import { getSettings } from '../services/settingsService';
 
@@ -52,28 +52,38 @@ export default function UnlockScreen({ navigation }) {
     if (bio.isFaceId) setBiometricType('Face ID');
     else if (bio.isTouchId) setBiometricType('Touch ID');
 
-    setTimeout(() => unlock(list[list.length - 1].address), 500);
+    setTimeout(() => unlock(list[list.length - 1].address, list[list.length - 1].type), 500);
   };
 
-  const unlock = useCallback(async (walletAddress) => {
+  const restoreByType = (secret, type) => {
+    switch (type) {
+      case 'bip39':   return walletFromMnemonic(secret);
+      case 'rfc1751': return walletFromRFC1751Mnemonic(secret);
+      case 'secret':  return walletFromSecretNumbers(secret);
+      case 'seed':
+      default:        return walletFromSeed(secret);
+    }
+  };
+
+  const unlock = useCallback(async (walletAddress, walletType) => {
     if (!walletAddress) return;
 
     try {
       setStatus('Authentification...');
 
-      const seed = await getSeedFromKeychain(walletAddress);
-      if (!seed) {
+      const secret = await getSeedFromKeychain(walletAddress);
+      if (!secret) {
         setStatus('Authentification annulée. Réessayez.');
         return;
       }
 
-      const { address: derivedAddress } = walletFromSeed(seed);
-      if (derivedAddress !== walletAddress) {
-        setStatus('Erreur: seed ne correspond pas à l\'adresse');
+      const result = restoreByType(secret, walletType || 'seed');
+      if (result.address !== walletAddress) {
+        setStatus('Erreur: clé ne correspond pas \u00e0 l\'adresse');
         return;
       }
 
-      navigation.replace('Scanner', { address: walletAddress });
+      navigation.replace('Scanner', { address: walletAddress, walletType: walletType || 'seed' });
     } catch (error) {
       console.error('Unlock error:', error);
       setStatus(`Erreur: ${error.message}`);
@@ -119,7 +129,7 @@ export default function UnlockScreen({ navigation }) {
 
         <TouchableOpacity
           style={styles.button}
-          onPress={() => selectedWallet && unlock(selectedWallet.address)}
+          onPress={() => selectedWallet && unlock(selectedWallet.address, selectedWallet.type)}
         >
           <Text style={styles.buttonIcon}>👆</Text>
           <Text style={styles.buttonText}>{biometricType}</Text>

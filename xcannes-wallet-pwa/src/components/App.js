@@ -349,14 +349,15 @@ async function handleQRScanned(rawQR, statusEl) {
 async function handleConnect(challenge, statusEl) {
   updateStatus(statusEl, 'Connexion en cours...');
 
-  // For connect, we just prove we own the address
-  const proof = {
+  // Sign the challenge to cryptographically prove wallet ownership
+  const challengeHex = challenge.challenge || challenge.challengeId;
+  const { signature } = signChallenge(currentWallet.wallet, challengeHex);
+
+  await submitConnect(challenge.challengeId, {
     address: currentWallet.address,
     publicKey: currentWallet.publicKey,
-    signature: '', // Connect doesn't need a crypto signature — the WebAuthn already proved presence
-  };
-
-  await submitConnect(challenge.challengeId, proof);
+    signature,
+  });
 
   showSuccess('Connecté !', `Wallet ${currentWallet.address.slice(0, 8)}... relié à Xcannes.`);
 

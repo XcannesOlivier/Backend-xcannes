@@ -13,6 +13,9 @@
 const RP_NAME = 'Xcannes Wallet';
 const RP_ID_DEFAULT = 'xcannes.com'; // Must match the domain serving the PWA
 
+// Fixed PRF input — the output is already unique per credential
+const PRF_SALT = new TextEncoder().encode('xcannes-wallet-prf-v1');
+
 /**
  * Get the Relying Party ID from the current origin.
  * In production: xcannes.com (or wallet.xcannes.com)
@@ -104,18 +107,24 @@ export async function registerBiometric(walletAddress) {
       },
       timeout: 60000,
       attestation: 'none', // No attestation needed — we don't send to server
+      extensions: { prf: {} }, // Enable PRF for deterministic key derivation
     },
   });
 
   const credentialId = arrayBufferToBase64(credential.rawId);
-  
-  // The attestation response signature — used as entropy for key derivation
-  // We do an immediate assertion to get a proper signature
+
+  // Verify PRF support (required for AES key derivation)
+  const prfEnabled = credential.getClientExtensionResults()?.prf?.enabled;
+  if (!prfEnabled) {
+    throw new Error('PRF non supporté. Utilisez Chrome 116+, Safari 18+ ou Edge 116+.');
+  }
+
+  // Get first PRF output via assertion (deterministic secret)
   const assertion = await authenticateWithCredential(credentialId);
 
   return {
     credentialId,
-    signature: assertion.signature,
+    signature: assertion.prfOutput, // Deterministic — safe for AES key derivation
   };
 }
 
@@ -141,12 +150,21 @@ export async function authenticateWithCredential(credentialId) {
       ],
       userVerification: 'required', // Always require Face ID / Touch ID
       timeout: 60000,
+      extensions: {
+        prf: { eval: { first: PRF_SALT } }, // Deterministic secret derivation
+      },
     },
   });
+
+  const prfOutput = assertion.getClientExtensionResults()?.prf?.results?.first;
+  if (!prfOutput) {
+    throw new Error('Échec PRF. Le navigateur n\'a pas retourné de secret déterministe.');
+  }
 
   return {
     signature: assertion.response.signature,
     authenticatorData: assertion.response.authenticatorData,
+    prfOutput,
   };
 }
 
@@ -159,7 +177,7 @@ export async function authenticateWithCredential(credentialId) {
  */
 export async function promptBiometric(credentialId) {
   const result = await authenticateWithCredential(credentialId);
-  return result.signature;
+  return result.prfOutput; // Deterministic secret for AES key derivation
 }
 
 // --- Base64 helpers (duplicated from cryptoService for module independence) ---

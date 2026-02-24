@@ -13,16 +13,16 @@ const SALT_LENGTH = 16;
 const PBKDF2_ITERATIONS = 310000; // OWASP 2023 recommendation
 
 /**
- * Generate a random encryption key from WebAuthn credential.
- * The WebAuthn assertion response contains a signature that we use as
- * high-entropy input to derive an AES key via PBKDF2.
+ * Derive an AES-256-GCM key from WebAuthn PRF output.
+ * The PRF extension produces a deterministic secret per credential,
+ * which we feed into PBKDF2 as high-entropy key material.
  *
- * @param {ArrayBuffer} webauthnSignature - The signature from WebAuthn assertion
+ * @param {ArrayBuffer} webauthnSignature - PRF output from WebAuthn assertion
  * @param {Uint8Array} salt - Stored salt (generated at wallet creation)
  * @returns {Promise<CryptoKey>} AES-256-GCM key
  */
 export async function deriveKeyFromWebAuthn(webauthnSignature, salt) {
-  // Import the WebAuthn signature as raw key material for PBKDF2
+  // Import the PRF output as raw key material for PBKDF2
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
     webauthnSignature,

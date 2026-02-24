@@ -180,10 +180,25 @@ export function signTransaction(wallet, txJson) {
  * @returns {{ signature: string, publicKey: string }}
  */
 export function signChallenge(wallet, challengeHex) {
-  // Sign the challenge bytes to prove wallet ownership
-  const signature = wallet.sign(challengeHex);
+  // Proof of ownership via a non-broadcastable pseudo-transaction.
+  // The challenge is embedded in a Memo. Verifiable with xrpl.verifySignature().
+  const pseudoTx = {
+    TransactionType: 'Payment',
+    Account: wallet.classicAddress,
+    Destination: wallet.classicAddress,
+    Amount: '1',
+    Fee: '0',
+    Sequence: 0,
+    Memos: [{
+      Memo: {
+        MemoData: xrpl.convertStringToHex(challengeHex),
+        MemoType: xrpl.convertStringToHex('xcannes/challenge'),
+      }
+    }],
+  };
+  const signed = wallet.sign(pseudoTx);
   return {
-    signature,
+    signature: signed.tx_blob,
     publicKey: wallet.publicKey,
   };
 }
