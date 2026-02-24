@@ -12,9 +12,40 @@ import { saveWallet, getLastUsedWallet, hasWallets, getAllWallets, deleteWallet 
 import { createQRScanner, parseQRCode } from '../services/qrService.js';
 import { setRelayUrl, fetchChallenge, submitConnect, submitTransaction, pingRelay } from '../services/relayService.js';
 
+// --- Production: silence console to prevent info leaks ---
+if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+  console.error = () => {};
+  console.log = () => {};
+  console.warn = () => {};
+}
+
 // --- State ---
 let currentWallet = null;  // { address, wallet (xrpl instance), publicKey }
 let isUnlocked = false;
+
+// --- Auto-lock ---
+const AUTO_LOCK_MS = 5 * 60 * 1000; // 5 minutes
+let inactivityTimer = null;
+
+function resetInactivityTimer() {
+  if (inactivityTimer) clearTimeout(inactivityTimer);
+  if (!isUnlocked) return;
+  inactivityTimer = setTimeout(() => {
+    if (isUnlocked) lockWallet();
+  }, AUTO_LOCK_MS);
+}
+
+// Lock immediately when app goes to background (tab hidden / app switch)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && isUnlocked) {
+    lockWallet();
+  }
+});
+
+// Reset timer on any user interaction
+['touchstart', 'mousedown', 'keydown', 'scroll'].forEach(evt => {
+  document.addEventListener(evt, resetInactivityTimer, { passive: true });
+});
 
 // --- Config ---
 // Auto-detect relay URL: same host as the page, port 3001 (apiServer)
@@ -262,6 +293,7 @@ async function unlockWallet() {
     updateStatus(statusEl, '');
     showScreen('scanner');
     setupScannerScreen();
+    resetInactivityTimer(); // Start auto-lock timer
 
   } catch (err) {
     console.error('Unlock error:', err);
@@ -435,6 +467,7 @@ async function handleSign(challenge, statusEl) {
 // ==========================================
 
 function lockWallet() {
+  if (inactivityTimer) clearTimeout(inactivityTimer);
   if (currentWallet) {
     clearWalletFromMemory(currentWallet);
     currentWallet = null;

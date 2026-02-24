@@ -14,6 +14,7 @@ import {
   Alert,
   SafeAreaView,
   StatusBar,
+  AppState,
 } from 'react-native';
 import {
   Camera,
@@ -80,6 +81,32 @@ export default function ScannerScreen({ navigation, route }) {
   const processingRef = useRef(false);
 
   const device = useCameraDevice('back');
+  const appState = useRef(AppState.currentState);
+  const inactivityTimer = useRef(null);
+
+  const AUTO_LOCK_MS = 5 * 60 * 1000; // 5 minutes
+
+  // Lock when app goes to background (swipe away / switch app)
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (appState.current === 'active' && nextState.match(/inactive|background/)) {
+        handleLock();
+      }
+      appState.current = nextState;
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Auto-lock after 5 min of inactivity
+  const resetInactivityTimer = useCallback(() => {
+    if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
+    inactivityTimer.current = setTimeout(() => handleLock(), AUTO_LOCK_MS);
+  }, []);
+
+  useEffect(() => {
+    resetInactivityTimer();
+    return () => { if (inactivityTimer.current) clearTimeout(inactivityTimer.current); };
+  }, [resetInactivityTimer]);
 
   // Request camera permission on mount
   useEffect(() => {
