@@ -15,10 +15,12 @@
 - Contexte: wallet deja cree et connecte a Xcannes.
 
 1) Activer le wallet XRP si inactif (reserve requise).
-2) Activer RLUSD si la trustline manque.
-3) Nommer le wallet (memo wallet_label, 1 RLUSD).
+2) Activer RLUSD et nommer le wallet en une seule etape (TrustSet + memo wallet_label, gratuit).
+   - Lors de l activation de la trustline RLUSD, un formulaire demande le nom du wallet et (optionnellement) une devise par defaut.
+   - Le memo wallet_label est attache a la transaction TrustSet elle-meme.
    - Le premier nom est definitif sur Xcannes.
-4) Activer une ligne locale (memo currency_line/activate, 1 RLUSD).
+   - Fallback: si la trustline RLUSD a ete activee hors Xcannes (pas de memo), un self-payment de 1 drop XRP porte le memo wallet_label.
+4) Activer une ligne locale (gratuit — auto-activation lors de la première conversion, ou memo currency_line/activate avec 1 drop XRP).
 5) Utiliser envoyer / payer / recevoir (voir sections 6 a 9).
 6) Consulter les releves et l onglet XRPL (voir section "Logique des releves").
 
@@ -44,27 +46,30 @@ Une fois le wallet connecté à Xcannes, une étape est nécessaire lors de la p
 
 Lors de la premiere connexion au wallet XCANNES, l utilisateur doit:
 - Activer le wallet avec la reserve XRP obligatoire.
-- Disposer de RLUSD pour choisir un nom de wallet.
+- Activer la trustline RLUSD — le nommage du wallet se fait en meme temps (gratuit, via le memo de la TrustSet).
 
 Cette étape n’apparaît qu’une seule fois, lors de la première connexion.
 
 Si un nom a déjà été choisi auparavant, aucune action n’est demandée lors des connexions suivantes.
 
-En haut de l’interface du wallet, une section affiche l’identifiant du wallet, avec une option « Renommer ».
+Lors de l activation de la trustline RLUSD, un formulaire s affiche avant la signature:
+- L utilisateur saisit un nom pour son wallet (1 ou 2 mots, 7 lettres max par mot, A-Z uniquement).
+- Il peut optionnellement choisir une devise par defaut (EUR, USD, GBP, CHF, CAD, JPY, AUD).
 
-L’utilisateur clique sur « Renommer ».
+Il valide le formulaire.
 
-Il saisit un nom pour son wallet, compose d’un ou deux mots maximum, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni de caracteres speciaux). Majuscules et minuscules acceptees.
+Xcannes genere alors la transaction TrustSet (activation trustline RLUSD) avec, dans le memo, le nom du wallet choisi et la devise par defaut.
+L utilisateur signe dans Xaman. Le nommage est gratuit : aucun paiement supplementaire n est requis.
 
-Il valide le nom choisi.
-
-Après validation, Xcannes génère automatiquement une transaction préremplie, d’un montant de 1 RLUSD (équivalent à 1 dollar).
-L’utilisateur valide cette transaction.
-
-Cette transaction est enregistrée sur la blockchain et contient, dans son memo, le nom du wallet choisi.
-La transaction est envoyee vers le wallet de gestion XCANNES.
+Cette transaction est enregistree sur la blockchain et contient, dans son memo, le nom du wallet choisi.
 Cela permet d avoir une preuve on-chain du nom attribue au wallet et de la validation associee.
-Cette transaction apparait dans le releve RLUSD comme une operation de nommage (debit 1 RLUSD).
+
+#### Fallback: nommage hors activation RLUSD
+Si l utilisateur a active sa trustline RLUSD en dehors de Xcannes (sans memo), le site detecte l absence de nom.
+Un formulaire de nommage est alors propose.
+Xcannes genere un self-payment de 1 drop XRP (vers l adresse du wallet elle-meme) portant le memo wallet_label.
+Ce self-payment est gratuit (1 drop = cout negligeable) et sert uniquement de preuve on-chain.
+
 Note: les schemas/version des memos XRPL sont centralises dans `utils/xcannesMemoSchemas.js`
 (builders front dans `Xcannes-/src/utils/xrplMemo.js`) pour eviter les hardcodes.
 
@@ -134,50 +139,31 @@ Ces messages guident l’utilisateur pour activer les éléments nécessaires à
 - Les transactions XRPL (avec ou sans memo) apparaissent dans le meme releve.
 - Pour XRP/RLUSD, les paiements XRPL sont affiches meme si un memo XCANNES est present.
 - Les doublons XRPL sont filtres: une transaction = une ligne.
-- La transaction de nommage (wallet_label, 1 RLUSD) apparait dans le releve RLUSD.
+- Le nommage (wallet_label) est gratuit : il est porte par le memo de la TrustSet RLUSD (ou par un self-payment 1 drop XRP en fallback). Aucun debit RLUSD n apparait pour les nouveaux nommages.
 - Les compteurs "Tous / Credits / Debits / Conversions" refletent la periode selectionnee.
 - L onglet XRPL (ledger) est l entree unique pour l historique XRPL.
 - Cache releves: TTL court (60s) + bouton "recharger" cote wallet.
 - Aucune logique "pending": pas d attente, pas d etat pending.
 - Le bloc "Activite recente" a ete retire du releve global.
 
-### 4. Activation et suppression des lignes de comptes
+### 4. Activation des lignes de comptes
 
-Depuis le wallet Xcannes, l’utilisateur peut activer ou supprimer des lignes de comptes (devises).
+Depuis le wallet Xcannes, l utilisateur peut activer des lignes de comptes (devises).
+L activation est desormais GRATUITE.
 
 #### Activation d une ligne de compte
 
-L’utilisateur ouvre le modal de gestion des lignes de comptes.
+L activation se fait automatiquement lors de la premiere conversion vers la devise concernee.
+Le backend active aussi la ligne automatiquement quand du RLUSD y est alloue via une conversion.
 
-Il sélectionne la devise souhaitée dans un menu déroulant.
+Si besoin, un memo currency_line/activate peut etre envoye avec 1 drop XRP (self-payment).
 
-Il clique sur « Activer la ligne de compte ».
+La ligne de compte apparait alors dans les lignes de comptes du wallet.
 
-Xcannes génère alors une transaction préremplie de 1 RLUSD.
-Dans le mémo de la transaction, est indiqué le nom de la devise que l’utilisateur souhaite activer (par exemple EUR).
+#### Note: suppression retiree
 
-Après validation dans l’application Xaman:
-La transaction est envoyée au wallet de gestion Xcannes.
-
-La ligne de compte est considérée comme activée.
-
-Elle apparaît automatiquement dans les lignes de comptes du wallet.
-
-#### Suppression d une ligne de compte
-
-L’utilisateur peut supprimer une ligne de compte depuis l’option « Supprimer la ligne de compte ».
-
-La suppression est possible uniquement si le solde de la ligne est à zéro (aucun montant détenu sur cette devise).
-
-L’utilisateur confirme la suppression.
-
-Xcannes génère alors une transaction préremplie de 1 RLUSD, dont le mémo indique la ligne de compte supprimée.
-Après validation, la ligne de compte est retirée du wallet.
-
-#### Regle de validite
-
-Comme pour le nom du wallet, la dernière transaction validée fait foi.
-En cas d’activations et de suppressions successives, l’état final de la ligne de compte dépend de la transaction la plus récente, selon la date enregistrée sur la blockchain.
+La suppression des lignes de comptes a ete retiree de l interface et du backend.
+Une fois activee, une ligne reste active definitivement.
 
 ### 5. Conversion entre lignes de comptes
 
@@ -398,12 +384,12 @@ Les relevés offrent ainsi une lecture claire et structurée de l’historique d
 7b) En arriere-plan, le site lance un rebuild complet du releve (full replay) et le met en cache localStorage pour accelerer les ecrans.
 8) Si tu signes sur mobile, Xaman ouvre le lien de retour sur le telephone, donc le wallet peut se connecter aussi sur mobile (normal aujourd hui). Pour eviter ca plus tard: ne pas envoyer de return_url pour les connexions lancees depuis desktop, ou ignorer le ticket sur mobile.
 9) Activation XRP (etat actuel): si le wallet n est pas active, un message d activation est affiche dans la ligne XRP ("reserve minimale de 1 XRP" + bouton Activer), et certaines actions sont bloquees (ex: lignes de devises). Souhait: bloquer tout sauf le modal achat/vente fiat tant que le wallet n est pas active.
-10) Nom du wallet obligatoire: deja en place, si aucun nom n est trouve, le site force l edition du nom et bloque les actions. Regle: 2 mots max, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni caracteres speciaux). A faire: bloquer absolument tout (sauf achat/vente fiat) tant que le nom n est pas defini. Exemple de memo envoye lors du nommage: { xcannes: "wallet_label", schema: "xcannes-wallet-label-v1", v: 1, label: "MON WALLET" }.
-11) Activation ligne de compte (detail): l utilisateur ouvre "Currency lines", choisit une devise, puis clique "Activer". Le site verifie que le wallet est active et que la trustline RLUSD existe. Ensuite il prepare un paiement de 1 RLUSD vers le wallet XCANNES avec un memo "currency_line / activate". L utilisateur signe dans Xaman. Le serveur verifie la signature et la transaction, puis cree la ligne. Le site recharge et affiche la ligne active. (Le memo sert de preuve on-chain.) Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "activate", currencyCode: "EUR" }.
-12) Suppression ligne de compte (detail): l utilisateur clique "Supprimer" sur une ligne. Si la ligne n est pas a zero, la suppression est refusee. Le site demande confirmation, puis prepare un paiement de 1 RLUSD vers le wallet XCANNES avec un memo "currency_line / delete". L utilisateur signe dans Xaman. Le serveur verifie la signature et la transaction, puis marque la ligne supprimee. Le site recharge et la ligne disparait. (Le memo sert de preuve on-chain.) Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "delete", currencyCode: "EUR" }.
+10) Nom du wallet obligatoire: deja en place, si aucun nom n est trouve, le site force l edition du nom et bloque les actions. Regle: 2 mots max, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni caracteres speciaux). A faire: bloquer absolument tout (sauf achat/vente fiat) tant que le nom n est pas defini. Le nommage est desormais gratuit et integre a l activation de la trustline RLUSD (memo wallet_label sur la TrustSet). Fallback: si trustline activee hors Xcannes, self-payment 1 drop XRP avec memo. Exemple de memo: { xcannes: "wallet_label", schema: "xcannes-wallet-label-v1", v: 1, label: "MON WALLET", defaultCurrency: "EUR" }.
+11) Activation ligne de compte (detail): l activation est désormais GRATUITE. L utilisateur clique "Activer" sur une devise, le site propose d ouvrir le convertisseur. La ligne s active automatiquement lors de la première conversion vers cette devise. Si besoin, un memo currency_line/activate peut être envoyé avec 1 drop XRP (self-payment). Le backend active aussi la ligne automatiquement quand du RLUSD y est alloué via une conversion. Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "activate", currencyCode: "EUR" }.
+12) Suppression ligne de compte: RETIREE. La suppression des lignes de comptes a ete supprimee de l interface et du backend. Une fois activee, une ligne reste active definitivement.
 Note: les schemas/version des memos sont centralises dans `utils/xcannesMemoSchemas.js`
 (builders front dans `Xcannes-/src/utils/xrplMemo.js`) pour eviter les hardcodes.
-13) Activation trustline XRPL (RLUSD, RLUSD, autres): si une trustline manque, l utilisateur clique "Activer". Le site demande confirmation puis prepare une transaction XRPL "TrustSet" (currency + issuer). L utilisateur signe dans Xaman. Apres signature, le site rafraichit le solde et la trustline apparait. (Si l issuer n est pas connu dans la config, on bloque.)
+13) Activation trustline XRPL (RLUSD, RLUSD, autres): si une trustline manque, l utilisateur clique "Activer". Pour RLUSD, un formulaire collecte le nom du wallet + devise par defaut AVANT la signature. Le site prepare une transaction XRPL "TrustSet" (currency + issuer) avec, pour RLUSD, un memo wallet_label attache. L utilisateur signe dans Xaman. Apres signature, le site rafraichit le solde et la trustline apparait. (Si l issuer n est pas connu dans la config, on bloque.)
 14) Mode sans DB (100% on-chain): voir la section "Moteur on-chain (replay)".
 
 
@@ -505,7 +491,9 @@ Exemple MemoData (JSON avant encodage hex):
 ### Types de memos (payload JSON)
 1) wallet_label
    - schema: "xcannes-wallet-label-v1"
-   - champs: { label }
+   - champs: { label, defaultCurrency? }
+   - defaultCurrency est optionnel (code devise normalise, ex: "EUR", "USD")
+   - Porte par le memo de la TrustSet RLUSD (gratuit) ou par un self-payment 1 drop XRP (fallback)
 2) currency_line
    - schema: "xcannes-currency-line-v1"
    - champs: { action: "activate" | "delete", currencyCode }
@@ -599,8 +587,9 @@ Exemple MemoData (JSON avant encodage hex):
 
 ### Regles d application (precises)
 - wallet_label:
-  - le dernier memo gagne (label = payload.label)
-  - genere un mouvement RLUSD "WALLET_LABEL" (debit 1 RLUSD) visible dans le releve RLUSD
+  - le dernier memo gagne (label = payload.label, defaultCurrency = payload.defaultCurrency si present)
+  - si porte par un paiement RLUSD > 0 (ancien flow): genere un mouvement RLUSD "WALLET_LABEL" (debit) visible dans le releve RLUSD (backward compat)
+  - si porte par une TrustSet ou un self-payment 1 drop XRP (nouveau flow): aucun debit RLUSD, nommage gratuit
 
 - lastLedgerIndex / lastTxHash (par ligne):
   - mis a jour uniquement quand la ligne change d etat:

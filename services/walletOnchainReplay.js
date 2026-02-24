@@ -187,6 +187,7 @@ function createReplayState() {
     walletLabelLedgerIndex: null,
     walletLabelTxHash: null,
     walletLabelUpdatedAt: null,
+    defaultCurrency: null,
     lines: new Map(),
     seenTx: new Set(),
     totalConversionFeesRlusd: 0,
@@ -235,17 +236,22 @@ function applyWalletLabelMemo(state, payload, meta = {}, options = {}) {
   if (meta?.createdAt) {
     state.walletLabelUpdatedAt = meta.createdAt;
   }
+  // Optional default currency (may come from TrustSet setup memo)
+  const defaultCurrency = normalizeCurrencyCode(payload?.defaultCurrency);
+  if (defaultCurrency) {
+    state.defaultCurrency = defaultCurrency;
+  }
+  // Fee emission: only emit if the transaction actually carried RLUSD (backward compat).
+  // New flow (TrustSet or 1-drop self-payment) has amountRlusd = 0 or null → no fee.
   const direction = String(meta?.direction || '').trim().toLowerCase();
-  const shouldEmitFee = !hadLabel && (!direction || direction === 'send');
+  const amountRlusd = Number.isFinite(Number(meta?.amountRlusd)) ? Number(meta.amountRlusd) : 0;
+  const shouldEmitFee = !hadLabel && amountRlusd > 0 && (!direction || direction === 'send');
   if (shouldEmitFee && typeof options.emitMovement === 'function') {
-    const amount = Number.isFinite(Number(meta?.amountRlusd))
-      ? Number(meta.amountRlusd)
-      : WALLET_LABEL_FEE_RLUSD;
     const movement = buildMovement({
       kind: 'WALLET_LABEL',
       fromCurrencyCode: 'RLUSD',
       toCurrencyCode: 'XCANNES',
-      amountRlusd: amount,
+      amountRlusd,
       fxRate: null,
       fxSource: null,
       note: null,
@@ -306,6 +312,10 @@ function adjustLineAllocation(state, currencyCode, delta, meta = {}, options = {
   const safeCurrent = Number.isFinite(current) ? current : 0;
   const next = roundRlusd(safeCurrent + delta);
   line.allocatedRlusd = Number.isFinite(next) ? Math.max(0, next) : safeCurrent;
+  // Auto-activate line when RLUSD is allocated (free activation via conversion)
+  if (line.allocatedRlusd > 0 && !line.active) {
+    line.active = true;
+  }
   line.lastLedgerIndex = Number.isFinite(meta?.ledgerIndex)
     ? meta.ledgerIndex
     : line.lastLedgerIndex;

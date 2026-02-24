@@ -40,7 +40,8 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 - RLUSD est la reference de valeur; les devises locales sont des allocations RLUSD.
 - XRP requiert une reserve d activation; option 1.40 XRP possible pour couvrir activation + trustlines RLUSD/XRP.
 - Trustlines XRPL pour RLUSD/XRP et autres actifs on-chain.
-- Nom du wallet et gestion des lignes (activation/suppression) traces on-chain via paiement RLUSD + memo.
+- Nom du wallet: gratuit, integre au memo de la TrustSet RLUSD (ou fallback 1-drop XRP). Devise par defaut optionnelle.
+- Activation des lignes: gratuite (auto-activation lors de la premiere conversion, ou memo 1 drop XRP). Suppression retiree.
 - Conversions internes: debit/credit des allocations RLUSD + paiement des frais (1 %) avec memo (trace XRPL + organisation du wallet XCANNES).
 
 ### Objectif
@@ -160,7 +161,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - XCANNES ne preleve pas de frais separes: le cout est un frais de conversion fixe.
 - Frais de conversion: 1 % quelle que soit la devise.
 - Conversions FX et paiements avec conversion: 1 % preleve en RLUSD et envoye on-chain vers un wallet XCANNES.
-- Activation d une nouvelle devise: paiement unique en rlusd (1 rlusd), paye on-chain sur le wallet de l'entreprise xcannes.
+- Activation d une nouvelle devise: gratuite (auto-activation lors de la premiere conversion vers cette devise, hors frais reseau XRPL).
 - Validation: si une demande de paiement est reglee dans une devise non detenue (ou solde insuffisant), 2 signatures peuvent etre demandees (frais de conversion vers XCANNES puis paiement principal).
 - Sources de taux: Pyth quand disponible, sinon FX EOD (1x/jour); le weekend, les prix temps reel peuvent ne pas etre disponibles.
 - XRPL est la source de verite des soldes; allocations totales <= RLUSD on-chain; montants locaux indicatifs, reference RLUSD.
@@ -181,7 +182,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Vue solde global en USD avec bouton "Voir le releve".
 - Indication "Stablecoin USD reglemente (details)".
 - Carte wallet avec adresse, actions rapides (Envoyer, Recevoir, Convertir, Acheter/Vendre).
-- Edition du nom obligatoire du wallet (champ + valider/annuler).
+- Edition du nom obligatoire du wallet (integre a l activation RLUSD ou fallback 1-drop XRP).
 - Liste des soldes par devise avec acces "Gerer les lignes".
 - Statut "XRPL connected", bouton "Infos & frais", mention "Securise via Xaman (XUMM)".
 - Bouton "Deconnecter".
@@ -208,7 +209,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - "Convertir des actifs" en mode demo avec onglets "Convertir" et "Lignes de devises".
 - Convertir: choix devise de base et devise de cotation, affichage des soldes, saisie du montant, estimation du montant recu, bouton "Convertir".
 - Lignes de devises: liste des devises disponibles avec recherche, activation d une devise via "Activer la ligne de devise".
-- Frais d activation indiques: paiement unique en RLUSD (exemple affiche: 1 RLUSD).
+- Activation gratuite: la ligne de devise s active automatiquement lors de la premiere conversion (hors frais reseau XRPL).
 - Gestion des lignes actives: liste des devises actives avec action "Supprimer" et confirmation.
 
 #### Wallet - passerelle fiat

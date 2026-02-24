@@ -1089,6 +1089,42 @@ async function collectRlusdMemoTransactions({
       : [];
 
     for (const entry of txs) {
+      const tx = entry?.tx || entry?.tx_json || {};
+      const meta = entry?.meta || null;
+
+      // ── TrustSet with XCANNES memo (wallet_label at activation) ──────
+      if (tx.TransactionType === 'TrustSet') {
+        const memos = Array.isArray(tx.Memos) ? tx.Memos : [];
+        const memoEntries = extractXcannesMemoEntries(memos, { allowLegacySchema: true });
+        const hasWalletLabelMemo = memoEntries.some((m) => m?.type === 'wallet_label');
+        if (hasWalletLabelMemo) {
+          const result = String(meta?.TransactionResult || '').trim();
+          if (!result || result === 'tesSUCCESS') {
+            const txHash = String(tx.hash || '').trim();
+            const ledgerIndex = Number.parseInt(tx.ledger_index, 10);
+            const createdAt = xrplDateToJsDate(tx.date) || null;
+            if (sinceDate && createdAt && createdAt < sinceDate) {
+              stopEarly = true;
+              break;
+            }
+            collected.push({
+              txHash,
+              ledgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
+              memos,
+              direction: null,
+              createdAt,
+              amountRlusd: 0,
+              destinationTag: null,
+              moonpayTag: false,
+              ...(includeRaw ? { rawTx: tx, rawMeta: meta } : {}),
+            });
+            if (collected.length >= safeLimit) break;
+          }
+        }
+        continue;
+      }
+
+      // ── Payment transactions (existing logic) ────────────────────────
       const payment = parsePaymentForAddress(entry, address);
       if (!payment) continue;
       const createdAt = payment.createdAt instanceof Date
@@ -1932,6 +1968,7 @@ app.get('/wallet/label', rateLimiters.walletCurrencyLines, async (req, res) => {
     res.json({
       address,
       label: state?.walletLabel || '',
+      defaultCurrency: state?.defaultCurrency || null,
       labelTxHash: state?.walletLabelTxHash || null,
       labelLedgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
       labelUpdatedAt: state?.walletLabelUpdatedAt || null,
@@ -2385,53 +2422,7 @@ app.get('/wallet/xrpl/payments', rateLimiters.walletCurrencyLines, async (req, r
   }
 });
 
-app.delete('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req, res) => {
-  const { address, currencyCode } = req.body || {};
-
-  if (!address || !currencyCode) {
-    return res.status(400).json({ error: 'Missing address or currencyCode' });
-  }
-  if (!isValidXrplAddress(address)) {
-    return res.status(400).json({ error: 'Invalid XRPL address format' });
-  }
-
-  const normalizedCurrency = normalizeCurrencyCode(currencyCode);
-  if (!normalizedCurrency) {
-    return res.status(400).json({ error: 'Invalid currencyCode format' });
-  }
-
-  const signature = await requireXummSignature({
-    req,
-    res,
-    address,
-    expectedAction: 'wallet:currency-lines:delete',
-  });
-  if (!signature) return;
-
-  try {
-    const payload = await buildOnchainCurrencyLinesPayload({
-      address,
-      includeInactive: true,
-      limit: req.query?.limit,
-      marker: req.query?.marker,
-      maxPages: req.query?.maxPages,
-    });
-    if (!enforceOnchainInvariant(payload, res, { action: 'wallet:currency-lines:delete' })) {
-      return;
-    }
-
-    res.json({
-      success: true,
-      address,
-      currencyCode: normalizedCurrency,
-      deletedCount: 0,
-      ...payload,
-    });
-  } catch (error) {
-    console.error('❌ wallet/currency-lines DELETE failed', error);
-    res.status(500).json({ error: 'Failed to delete wallet currency line' });
-  }
-});
+// Currency line deletion removed — lines are permanent once created via conversion.
 
 app.use((err, _req, res, _next) => {
   console.error('❌ API server error', err);
