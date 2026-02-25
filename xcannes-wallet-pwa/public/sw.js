@@ -6,7 +6,7 @@
  * The actual signing is always online (needs relay).
  */
 
-const CACHE_NAME = 'xcannes-wallet-v5';
+const CACHE_NAME = 'xcannes-wallet-v6';
 // Paths relative to SW scope (/wallet-app/)
 const ASSETS_TO_CACHE = [
   './',

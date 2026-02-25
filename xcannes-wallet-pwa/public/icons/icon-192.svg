@@ -1,5 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
-  <rect width="192" height="192" rx="32" fill="#0a0a0a"/>
-  <text x="96" y="110" font-family="system-ui,-apple-system,sans-serif" font-size="72" font-weight="700" fill="#c9a84c" text-anchor="middle">X</text>
-  <text x="96" y="155" font-family="system-ui,-apple-system,sans-serif" font-size="20" font-weight="500" fill="#888" text-anchor="middle">wallet</text>
+  <defs>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feFlood flood-color="#3b82f6" flood-opacity="0.4" result="color"/>
+      <feComposite in="color" in2="blur" operator="in" result="shadow"/>
+      <feMerge><feMergeNode in="shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="192" height="192" rx="24" fill="#0a0f0d"/>
+  <rect x="1" y="1" width="190" height="190" rx="23" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+  <text x="96" y="108" font-family="system-ui,sans-serif" font-size="68" font-weight="800" fill="#f9fafb" text-anchor="middle" filter="url(#glow)">X</text>
+  <text x="96" y="150" font-family="system-ui,sans-serif" font-size="16" font-weight="500" fill="#9ca3af" text-anchor="middle" letter-spacing="3">WALLET</text>
 </svg>
