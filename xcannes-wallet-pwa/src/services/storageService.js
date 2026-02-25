@@ -196,3 +196,51 @@ export async function getLastUsedWallet() {
   if (wallets.length === 0) return null;
   return wallets.sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0];
 }
+
+/**
+ * Update specific fields on a wallet record (merge + put).
+ * Used for auth mode changes, PIN attempt tracking, etc.
+ *
+ * @param {string} address - Wallet address (primary key)
+ * @param {object} fields - Fields to merge into the wallet record
+ * @returns {Promise<void>}
+ */
+export async function updateWalletAuth(address, fields) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_WALLETS, 'readwrite');
+    const store = tx.objectStore(STORE_WALLETS);
+    const req = store.get(address);
+
+    req.onsuccess = () => {
+      if (req.result) {
+        const updated = { ...req.result, ...fields };
+        store.put(updated);
+      }
+      tx.oncomplete = () => { db.close(); resolve(); };
+    };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+
+/**
+ * NUCLEAR RESET: Delete the entire IndexedDB database.
+ * Removes ALL wallets, ALL settings — complete fresh start.
+ * Used when the user wants to start over (e.g. credentials lost,
+ * WebAuthn enrollment deleted from device settings).
+ *
+ * @returns {Promise<void>}
+ */
+export function clearAllData() {
+  return new Promise((resolve, reject) => {
+    // Close any open connections first
+    const delReq = indexedDB.deleteDatabase(DB_NAME);
+    delReq.onsuccess = () => resolve();
+    delReq.onerror = () => reject(delReq.error);
+    delReq.onblocked = () => {
+      // If blocked, still resolve — the DB will be deleted when connections close
+      console.warn('[storageService] deleteDatabase blocked — will complete on next load');
+      resolve();
+    };
+  });
+}
