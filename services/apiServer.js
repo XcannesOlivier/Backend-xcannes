@@ -633,13 +633,24 @@ walletRelay.setWebSocketNotifier(async (challengeId, eventType, data) => {
 // Serve PWA static files at /wallet-app
 // Serve both /public (html, manifest, sw, icons) and /src (js, css) under same path
 const pwaRoot = path.resolve(__dirname, '../xcannes-wallet-pwa');
-app.use('/wallet-app', express.static(
-  path.join(pwaRoot, 'public'),
-  { maxAge: '1h', index: 'index.html' }
-));
+
+// SW file: no-cache so browsers always check for updates
+app.get('/wallet-app/sw.js', (req, res) => {
+  res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.set('Service-Worker-Allowed', '/wallet-app/');
+  res.sendFile(path.join(pwaRoot, 'public', 'sw.js'));
+});
+
+// JS/CSS source files: short cache to allow rapid updates
 app.use('/wallet-app/src', express.static(
   path.join(pwaRoot, 'src'),
-  { maxAge: '1h' }
+  { maxAge: '0', setHeaders: (res) => res.set('Cache-Control', 'no-cache') }
+));
+
+// Static public assets (HTML, manifest, icons, libs): moderate cache
+app.use('/wallet-app', express.static(
+  path.join(pwaRoot, 'public'),
+  { maxAge: '10m', index: 'index.html' }
 ));
 
 console.log('✅ Wallet Relay monté sur /wallet-relay');

@@ -226,21 +226,45 @@ export async function updateWalletAuth(address, fields) {
 /**
  * NUCLEAR RESET: Delete the entire IndexedDB database.
  * Removes ALL wallets, ALL settings — complete fresh start.
- * Used when the user wants to start over (e.g. credentials lost,
- * WebAuthn enrollment deleted from device settings).
+ *
+ * On iOS Safari, deleteDatabase can be blocked if connections are open.
+ * We first clear all stores manually, THEN try to delete the DB.
+ * This guarantees data is wiped even if deleteDatabase is blocked.
  *
  * @returns {Promise<void>}
  */
-export function clearAllData() {
-  return new Promise((resolve, reject) => {
-    // Close any open connections first
-    const delReq = indexedDB.deleteDatabase(DB_NAME);
-    delReq.onsuccess = () => resolve();
-    delReq.onerror = () => reject(delReq.error);
-    delReq.onblocked = () => {
-      // If blocked, still resolve — the DB will be deleted when connections close
-      console.warn('[storageService] deleteDatabase blocked — will complete on next load');
-      resolve();
-    };
+export async function clearAllData() {
+  // Step 1: Clear all object stores (works even if deleteDatabase is blocked)
+  try {
+    const db = await openDB();
+    const storeNames = Array.from(db.objectStoreNames);
+    if (storeNames.length > 0) {
+      const tx = db.transaction(storeNames, 'readwrite');
+      for (const name of storeNames) {
+        tx.objectStore(name).clear();
+      }
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    db.close();
+  } catch (err) {
+    console.warn('[storageService] clearStores failed (DB may not exist):', err.message);
+  }
+
+  // Step 2: Try to delete the database entirely
+  return new Promise((resolve) => {
+    try {
+      const delReq = indexedDB.deleteDatabase(DB_NAME);
+      delReq.onsuccess = () => resolve();
+      delReq.onerror = () => resolve(); // Resolve anyway — stores are already empty
+      delReq.onblocked = () => {
+        console.warn('[storageService] deleteDatabase blocked — stores already cleared');
+        resolve(); // Safe: stores are empty from Step 1
+      };
+    } catch {
+      resolve(); // IndexedDB not available — nothing to clear
+    }
   });
 }

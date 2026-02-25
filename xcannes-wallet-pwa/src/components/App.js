@@ -44,18 +44,24 @@ function resetInactivityTimer() {
   }, AUTO_LOCK_MS);
 }
 
-document.addEventListener('visibilitychange', () => {
+document.addEventListener('visibilitychange', async () => {
   if (document.hidden && isUnlocked) {
     lockWallet();
   } else if (!document.hidden && !isUnlocked) {
-    // App came back to foreground — auto-trigger Face ID after a short delay
-    // (Safari needs time to fully resume before WebAuthn works)
+    // App came back to foreground — check auth mode before auto-triggering
     const walletScreen = document.getElementById('screen-unlock');
     if (walletScreen && !walletScreen.classList.contains('hidden')) {
-      setTimeout(() => {
-        const btn = document.getElementById('btn-unlock');
-        if (btn) btn.click();
-      }, 500);
+      // Only auto-trigger Face ID if wallet has valid WebAuthn credentials
+      try {
+        const walletData = await getLastUsedWallet();
+        const authMode = walletData?.authMode;
+        if (authMode && authMode.includes('webauthn') && walletData?.credentialId) {
+          setTimeout(() => {
+            const btn = document.getElementById('btn-unlock');
+            if (btn && btn.style.display !== 'none') btn.click();
+          }, 500);
+        }
+      } catch { /* ignore */ }
     }
     // For PIN screen — auto-focus the input
     const pinScreen = document.getElementById('screen-pin-unlock');
@@ -119,7 +125,20 @@ export async function init() {
     if (existingWallets && onboarded) {
       // Returning user — check auth mode
       const walletData = await getLastUsedWallet();
-      const authMode = walletData?.authMode || 'webauthn'; // backward compat
+      const authMode = walletData?.authMode; // undefined for legacy wallets
+
+      // --- LEGACY WALLET DETECTION ---
+      // Wallets created before the PIN system have no authMode field.
+      // They were encrypted with WebAuthn PRF — if the passkey was deleted
+      // or Face ID fails, the user is permanently locked out.
+      // → Force reset + start fresh with PIN.
+      if (!authMode) {
+        console.warn('[init] Legacy wallet detected (no authMode). Directing to reset.');
+        await delay(800);
+        showScreen('unlock');
+        setupLegacyWalletScreen(walletData);
+        return;
+      }
 
       if (authMode.includes('webauthn') && walletData?.credentialId) {
         // Has Face ID — try instant unlock during splash
@@ -259,39 +278,7 @@ function setupTermsScreen() {
 }
 
 // ==========================================
-// 4. BIOMETRIC CHECK
-// ==========================================
-
-async function setupBiometricCheckScreen() {
-  const statusEl = document.getElementById('biometric-status');
-  const spinner = document.getElementById('biometric-spinner');
-  const btn = document.getElementById('btn-biometric-continue');
-
-  spinner?.classList.remove('hidden');
-  updateStatus(statusEl, 'Vérification de votre appareil…');
-
-  const biometricOk = await isBiometricAvailable();
-
-  spinner?.classList.add('hidden');
-
-  if (!biometricOk) {
-    // Hardware not available OR no passcode/biometric enrolled
-    // → redirect to setup-required screen with clear instructions
-    showBiometricSetupRequired('biometric-check');
-    return;
-  }
-
-  updateStatus(statusEl, '✅ Face ID / Touch ID disponible');
-  btn.textContent = 'Continuer';
-  btn.disabled = false;
-  btn.addEventListener('click', () => {
-    showScreen('choice');
-    setupChoiceScreen();
-  }, { once: true });
-}
-
-// ==========================================
-// 5. CHOICE — Create or Import
+// 4. CHOICE — Create or Import
 // ==========================================
 
 function setupChoiceScreen() {
@@ -1302,6 +1289,37 @@ async function performFullReset() {
   }
 }
 
+/**
+ * Show a special unlock screen for legacy wallets (pre-PIN system).
+ * These wallets cannot be unlocked reliably (WebAuthn passkey may be deleted).
+ * Shows the address + explanation + reset button. No Face ID auto-trigger.
+ */
+function setupLegacyWalletScreen(walletData) {
+  const addressEl = document.getElementById('unlock-address');
+  const statusEl = document.getElementById('unlock-status');
+  const btnUnlock = document.getElementById('btn-unlock');
+  const btnUsePIN = document.getElementById('btn-unlock-use-pin');
+
+  if (addressEl && walletData) {
+    addressEl.textContent = `${walletData.address.slice(0, 8)}…${walletData.address.slice(-6)}`;
+  }
+
+  // Hide Face ID button — legacy credentials are likely invalid
+  if (btnUnlock) btnUnlock.style.display = 'none';
+
+  // Hide PIN link — legacy wallets have no PIN
+  if (btnUsePIN) btnUsePIN.classList.add('hidden');
+
+  updateStatus(statusEl,
+    '⚠️ Ce wallet utilise un ancien format de sécurité.\n'
+    + 'Réinitialisez pour utiliser le nouveau système PIN.',
+    true
+  );
+
+  // Setup reset button
+  setupResetButton();
+}
+
 async function doUnlock() {
   const statusEl = document.getElementById('unlock-status');
 
@@ -1649,7 +1667,7 @@ function isBiometricEnrollmentError(err) {
  * Show the "Biometric Setup Required" screen.
  * Displayed when the device has no passcode/Face ID/Touch ID configured.
  *
- * @param {string} returnScreen - Screen to go back to ('biometric-check' | 'choice' | 'import')
+ * @param {string} returnScreen - Screen to go back to ('choice' | 'import')
  */
 function showBiometricSetupRequired(returnScreen) {
   showScreen('biometric-required');
@@ -1664,9 +1682,9 @@ function showBiometricSetupRequired(returnScreen) {
   const newBtnBack = document.getElementById('btn-biometric-required-back');
 
   newBtnRetry?.addEventListener('click', () => {
-    // Re-check biometric availability after user configured their device
-    showScreen('biometric-check');
-    setupBiometricCheckScreen();
+    // Return to choice screen — user can retry Face ID from there
+    showScreen('choice');
+    setupChoiceScreen();
   }, { once: true });
 
   newBtnBack?.addEventListener('click', () => {
