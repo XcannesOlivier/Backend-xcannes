@@ -95,7 +95,7 @@ test('replayWalletTransactions keeps the latest wallet label', () => {
   assert.equal(state.walletLabel, 'SECOND');
 });
 
-test('replayWalletTransactions applies currency_line activate/delete', () => {
+test('replayWalletTransactions applies currency_line activate', () => {
   const txs = [
     {
       txHash: 'B1',
@@ -108,23 +108,12 @@ test('replayWalletTransactions applies currency_line activate/delete', () => {
         currencyCode: 'eur',
       }),
     },
-    {
-      txHash: 'B2',
-      ledgerIndex: 6,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'delete',
-        currencyCode: 'EUR',
-      }),
-    },
   ];
 
   const state = replayWalletTransactions(txs);
   const line = state.lines.get('EUR');
   assert.ok(line);
-  assert.equal(line.active, false);
+  assert.equal(line.active, true);
   assert.equal(line.allocatedRlusd, 0);
 });
 
@@ -400,7 +389,7 @@ test('replayWalletTransactions accepts XRPL asset conversion without gross/base/
   assert.equal(rlusd.allocatedRlusd, 5);
 });
 
-test('replayWalletTransactions ignores payreq receive when line inactive', () => {
+test('replayWalletTransactions auto-activates line on payreq receive', () => {
   const txs = [
     {
       txHash: 'D1',
@@ -420,8 +409,8 @@ test('replayWalletTransactions ignores payreq receive when line inactive', () =>
   const state = replayWalletTransactions(txs);
   const mxn = state.lines.get('MXN');
   assert.ok(mxn);
-  assert.equal(mxn.active, false);
-  assert.equal(mxn.allocatedRlusd, 0);
+  assert.equal(mxn.active, true);
+  assert.equal(mxn.allocatedRlusd, 50);
 });
 
 test('replayWalletTransactions computes invariants with rlusdOnChain', () => {
@@ -516,7 +505,7 @@ test('replayWalletTransactionsDetailed does not emit currency line fee movement'
   assert.equal(movement, undefined);
 });
 
-test('replayWalletTransactionsDetailed ignores payreq receive when line inactive', () => {
+test('replayWalletTransactionsDetailed auto-activates line on payreq receive', () => {
   const txs = [
     {
       txHash: 'HP1',
@@ -539,38 +528,15 @@ test('replayWalletTransactionsDetailed ignores payreq receive when line inactive
   const result = replayWalletTransactionsDetailed(txs);
   const eur = result.state.lines.get('EUR');
   assert.ok(eur);
-  assert.equal(eur.active, false);
-  assert.equal(eur.allocatedRlusd, 0);
+  assert.equal(eur.active, true);
+  assert.equal(eur.allocatedRlusd, 50);
   const paymentIn = result.movements.find((m) => m.kind === 'PAYMENT_IN');
-  assert.equal(paymentIn, undefined);
-  const pendingMovement = result.movements.find((m) => m.kind === 'PAYMENT_IN_PENDING');
-  assert.equal(pendingMovement, undefined);
+  assert.ok(paymentIn);
+  assert.equal(paymentIn.amountRlusd, 50);
 });
 
-test('replayWalletTransactionsDetailed does not alter inactive line on payreq receive', () => {
+test('replayWalletTransactionsDetailed auto-activates and credits on payreq receive', () => {
   const txs = [
-    {
-      txHash: 'HPD1',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
-    {
-      txHash: 'HPD2',
-      ledgerIndex: 2,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'delete',
-        currencyCode: 'EUR',
-      }),
-    },
     {
       txHash: 'HPD3',
       ledgerIndex: 3,
@@ -591,12 +557,11 @@ test('replayWalletTransactionsDetailed does not alter inactive line on payreq re
   const result = replayWalletTransactionsDetailed(txs);
   const eur = result.state.lines.get('EUR');
   assert.ok(eur);
-  assert.equal(eur.active, false);
-  assert.equal(eur.allocatedRlusd, 0);
+  assert.equal(eur.active, true);
+  assert.equal(eur.allocatedRlusd, 42);
   const paymentIn = result.movements.find((m) => m.kind === 'PAYMENT_IN');
-  assert.equal(paymentIn, undefined);
-  const pendingMovement = result.movements.find((m) => m.kind === 'PAYMENT_IN_PENDING');
-  assert.equal(pendingMovement, undefined);
+  assert.ok(paymentIn);
+  assert.equal(paymentIn.amountRlusd, 42);
 });
 
 test('replayWalletTransactionsDetailed emits CONVERSION movement', () => {
@@ -761,17 +726,6 @@ test('replayWalletTransactions tracks last* on state changes only (option B)', (
       }),
     },
     {
-      txHash: 'L2',
-      ledgerIndex: 2,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'delete',
-        currencyCode: 'EUR',
-      }),
-    },
-    {
       txHash: 'L3',
       ledgerIndex: 3,
       direction: 'receive',
@@ -789,10 +743,10 @@ test('replayWalletTransactions tracks last* on state changes only (option B)', (
   const state = replayWalletTransactions(txs);
   const eur = state.lines.get('EUR');
   assert.ok(eur);
-  assert.equal(eur.active, false);
-  assert.equal(eur.allocatedRlusd, 0);
-  assert.equal(eur.lastLedgerIndex, 2);
-  assert.equal(eur.lastTxHash, 'L2');
+  assert.equal(eur.active, true);
+  assert.equal(eur.allocatedRlusd, 25);
+  assert.equal(eur.lastLedgerIndex, 3);
+  assert.equal(eur.lastTxHash, 'L3');
 });
 
 test('replayWalletTransactions updates last* for conversion base and quote', () => {

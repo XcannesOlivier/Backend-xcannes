@@ -65,7 +65,7 @@ function movementToTransaction(movement) {
   if (kind === 'XRPL_PAYMENT_IN') category = 'receive';
   if (kind === 'XRPL_PAYMENT_OUT') category = 'send';
   if (kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE') category = 'operation';
-  if (kind === 'CURRENCY_LINE_ACTIVATE' || kind === 'CURRENCY_LINE_DELETE') category = 'operation';
+  if (kind === 'CURRENCY_LINE_ACTIVATE') category = 'operation';
   if (kind === 'WALLET_LABEL') category = 'operation';
 
   let description = '';
@@ -97,11 +97,6 @@ function movementToTransaction(movement) {
     description = lineCode
       ? `Currency line activated (${lineCode})`.trim()
       : 'Currency line activated'.trim();
-  } else if (kind === 'CURRENCY_LINE_DELETE') {
-    const lineCode = normalizeCurrencyCode(movement?.targetCurrencyCode);
-    description = lineCode
-      ? `Currency line removed (${lineCode})`.trim()
-      : 'Currency line removed'.trim();
   } else if (kind === 'WALLET_LABEL') {
     description = 'Wallet name set'.trim();
   } else if (kind === 'MOONPAY_BUY') {

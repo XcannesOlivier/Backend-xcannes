@@ -494,10 +494,11 @@ Exemple MemoData (JSON avant encodage hex):
    - champs: { label, defaultCurrency? }
    - defaultCurrency est optionnel (code devise normalise, ex: "EUR", "USD")
    - Porte par le memo de la TrustSet RLUSD (gratuit) ou par un self-payment 1 drop XRP (fallback)
-2) currency_line
+2) currency_line (legacy — les lignes sont desormais auto-activees gratuitement)
    - schema: "xcannes-currency-line-v1"
-   - champs: { action: "activate" | "delete", currencyCode }
+   - champs: { action: "activate", currencyCode }
    - optionnel: `allocatedRlusdAfter` (solde RLUSD de la ligne apres action)
+   - Note: ce memo reste supporte par le replay pour retrocompatibilite, mais n est plus emis par le front-end
 3) conversion
    - schema: "xcannes-convert-v1"
    - champs cles:
@@ -525,7 +526,7 @@ Exemple MemoData (JSON avant encodage hex):
 | Champ | Explication simple | Exemple / notes |
 | --- | --- | --- |
 | label | Nom du wallet choisi par l utilisateur | "MON WALLET" |
-| action | Type d action (activation, suppression, allocation) | "activate", "delete", "deallocate" |
+| action | Type d action (activation, allocation) | "activate", "deallocate" |
 | currencyCode | Devise cible de la ligne | "EUR", "MXN", "CNY" |
 | base | Devise source d une conversion | "EUR" |
 | quote | Devise destination d une conversion | "USD" |
@@ -593,16 +594,14 @@ Exemple MemoData (JSON avant encodage hex):
 
 - lastLedgerIndex / lastTxHash (par ligne):
   - mis a jour uniquement quand la ligne change d etat:
-    - currency_line activate/delete
+    - currency_line activate (legacy)
     - allocation_adjust allocate/deallocate
     - conversion (base/quote touches)
-    - payreq send/receive **uniquement si** allocation appliquee (ligne active)
-  - **pas** de mise a jour lors d un payreq recu sur ligne inactive
-    (pas d allocation, donc pas de changement d etat)
+    - payreq send/receive (auto-active la ligne si necessaire)
 
-- currency_line activate/delete:
+- currency_line activate (legacy):
   - activate: line.active = true (ne change pas l allocation)
-  - delete: line.active = false (allocation supposee a 0)
+  - les lignes sont desormais auto-activees lors de la premiere operation (conversion, payreq receive)
 
 - conversion:
   - debit base: amountRlusdGross (ou amountBase * fxRate si gross absent)
@@ -761,12 +760,10 @@ for tx in txs:
     case "wallet_label":
       state.walletLabel = memo.label
 
-    case "currency_line":
+    case "currency_line":  // legacy, keeping for backward compat
       line = getLine(state, memo.currencyCode)
       if memo.action == "activate":
         line.active = true
-      if memo.action == "delete":
-        line.active = false
 
     case "conversion":
       base = memo.base
@@ -795,10 +792,8 @@ for tx in txs:
       amount = memo.amountRlusd
       line = getLine(state, target)
       if tx.direction == "receive":
-        if line.active:
-          line.allocatedRlusd += amount
-        else:
-          // ligne inactive -> laisser en RLUSD (pool)
+        line.allocatedRlusd += amount
+        line.active = true  // auto-activation gratuite
       else if tx.direction == "send":
         line.allocatedRlusd -= amount
 
@@ -855,9 +850,9 @@ XRPL (account_tx full history)
   -> dedupliquer par txHash
   -> appliquer regles memo
        - wallet_label
-       - currency_line activate/delete
-       - conversion (gross/net)
-       - payreq/manual/spread (spread = frais de conversion)
+       - currency_line activate (legacy)
+       - conversion (gross/net, auto-active les lignes)
+       - payreq/manual/spread (auto-active les lignes sur receive)
        - allocation_adjust
        - moonpay (buy/sell)
   -> etat reconstruit

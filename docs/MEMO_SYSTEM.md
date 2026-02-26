@@ -28,9 +28,9 @@ Déclenché lors de l'activation initiale ou du renommage du wallet.
 - **Coût** : quasi nul (frais réseau XRPL uniquement)
 - **Fichiers** : `useWalletLabel.js`, `WalletDashboard.jsx`
 
-### 2. `currency_line` — Activation / suppression d'une devise
+### 2. `currency_line` — Activation d'une devise (legacy)
 
-Créer ou supprimer une ligne de devise virtuelle (EUR, GBP, CHF…).
+Historiquement, activer une ligne de devise nécessitait un memo on-chain. Ce memo reste supporté par le replay pour la rétrocompatibilité, mais **les lignes sont désormais activées automatiquement et gratuitement** lors de la première opération (conversion, paiement reçu, etc.).
 
 ```json
 {
@@ -42,10 +42,8 @@ Créer ou supprimer une ligne de devise virtuelle (EUR, GBP, CHF…).
 }
 ```
 
-Actions possibles : `activate`, `delete`.
-
-- **Transaction** : self-payment 1 drop XRP + memo
-- **Effet replay** : ajoute/retire la ligne dans `state.lines`
+- **Transaction** : self-payment 1 drop XRP + memo (legacy uniquement)
+- **Effet replay** : marque la ligne active dans `state.lines` (redondant avec l'auto-activation)
 
 ### 3. `conversion` — Swap entre devises virtuelles
 
@@ -97,7 +95,7 @@ Paiement RLUSD à/d'un autre utilisateur, taggé vers une devise cible.
 - **Transaction** : Payment RLUSD vers l'adresse destinataire + memo
 - **Effet replay** :
   - `send` → débite la ligne cible (`-amountRlusd`)
-  - `receive` → crédite la ligne cible (`+amountRlusd`) si la ligne est active
+  - `receive` → crédite la ligne cible (`+amountRlusd`), **auto-active la ligne** si elle n'existait pas
 - **Fichiers** : `WalletDashboard.jsx`
 
 ### 5. `allocation_adjust` — Ajustement manuel d'allocation
@@ -210,9 +208,9 @@ Quand un utilisateur ouvre son wallet, le serveur :
 4. applyMemoEntry(state, entry, meta)
        │
        ├─ wallet_label   → applyWalletLabelMemo()    → state.walletLabel
-       ├─ currency_line  → applyCurrencyLineMemo()    → state.lines[code].active
-       ├─ conversion     → applyConversionMemo()      → ±allocatedRlusd sur 2 lignes
-       ├─ payreq         → applyPayreqMemo()          → ±allocatedRlusd sur 1 ligne
+       ├─ currency_line  → applyCurrencyLineMemo()    → state.lines[code].active = true (legacy)
+       ├─ conversion     → applyConversionMemo()      → ±allocatedRlusd sur 2 lignes (auto-active)
+       ├─ payreq         → applyPayreqMemo()          → ±allocatedRlusd sur 1 ligne (auto-active)
        ├─ allocation_adj → applyAllocationAdjustMemo() → ±allocatedRlusd
        └─ moonpay        → applyMoonpayMemo()         → mouvement enregistré
        │

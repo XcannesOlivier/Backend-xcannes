@@ -275,11 +275,8 @@ function applyCurrencyLineMemo(state, payload, meta = {}, options = {}) {
 
   if (action === 'activate') {
     line.active = true;
-  } else if (action === 'delete') {
-    line.active = false;
-    line.allocatedRlusd = 0;
-    line.anchorSeen = true;
   } else {
+    // Legacy 'delete' memos (if any exist on-chain) are silently ignored.
     return false;
   }
 
@@ -481,12 +478,10 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
   if (!direction) return false;
 
   if (direction === 'receive') {
-    const line = ensureLine(state, target);
-    const isActive = Boolean(line?.active);
-    if (isActive) {
-      adjustLineAllocation(state, target, amountRlusd, meta, options);
-    }
-    if (isActive && typeof options.emitMovement === 'function') {
+    // Auto-activate: lines are created and activated on first receive.
+    // adjustLineAllocation handles auto-activation when allocatedRlusd > 0.
+    adjustLineAllocation(state, target, amountRlusd, meta, options);
+    if (typeof options.emitMovement === 'function') {
       const movement = buildMovement({
         kind: 'PAYMENT_IN',
         fromCurrencyCode: 'RLUSD',

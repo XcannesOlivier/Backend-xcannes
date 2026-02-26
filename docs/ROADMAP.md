@@ -49,9 +49,9 @@
 ##### Changements
 - Ajout d un reducer minimal dans `services/walletOnchainReplay.js` pour:
   - wallet_label (dernier memo gagne)
-  - currency_line (activate/delete)
+  - currency_line (activate)
 - Ajout de `replayWalletTransactions` pour rejouer des transactions triees par ledgerIndex et dedupees par txHash.
-- Tests: wallet label dernier gagnant, currency_line activate/delete.
+- Tests: wallet label dernier gagnant, currency_line activate.
 
 #### Etape 02 - conversion + payreq
 ##### Changements
@@ -129,7 +129,7 @@
 
 #### Etape 15 - /wallet/currency-lines via replay
 ##### Changements
-- `/wallet/currency-lines` (GET/POST/DELETE) lit les lignes via replay on-chain (account_tx + memos).
+- `/wallet/currency-lines` (GET/POST) lit les lignes via replay on-chain (account_tx + memos).
 - Le resume (`totalAllocatedRlusd`, `unallocatedRlusd`, `invariantOk`, `excessAllocatedRlusd`) est calcule a partir du replay + `account_lines`.
 
 ### Phase 8 - conversion on-chain
