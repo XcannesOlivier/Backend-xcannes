@@ -1629,11 +1629,14 @@ async function buildOnchainReplayPayload({
     });
 
     let externalMovements = [];
-    if (normalizedCurrency === 'XRP' || normalizedCurrency === 'RLUSD') {
+    // XRP: no external movements displayed (balance only).
+    // USD: show native RLUSD on-chain payments as USD transactions.
+    // RLUSD: show native RLUSD on-chain payments (pool/unallocated view).
+    if (normalizedCurrency === 'RLUSD' || normalizedCurrency === 'USD') {
       const useFullExternal = Boolean(includeRaw || forceFullReplay);
       externalMovements = await collectExternalCurrencyMovements({
         address,
-        currencyCode: normalizedCurrency,
+        currencyCode: 'RLUSD',
         sinceDate: resolvedSinceDate,
         limit,
         maxPages,
@@ -1653,6 +1656,18 @@ async function buildOnchainReplayPayload({
             adjustmentDeficitRlusd: deficit,
           }));
         }
+      }
+      // When viewing the USD statement, remap RLUSD references to USD for display.
+      if (normalizedCurrency === 'USD') {
+        externalMovements = externalMovements.map((movement) => {
+          const from = normalizeCurrencyCode(movement?.fromCurrencyCode);
+          const to = normalizeCurrencyCode(movement?.toCurrencyCode);
+          return {
+            ...movement,
+            fromCurrencyCode: from === 'RLUSD' ? 'USD' : from,
+            toCurrencyCode: to === 'RLUSD' ? 'USD' : to,
+          };
+        });
       }
     }
 

@@ -26,7 +26,8 @@ Déclenché lors de l'activation initiale ou du renommage du wallet.
 
 - **Transaction** : self-payment de 1 drop XRP (ou TrustSet RLUSD)
 - **Coût** : quasi nul (frais réseau XRPL uniquement)
-- **Fichiers** : `useWalletLabel.js`, `WalletDashboard.jsx`
+- **Sur TrustSet RLUSD** : lors de l'activation initiale via `WalletRlusdSetupModal`, le `wallet_label` est attaché directement au memo de la transaction TrustSet. Cela permet au système de détecter le nom du wallet dès l'activation de la trustline, sans transaction supplémentaire.
+- **Fichiers** : `useWalletLabel.js`, `WalletDashboard.jsx`, `WalletRlusdSetupModal.jsx`
 
 ### 2. `currency_line` — Activation d'une devise (legacy)
 
@@ -96,7 +97,18 @@ Paiement RLUSD à/d'un autre utilisateur, taggé vers une devise cible.
 - **Effet replay** :
   - `send` → débite la ligne cible (`-amountRlusd`)
   - `receive` → crédite la ligne cible (`+amountRlusd`), **auto-active la ligne** si elle n'existait pas
-- **Fichiers** : `WalletDashboard.jsx`
+- **Fichiers** : `WalletDashboard.jsx`, `WalletDashboardSendModal.jsx`, `WalletDashboardPayreqModal.jsx`
+
+#### Règles de paiement payreq
+
+| Cas | Transactions | Spread | Comportement |
+|-----|-------------|--------|---------------|
+| Même devise (ex. EUR → EUR) | **1 tx** (RLUSD direct) | **0%** | Débit direct de la ligne cible |
+| Devise différente (ex. EUR → GBP) | **2 tx** (conversion + paiement) | **1%** | Conversion FX puis envoi RLUSD |
+
+- **Sélecteur de devise** : l'expéditeur peut choisir de payer depuis une devise différente de celle demandée (ex. payer en GBP une demande en EUR)
+- **Notification** : un bandeau orange informe l'utilisateur quand la devise de paiement diffère de la devise demandée
+- **Memo** : le `targetCurrencyCode` contient toujours la devise **demandée** par le destinataire, pas celle utilisée pour payer
 
 ### 5. `allocation_adjust` — Ajustement manuel d'allocation
 
@@ -273,6 +285,35 @@ $$\sum_{\text{lignes}} \text{allocatedRlusd} \leq \text{RLUSD}_{\text{on-chain}}
 | `poolRlusd` | RLUSD libre = `rlusdOnChain - totalAllocatedRlusd` |
 | `invariantOk` | `true` si pas de surallocation |
 | `excessAllocatedRlusd` | Surallocation si > 0 (erreur) |
+
+---
+
+## Relevés et visibilité des transactions
+
+Le système de relevés (`walletStatement.js`) construit un historique par devise avec soldes courants. Certaines transactions on-chain sont filtrées ou remappées.
+
+### Transactions visibles dans les relevés
+
+| Type | Relevé | Description |
+|------|--------|-------------|
+| `PAYMENT_IN` / `PAYMENT_OUT` | Devise cible | Paiements RLUSD entre utilisateurs |
+| `CONVERSION` | Base et quote | Swaps entre devises virtuelles |
+| `XRPL_PAYMENT_IN` / `XRPL_PAYMENT_OUT` | USD | Paiements RLUSD natifs XRPL (remappés RLUSD → USD) |
+| `MOONPAY_BUY` / `MOONPAY_SELL` | Devise cible | Achats/ventes fiat via MoonPay |
+
+### Transactions masquées
+
+| Type | Raison |
+|------|--------|
+| `WALLET_LABEL` | Opération système (nommage), aucun impact financier |
+| `CURRENCY_LINE_ACTIVATE` | Legacy, aucun impact financier |
+| `XRPL_TRUSTLINE_ADD` / `XRPL_TRUSTLINE_REMOVE` | Opération système, utilisé uniquement pour la validation interne de la trustline RLUSD |
+
+### Règles de mappage XRP / RLUSD
+
+- **XRP** : aucune transaction native n'apparaît dans les relevés. Seul le solde s'affiche dans la ligne XRP du relevé global.
+- **USD** : les transactions RLUSD natives XRPL sont remappées `RLUSD → USD` et apparaissent dans le relevé USD.
+- **RLUSD** : vue pool/non-alloué (usage interne).
 
 ---
 

@@ -64,9 +64,10 @@ function movementToTransaction(movement) {
   if (kind === 'PAYMENT_OUT') category = 'send';
   if (kind === 'XRPL_PAYMENT_IN') category = 'receive';
   if (kind === 'XRPL_PAYMENT_OUT') category = 'send';
-  if (kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE') category = 'operation';
-  if (kind === 'CURRENCY_LINE_ACTIVATE') category = 'operation';
-  if (kind === 'WALLET_LABEL') category = 'operation';
+  // Trustline operations are system-only, not shown to users.
+  if (kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE') return null;
+  if (kind === 'CURRENCY_LINE_ACTIVATE') return null;
+  if (kind === 'WALLET_LABEL') return null;
 
   let description = '';
   if (isAdjustment) {
@@ -82,23 +83,6 @@ function movementToTransaction(movement) {
     description = `XRPL payment received`.trim();
   } else if (kind === 'XRPL_PAYMENT_OUT') {
     description = `XRPL payment sent`.trim();
-  } else if (kind === 'XRPL_TRUSTLINE_ADD') {
-    const trustlineCode = normalizeCurrencyCode(movement?.trustlineCurrencyCode);
-    description = trustlineCode
-      ? `Trustline activated (${trustlineCode})`.trim()
-      : 'Trustline activated'.trim();
-  } else if (kind === 'XRPL_TRUSTLINE_REMOVE') {
-    const trustlineCode = normalizeCurrencyCode(movement?.trustlineCurrencyCode);
-    description = trustlineCode
-      ? `Trustline removed (${trustlineCode})`.trim()
-      : 'Trustline removed'.trim();
-  } else if (kind === 'CURRENCY_LINE_ACTIVATE') {
-    const lineCode = normalizeCurrencyCode(movement?.targetCurrencyCode);
-    description = lineCode
-      ? `Currency line activated (${lineCode})`.trim()
-      : 'Currency line activated'.trim();
-  } else if (kind === 'WALLET_LABEL') {
-    description = 'Wallet name set'.trim();
   } else if (kind === 'MOONPAY_BUY') {
     description = 'Achat par paiement bancaire'.trim();
     category = 'receive';
@@ -145,7 +129,7 @@ function buildCurrencyStatement({ currencyCode, currentBalanceRlusd, movements }
       if (Number.isFinite(delta) && delta !== 0) return true;
       if (m?.includeInTransactions) return true;
       const kind = normalizeCurrencyCode(m?.kind);
-      return kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE';
+      return false;
     })
     .map(movementToTransaction)
     .filter(Boolean);

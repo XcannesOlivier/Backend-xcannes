@@ -241,26 +241,6 @@ function applyWalletLabelMemo(state, payload, meta = {}, options = {}) {
   if (defaultCurrency) {
     state.defaultCurrency = defaultCurrency;
   }
-  // Fee emission: only emit if the transaction actually carried RLUSD (backward compat).
-  // New flow (TrustSet or 1-drop self-payment) has amountRlusd = 0 or null → no fee.
-  const direction = String(meta?.direction || '').trim().toLowerCase();
-  const amountRlusd = Number.isFinite(Number(meta?.amountRlusd)) ? Number(meta.amountRlusd) : 0;
-  const shouldEmitFee = !hadLabel && amountRlusd > 0 && (!direction || direction === 'send');
-  if (shouldEmitFee && typeof options.emitMovement === 'function') {
-    const movement = buildMovement({
-      kind: 'WALLET_LABEL',
-      fromCurrencyCode: 'RLUSD',
-      toCurrencyCode: 'XCANNES',
-      amountRlusd,
-      fxRate: null,
-      fxSource: null,
-      note: null,
-      meta,
-    });
-    if (movement) {
-      options.emitMovement(movement);
-    }
-  }
   return true;
 }
 
