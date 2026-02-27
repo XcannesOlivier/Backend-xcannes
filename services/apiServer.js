@@ -2537,3 +2537,4 @@ process.on('SIGINT', () => {
 // ❌ STABLE_SWAP_PAIRS et normalizeOrderbook SUPPRIMÉS
 // Configuration pour /stable-swap/* qui n'est plus utilisé
 // ===================================================================
+/* rebuild 20260227-2325 */
