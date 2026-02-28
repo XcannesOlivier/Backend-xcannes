@@ -184,7 +184,7 @@ router.get('/challenge/:id', (req, res) => {
  */
 router.post('/connect', (req, res) => {
   try {
-    const { challengeId, address, publicKey } = req.body;
+    const { challengeId, address, publicKey, addresses } = req.body;
 
     if (!challengeId || !address || !publicKey) {
       return res.status(400).json({ error: 'Missing required fields' });
@@ -213,11 +213,19 @@ router.post('/connect', (req, res) => {
       return res.status(409).json({ error: 'Challenge already processed' });
     }
 
+    // Sanitize addresses list (multi-wallet support)
+    const sanitizedAddresses = Array.isArray(addresses)
+      ? addresses
+          .filter(a => a && typeof a.address === 'string' && isValidAddress(a.address))
+          .map(a => ({ address: a.address, label: a.label || null }))
+      : [];
+
     // Mark challenge as signed
     challenge.status = 'signed';
     challenge.result = {
       address,
       publicKey,
+      addresses: sanitizedAddresses,
       signedAt: Date.now(),
     };
 
@@ -226,6 +234,7 @@ router.post('/connect', (req, res) => {
       wsNotify(challengeId, 'connected', {
         address,
         publicKey,
+        addresses: sanitizedAddresses,
       });
     }
 
