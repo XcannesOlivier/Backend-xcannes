@@ -351,6 +351,68 @@ router.post('/submit', async (req, res) => {
 });
 
 /**
+ * POST /wallet-relay/submit-blob
+ *
+ * Direct tx_blob submission for PWA-embedded mode.
+ * The PWA signs the transaction locally and sends the blob directly
+ * (no challenge required — the PWA already authenticated the user).
+ *
+ * Body: { tx_blob: string, hash: string, address: string }
+ * Returns: { success: boolean, txResult?: object }
+ */
+router.post('/submit-blob', async (req, res) => {
+  const { tx_blob, hash, address } = req.body || {};
+
+  if (!tx_blob || !address) {
+    return res.status(400).json({ error: 'Missing required fields: tx_blob, address' });
+  }
+
+  if (!isValidAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address' });
+  }
+
+  // Verify the transaction signature
+  try {
+    const isSignatureValid = verifySignature(tx_blob);
+    if (!isSignatureValid) {
+      return res.status(403).json({ error: 'Invalid transaction signature' });
+    }
+  } catch (verifyErr) {
+    console.error('[wallet-relay] submit-blob signature verification error:', verifyErr);
+    return res.status(400).json({ error: 'Malformed transaction blob' });
+  }
+
+  // Verify Account matches
+  try {
+    const decoded = decode(tx_blob);
+    if (decoded.Account !== address) {
+      return res.status(403).json({ error: 'Transaction Account does not match claimed address' });
+    }
+  } catch (decodeErr) {
+    console.error('[wallet-relay] submit-blob decode error:', decodeErr);
+  }
+
+  // Submit to XRPL
+  if (!xrplSubmitFn) {
+    return res.status(503).json({ error: 'XRPL submit function not configured' });
+  }
+
+  try {
+    const txResult = await xrplSubmitFn(tx_blob);
+
+    // Notify via WebSocket (for real-time UI updates)
+    if (wsNotify) {
+      wsNotify(`blob_${Date.now()}`, 'signed', { address, hash, txResult });
+    }
+
+    return res.json({ success: true, hash, txResult });
+  } catch (xrplErr) {
+    console.error('[wallet-relay] submit-blob XRPL error:', xrplErr);
+    return res.status(502).json({ error: 'XRPL submission failed', details: xrplErr.message });
+  }
+});
+
+/**
  * GET /wallet-relay/status/:id
  * 
  * Desktop polls this to check if the mobile has responded.

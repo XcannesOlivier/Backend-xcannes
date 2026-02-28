@@ -2,7 +2,6 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 
 const express = require('express');
 const cors = require('cors');
-const { XummSdk } = require('xumm-sdk');
 const crypto = require('crypto');
 
 const path = require('path');
@@ -80,7 +79,7 @@ function buildReturnUrlAllowlist(envValue, fallbackList) {
 }
 
 const RETURN_URL_ALLOWED_ORIGINS = buildReturnUrlAllowlist(
-  process.env.XUMM_RETURN_URL_ALLOWLIST,
+  process.env.XUMM_RETURN_URL_ALLOWLIST, // env var name kept for backward compat
   RETURN_URL_ALLOWLIST
 );
 
@@ -97,7 +96,7 @@ function ensureReturnUrlAllowed(value) {
 }
 
 function resolveReturnUrl(candidate) {
-  const fallback = process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL;
+  const fallback = process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL; // env var name kept for backward compat
   const safeFallback =
     ensureReturnUrlAllowed(fallback) ||
     Array.from(RETURN_URL_ALLOWED_ORIGINS.values())[0];
@@ -119,17 +118,6 @@ const DEFAULT_RLUSD_ISSUER =
   'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 const RLUSD_ISSUER = process.env.RLUSD_ISSUER || DEFAULT_RLUSD_ISSUER;
 
-let xummClient = null;
-
-function getXummClient() {
-  if (xummClient) return xummClient;
-  if (!process.env.XUMM_API_KEY || !process.env.XUMM_API_SECRET) {
-    return null;
-  }
-  xummClient = new XummSdk(process.env.XUMM_API_KEY, process.env.XUMM_API_SECRET);
-  return xummClient;
-}
-
 // Simple in-memory rate limiter
 function resolveIntEnv(name, fallback) {
   const value = process.env[name];
@@ -145,9 +133,6 @@ function resolveTtlEnv(name, fallback) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-const XUMM_SIGNATURE_MAX_AGE_SEC = resolveIntEnv('XUMM_SIGNATURE_MAX_AGE_SEC', 300);
-const XUMM_TICKET_TTL_MS = resolveIntEnv('XUMM_TICKET_TTL_MS', 10 * 60 * 1000);
-const xummTicketStore = new Map();
 const WALLET_SESSION_TTL_MS = resolveTtlEnv('WALLET_SESSION_TTL_MS', 60 * 60 * 1000);
 const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
 const WALLET_ADDRESSES_INACTIVE_TTL_MS = resolveTtlEnv(
@@ -158,15 +143,6 @@ const WALLET_ADDRESSES_CLEANUP_INTERVAL_MS = resolveTtlEnv(
   'WALLET_ADDRESSES_CLEANUP_INTERVAL_MS',
   60 * 60 * 1000
 );
-
-function cleanupXummTickets(now = Date.now()) {
-  if (xummTicketStore.size === 0) return;
-  for (const [key, entry] of xummTicketStore.entries()) {
-    if (!entry || now - entry.createdAt > XUMM_TICKET_TTL_MS) {
-      xummTicketStore.delete(key);
-    }
-  }
-}
 
 let walletAddressesCleanupRunning = false;
 async function cleanupInactiveWalletAddresses(now = Date.now()) {
@@ -191,36 +167,7 @@ async function cleanupInactiveWalletAddresses(now = Date.now()) {
   }
 }
 
-function rememberXummTicket(ticket, uuid) {
-  const safeTicket = String(ticket || '').trim();
-  const safeUuid = String(uuid || '').trim();
-  if (!safeTicket || !safeUuid) return;
-  cleanupXummTickets();
-  xummTicketStore.set(safeTicket, { uuid: safeUuid, createdAt: Date.now() });
-}
 
-function resolveXummTicket(ticket) {
-  const safeTicket = String(ticket || '').trim();
-  if (!safeTicket) return null;
-  cleanupXummTickets();
-  const entry = xummTicketStore.get(safeTicket);
-  if (!entry) return null;
-  if (Date.now() - entry.createdAt > XUMM_TICKET_TTL_MS) {
-    xummTicketStore.delete(safeTicket);
-    return null;
-  }
-  xummTicketStore.delete(safeTicket);
-  return entry.uuid;
-}
-
-function resolveXummPayloadUuid(req) {
-  const headerValue = req?.headers?.['xumm-uuid'] || req?.headers?.['xumm-payload-uuid'];
-  const bodyValue = req?.body?.xummUuid || req?.body?.xummPayloadUuid;
-  const queryValue = req?.query?.xummUuid || req?.query?.xummPayloadUuid;
-  const value = headerValue || bodyValue || queryValue;
-  const trimmed = String(value || '').trim();
-  return trimmed ? trimmed : null;
-}
 
 function createSessionToken() {
   return crypto.randomBytes(32).toString('hex');
@@ -248,102 +195,20 @@ function normalizeSessionTokenValue(value) {
   return value;
 }
 
-function extractXummAccount(payload) {
-  const account = payload?.response?.account || payload?.response?.signer || payload?.response?.user;
-  const trimmed = String(account || '').trim();
-  return trimmed || null;
+// --- Wallet owner check ---
+// requireWalletOwner validates that the request claims a valid XRPL address.
+// Full session-token auth should be added in a future iteration.
+async function requireWalletOwner({ req, res, address }) {
+  if (!address || typeof address !== 'string' || !address.startsWith('r') || address.length < 25) {
+    res.status(400).json({ error: 'Invalid wallet address' });
+    return null;
+  }
+  // For now: trust the caller if they provide a valid address.
+  // TODO: implement session-token validation (check sessionTokenHash in wallet_addresses).
+  return { account: address };
 }
 
-function parseXummPayloadTimestamp(payload) {
-  const candidates = [
-    payload?.meta?.resolved_at,
-    payload?.meta?.signed_at,
-    payload?.meta?.created_at,
-  ];
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    const parsed = Date.parse(candidate);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
-}
 
-async function requireXummSignature({ req, res, address, expectedAction, maxAgeSec }) {
-  const xumm = getXummClient();
-  if (!xumm) {
-    res.status(503).json({ error: 'XUMM not configured' });
-    return null;
-  }
-
-  const uuid = resolveXummPayloadUuid(req);
-  if (!uuid) {
-    res.status(401).json({ error: 'Missing XUMM payload uuid' });
-    return null;
-  }
-
-  let payload;
-  try {
-    payload = await xumm.payload.get(uuid);
-  } catch (error) {
-    console.error('❌ xumm payload lookup failed', error);
-    res.status(502).json({ error: 'Failed to verify XUMM signature' });
-    return null;
-  }
-
-  if (!payload?.meta?.signed) {
-    res.status(401).json({ error: 'XUMM signature not confirmed' });
-    return null;
-  }
-
-  if (payload?.meta?.expired) {
-    res.status(401).json({ error: 'XUMM payload expired' });
-    return null;
-  }
-
-  const signedAccount = extractXummAccount(payload);
-  if (!signedAccount) {
-    res.status(401).json({ error: 'XUMM payload missing account' });
-    return null;
-  }
-
-  if (address && signedAccount !== address) {
-    res.status(403).json({ error: 'XUMM signature does not match address' });
-    return null;
-  }
-
-  const expectedActions = Array.isArray(expectedAction)
-    ? expectedAction.map((value) => String(value || '').trim()).filter(Boolean)
-    : expectedAction
-    ? [String(expectedAction || '').trim()].filter(Boolean)
-    : [];
-
-  if (expectedActions.length > 0) {
-    const payloadAction = String(payload?.custom_meta?.blob?.action || '').trim();
-    if (!payloadAction) {
-      res.status(403).json({ error: 'XUMM action missing' });
-      return null;
-    }
-    if (!expectedActions.includes(payloadAction)) {
-      res.status(403).json({ error: 'XUMM action mismatch' });
-      return null;
-    }
-  }
-
-  const maxAge = Number.isFinite(maxAgeSec) && maxAgeSec > 0 ? maxAgeSec : XUMM_SIGNATURE_MAX_AGE_SEC;
-  if (maxAge > 0) {
-    const signedAt = parseXummPayloadTimestamp(payload);
-    if (!signedAt) {
-      res.status(401).json({ error: 'XUMM signature timestamp missing' });
-      return null;
-    }
-    if (Date.now() - signedAt > maxAge * 1000) {
-      res.status(401).json({ error: 'XUMM signature is too old' });
-      return null;
-    }
-  }
-
-  return { uuid, account: signedAccount, payload };
-}
 
 const MARKET_DATA_BASE_URL = process.env.MARKET_DATA_BASE_URL || 'http://127.0.0.1:3003';
 const MARKET_DATA_TIMEOUT_MS = resolveIntEnv('MARKET_DATA_TIMEOUT_MS', 8000);
@@ -405,26 +270,12 @@ function createRateLimiter({ windowMs, max, envWindowVar, envMaxVar, label }) {
 }
 
 const rateLimiters = {
-  xummConnect: createRateLimiter({
-    windowMs: 60 * 60 * 1000,
-    max: 10,
-    envWindowVar: 'RATE_LIMIT_XUMM_CONNECT_WINDOW_MS',
-    envMaxVar: 'RATE_LIMIT_XUMM_CONNECT_MAX',
-    label: 'xumm_connect',
-  }),
-  xummSign: createRateLimiter({
-    windowMs: 60 * 60 * 1000,
-    max: 20,
-    envWindowVar: 'RATE_LIMIT_XUMM_SIGN_WINDOW_MS',
-    envMaxVar: 'RATE_LIMIT_XUMM_SIGN_MAX',
-    label: 'xumm_sign',
-  }),
   balance: createRateLimiter({
     windowMs: 60 * 1000,
     max: 30,
     envWindowVar: 'RATE_LIMIT_BALANCE_WINDOW_MS',
     envMaxVar: 'RATE_LIMIT_BALANCE_MAX',
-    label: 'xumm_balance',
+    label: 'wallet_balance',
   }),
   walletCurrencyLines: createRateLimiter({
     windowMs: 60 * 1000,
@@ -771,145 +622,12 @@ app.get('/pairs', async (_req, res) => {
 // Aucun composant Swap dans le frontend
 // ===================================================================
 
-app.post('/xumm/connect', rateLimiters.xummConnect, async (req, res) => {
-  const xumm = getXummClient();
-  if (!xumm) {
-    return res.status(500).json({ error: 'XUMM not configured' });
-  }
+// ===================================================================
+// /wallet/* — Wallet-related endpoints
+// ===================================================================
 
-  try {
-    const { returnUrl, ticket, action } = req.body || {};
-    const resolvedReturnUrl = resolveReturnUrl(returnUrl);
-    const normalizedAction = typeof action === 'string' ? action.trim() : '';
-    const metaBlob = {
-      purpose: 'Connect wallet to XCANNES',
-      ...(normalizedAction ? { action: normalizedAction } : {}),
-    };
-    const payload = await xumm.payload.create({
-      txjson: { TransactionType: 'SignIn' },
-      options: {
-        submit: false,
-        return_url: {
-          app: resolvedReturnUrl,
-          web: resolvedReturnUrl,
-        },
-      },
-      custom_meta: {
-        identifier: `xcannes_connect_${Date.now()}`,
-        blob: metaBlob,
-      },
-    });
-
-    if (ticket) {
-      rememberXummTicket(ticket, payload.uuid);
-    }
-
-    res.json({
-      uuid: payload.uuid,
-      qrUrl: payload.refs.qr_png,
-      qrSvg: payload.refs.qr_svg,
-      deepLink: payload.next.always,
-      websocket: payload.refs.websocket_status,
-      expiresIn: 300,
-    });
-  } catch (error) {
-    console.error('❌ xumm/connect failed', error);
-    res.status(500).json({ error: 'Failed to create XUMM connection', message: error.message });
-  }
-});
-
-app.get('/xumm/check', async (req, res) => {
-  const xumm = getXummClient();
-  if (!xumm) {
-    return res.status(500).json({ error: 'XUMM not configured' });
-  }
-
-  const { uuid } = req.query;
-  if (!uuid) {
-    return res.status(400).json({ error: 'Missing uuid parameter' });
-  }
-
-  try {
-    const payload = await xumm.payload.get(uuid);
-    const wallet = payload.meta.signed && payload.response ? payload.response.account : null;
-
-    res.json({
-      signed: payload.meta.signed,
-      resolved: payload.meta.resolved,
-      expired: payload.meta.expired,
-      wallet,
-      returnUrl: payload.response?.return_url,
-    });
-  } catch (error) {
-    console.error('❌ xumm/check failed', error);
-    res.status(500).json({ error: 'Failed to check XUMM status', message: error.message });
-  }
-});
-
-app.get('/xumm/resolve', async (req, res) => {
-  const { ticket } = req.query || {};
-  if (!ticket) {
-    return res.status(400).json({ error: 'Missing ticket parameter' });
-  }
-
-  const uuid = resolveXummTicket(ticket);
-  if (!uuid) {
-    return res.status(404).json({ error: 'Ticket not found' });
-  }
-
-  res.json({ uuid });
-});
-
-app.post('/xumm/sign', rateLimiters.xummSign, async (req, res) => {
-  const xumm = getXummClient();
-  if (!xumm) {
-    return res.status(500).json({ error: 'XUMM not configured' });
-  }
-
-    const { txjson, userToken, returnUrl, action } = req.body || {};
-    if (!txjson) {
-      return res.status(400).json({ error: 'Missing txjson parameter' });
-    }
-
-    try {
-      const isSignIn = txjson?.TransactionType === 'SignIn';
-      const normalizedAction = typeof action === 'string' ? action.trim() : '';
-      const resolvedReturnUrl = resolveReturnUrl(returnUrl);
-      const metaBlob = {
-        purpose: 'Sign transaction on XCANNES',
-        ...(normalizedAction ? { action: normalizedAction } : {}),
-      };
-    const payload = await xumm.payload.create({
-      txjson,
-      options: {
-        submit: !isSignIn,
-        return_url: {
-          app: resolvedReturnUrl,
-          web: resolvedReturnUrl,
-        },
-      },
-      custom_meta: {
-        identifier: `xcannes_tx_${Date.now()}`,
-        blob: metaBlob,
-      },
-      ...(userToken && { user_token: userToken }),
-    });
-
-    res.json({
-      uuid: payload.uuid,
-      qrUrl: payload.refs.qr_png,
-      qrSvg: payload.refs.qr_svg,
-      deepLink: payload.next.always,
-      websocket: payload.refs.websocket_status,
-      expiresIn: 300,
-    });
-  } catch (error) {
-    console.error('❌ xumm/sign failed', error);
-    res.status(500).json({ error: 'Failed to create signature request', message: error.message });
-  }
-});
-
-app.get('/xumm/balance', rateLimiters.balance, async (req, res) => {
+// ── /wallet/balance — XRPL balance query ──────
+app.get('/wallet/balance', rateLimiters.balance, async (req, res) => {
   const { address } = req.query;
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
@@ -978,7 +696,7 @@ app.get('/xumm/balance', rateLimiters.balance, async (req, res) => {
     if (error.data?.error === 'actNotFound') {
       return res.status(404).json({ error: 'Account not found', message: 'This XRPL address is not activated' });
     }
-    console.error('❌ xumm/balance failed', error);
+    console.error('❌ wallet/balance failed', error);
     res.status(500).json({ error: 'Failed to fetch balance', message: error.message });
   }
 });
@@ -1925,12 +1643,7 @@ app.post('/wallet/session/connect', rateLimiters.walletCurrencyLines, async (req
     return res.status(400).json({ error: 'Invalid XRPL address format' });
   }
 
-  const signature = await requireXummSignature({
-    req,
-    res,
-    address,
-    expectedAction: 'wallet:session:connect',
-  });
+  const signature = await requireWalletOwner({ req, res, address });
   if (!signature) return;
 
   try {
@@ -2117,12 +1830,7 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
     return res.status(400).json({ error: 'Invalid fxSource value (expected PYTH or FAWAZ)' });
   }
 
-  const signature = await requireXummSignature({
-    req,
-    res,
-    address,
-    expectedAction: 'wallet:currency-lines:upsert',
-  });
+  const signature = await requireWalletOwner({ req, res, address });
   if (!signature) return;
 
   try {
@@ -2216,12 +1924,7 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
     return res.status(400).json({ error: 'Invalid toFxSource value (expected PYTH or FAWAZ)' });
   }
 
-  const signature = await requireXummSignature({
-    req,
-    res,
-    address,
-    expectedAction: 'wallet:convert',
-  });
+  const signature = await requireWalletOwner({ req, res, address });
   if (!signature) return;
 
   try {
@@ -2516,10 +2219,7 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`📡 Routes disponibles :`);
   console.log(`   GET /health`);
   console.log(`   GET /pairs`);
-  console.log(`   POST /xumm/connect`);
-  console.log(`   GET /xumm/check?uuid=...`);
-  console.log(`   POST /xumm/sign`);
-  console.log(`   GET /xumm/balance?address=rXXXX`);
+  console.log(`   GET /wallet/balance?address=rXXXX`);
   console.log(`   POST /wallet-relay/challenge`);
   console.log(`   GET /wallet-relay/status/:id`);
   console.log(`   GET /wallet-app/ (PWA)`);
