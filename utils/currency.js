@@ -1,3 +1,17 @@
+/**
+ * Normalise un code devise XRPL : trim + uppercase.
+ * @param {string} code - Code devise brut
+ * @returns {string} Code normalisé
+ */
+function normalizeCurrencyCode(code) {
+  return String(code || '').trim().toUpperCase();
+}
+
+/**
+ * Ensemble des codes d'actifs natifs XRPL supportés.
+ */
+const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD']);
+
 function toCurrencyObject(code, issuer) {
   if (!code) throw new Error("currency code manquant");
   const c = String(code).toUpperCase().trim();
@@ -49,4 +63,4 @@ function toAmount(code, issuer, value) {
   return { ...toCurrencyObject(code, issuer), value: String(value) };
 }
 
-module.exports = { toCurrencyObject, toCurrency, toAmount };
+module.exports = { normalizeCurrencyCode, XRPL_ASSET_CODES, toCurrency, toAmount };

@@ -5,6 +5,7 @@ const {
   validateXcannesMemoPayload,
 } = require('../utils/xcannesMemoSchemas');
 const { recordMemoMetric } = require('../utils/memoMetrics');
+const { normalizeCurrencyCode, XRPL_ASSET_CODES } = require('../utils/currency');
 
 function decodeHexToUtf8Detailed(hex) {
   const raw = String(hex || '').trim();
@@ -126,12 +127,6 @@ function findXcannesMemoByType(memos, desiredType, options = {}) {
   return entries.find((entry) => entry.type === desiredType) || null;
 }
 
-function normalizeCurrencyCode(code) {
-  return String(code || '').trim().toUpperCase();
-}
-
-const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD', 'RLUSD']);
-const WALLET_LABEL_FEE_RLUSD = 1;
 const RLUSD_ROUND_FACTOR = 1e6;
 
 function roundRlusd(value) {
@@ -143,42 +138,6 @@ function roundRlusd(value) {
 function parseNumber(value) {
   const num = Number.parseFloat(value);
   return Number.isFinite(num) ? num : null;
-}
-
-function extractDisplayMeta(payload, targetCurrencyCode, amountRlusd) {
-  const displayAmount = parseNumber(
-    payload?.displayAmount ??
-      payload?.display_amount ??
-      payload?.display ??
-      payload?.amount ??
-      null
-  );
-  const displayCurrencyRaw =
-    payload?.displayCurrencyCode ??
-    payload?.displayCurrency ??
-    payload?.display_currency ??
-    payload?.displayCurrency ??
-    null;
-  const displayCurrencyCode = normalizeCurrencyCode(displayCurrencyRaw || targetCurrencyCode);
-  const fxRate = parseNumber(payload?.fxRate);
-  const fxSource = payload?.fxSource || null;
-
-  let computedDisplayAmount = displayAmount;
-  if (
-    !Number.isFinite(computedDisplayAmount) &&
-    Number.isFinite(fxRate) &&
-    fxRate > 0 &&
-    Number.isFinite(amountRlusd)
-  ) {
-    computedDisplayAmount = amountRlusd / fxRate;
-  }
-
-  return {
-    displayAmount: Number.isFinite(computedDisplayAmount) ? computedDisplayAmount : null,
-    displayCurrencyCode,
-    fxRate: Number.isFinite(fxRate) ? fxRate : null,
-    fxSource,
-  };
 }
 
 function createReplayState() {
@@ -824,22 +783,7 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
 }
 
 module.exports = {
-  XCANNES_MEMO_TYPE,
-  XCANNES_MEMO_FORMAT,
-  decodeHexToUtf8,
-  decodeMemoFieldHex,
-  resolveXcannesMemoType,
   extractXcannesMemoEntries,
-  findXcannesMemoByType,
-  createReplayState,
-  applyWalletLabelMemo,
-  applyCurrencyLineMemo,
-  applyConversionMemo,
-  applyPayreqMemo,
-  applyMoonpayMemo,
-  applyAllocationAdjustMemo,
-  applyMemoEntry,
-  computeReplayInvariants,
   replayWalletTransactions,
   replayWalletTransactionsDetailed,
 };

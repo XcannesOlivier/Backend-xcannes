@@ -2,7 +2,9 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 const http = require('http');
 const WebSocket = require('ws');
 const { connectXRPL, xrplRequest } = require('./xrplClient');
-const { calculatePrice } = require('../utils/xrplHelpers');
+const { calculatePrice, isValidXrplAddress } = require('../utils/xrplHelpers');
+const { normalizeTimestampMs, buildStaleMeta } = require('../utils/marketHelpers');
+const { toCurrency } = require('../utils/currency');
 const settings = require('../config/settings.json');
 const { getJSON, createSubscriber } = require('../utils/cacheClient');
 const {
@@ -102,10 +104,6 @@ function broadcastToAll(payload) {
       }
     }
   });
-}
-
-function isValidXrplAddress(address) {
-  return typeof address === 'string' && address.startsWith('r') && address.length >= 25;
 }
 
 function xrplDateToIso(dateValue) {
@@ -211,26 +209,6 @@ function toMillis(value) {
   return Number.isNaN(parsed) ? Date.now() : parsed;
 }
 
-function normalizeTimestampMs(value) {
-  if (!value && value !== 0) return null;
-  if (value instanceof Date) return value.getTime();
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return null;
-    return value > 1e12 ? value : value * 1000;
-  }
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? null : parsed;
-}
-
-function buildStaleMeta(timestampMs, thresholdMs) {
-  const ts = normalizeTimestampMs(timestampMs);
-  if (!ts) {
-    return { ageMs: null, stale: false };
-  }
-  const ageMs = Math.max(0, Date.now() - ts);
-  return { ageMs, stale: ageMs > thresholdMs };
-}
-
 function formatExternalPayload(feed, payload) {
   if (!feed || !payload) return null;
   const mid = Number(payload.midPrice ?? payload.price ?? payload.value ?? payload.mid ?? 0);
@@ -266,9 +244,6 @@ function saveExternalPrice(feed, payload, { broadcast = true } = {}) {
       channel: `pyth:${feed.symbol}`,
       data: normalized
     };
-    // 🚀 Throttle à 1s pour les prix Pyth (pas critique pour consultation)
-    // broadcastToChannelThrottled(`pyth:${feed.symbol}`, message, 1000);
-    // ⚡ TEST: Sans throttle pour voir la différence
     broadcastToChannel(`pyth:${feed.symbol}`, message);
   }
   return normalized;
@@ -409,13 +384,6 @@ function subscribeToCacheUpdates() {
     marketCache.tickers.set(pairKey, formattedTicker);
     marketCache.lastUpdated.set(`ticker:${pairKey}`, now);
 
-    // 🚀 Throttle à 1s pour les tickers (pas critique pour le trading actif)
-    // broadcastToChannelThrottled(`ticker:${pairKey}`, {
-    //   type: 'ticker',
-    //   channel: `ticker:${pairKey}`,
-    //   data: formattedTicker
-    // }, 1000);
-    // ⚡ TEST: Sans throttle
     broadcastToChannel(`ticker:${pairKey}`, {
       type: 'ticker',
       channel: `ticker:${pairKey}`,
@@ -541,63 +509,6 @@ function broadcastToChannel(channel, data) {
   );
 }
 
-// 🚀 Throttle pour broadcasts : max 1 update/sec par channel
-const broadcastThrottles = new Map(); // Map<channel, { lastSent: timestamp, pending: data }>
-
-function broadcastToChannelThrottled(channel, data, throttleMs = 1000) {
-  const now = Date.now();
-  const throttleInfo = broadcastThrottles.get(channel);
-  
-  // Log désactivé pour éviter spam
-  // console.log(`[Throttle] ${channel}: throttleInfo=${!!throttleInfo}, now=${now}`);
-  
-  if (!throttleInfo) {
-    // Première fois : envoyer immédiatement
-    // console.log(`[Throttle] ${channel}: PREMIÈRE FOIS, envoi immédiat`);
-    broadcastToChannel(channel, data);
-    broadcastThrottles.set(channel, { 
-      lastSent: now, 
-      pending: null,
-      timer: null 
-    });
-    return;
-  }
-  
-  const timeSinceLastSend = now - throttleInfo.lastSent;
-  
-  // console.log(`[Throttle] ${channel}: timeSinceLastSend=${timeSinceLastSend}ms, throttleMs=${throttleMs}ms`);
-  
-  if (timeSinceLastSend >= throttleMs) {
-    // Assez de temps écoulé : envoyer immédiatement
-    // console.log(`[Throttle] ${channel}: ENVOI (temps écoulé suffisant)`);
-    broadcastToChannel(channel, data);
-    throttleInfo.lastSent = now;
-    throttleInfo.pending = null;
-    if (throttleInfo.timer) {
-      clearTimeout(throttleInfo.timer);
-      throttleInfo.timer = null;
-    }
-  } else {
-    // Trop tôt : stocker pour envoi ultérieur
-    // console.log(`[Throttle] ${channel}: THROTTLED, delay=${throttleMs - timeSinceLastSend}ms`);
-    throttleInfo.pending = data;
-    
-    // Si pas de timer déjà en cours, en créer un
-    if (!throttleInfo.timer) {
-      const delay = throttleMs - timeSinceLastSend;
-      throttleInfo.timer = setTimeout(() => {
-        // console.log(`[Throttle] ${channel}: TIMER EXPIRÉ, envoi pending`);
-        if (throttleInfo.pending) {
-          broadcastToChannel(channel, throttleInfo.pending);
-          throttleInfo.lastSent = Date.now();
-          throttleInfo.pending = null;
-        }
-        throttleInfo.timer = null;
-      }, delay);
-    }
-  }
-}
-
 // ✅ EOD Summary: Agrège toutes les paires EOD en un seul broadcast
 // Réduit de 49 subscriptions/user à 1 seule !
 
@@ -658,17 +569,6 @@ function startEodSummaryBroadcast() {
         wsDebugLog('[EOD Summary] 📤 Envoi broadcast avec', allPairs.length, 'paires');
       }
       
-      // Broadcast agrégé throttlé (1s)
-      // broadcastToChannelThrottled('eod-summary', {
-      //   type: 'eod-summary',
-      //   channel: 'eod-summary',
-      //   data: {
-      //     pairs: allPairs,
-      //     timestamp: Date.now(),
-      //     count: allPairs.length
-      //   }
-      // }, 1000);
-      // ⚡ TEST: Sans throttle pour eod-summary
       broadcastToChannel('eod-summary', {
         type: 'eod-summary',
         channel: 'eod-summary',
@@ -683,21 +583,6 @@ function startEodSummaryBroadcast() {
       console.error('[EOD Summary] Erreur broadcast:', error.message);
     }
   }, 1000); // Broadcast toutes les secondes
-}
-
-function stopEodSummaryBroadcast() {
-  if (eodSummaryInterval) {
-    clearInterval(eodSummaryInterval);
-    eodSummaryInterval = null;
-    console.log('🛑 [EOD Summary] Broadcast arrêté');
-  }
-}
-
-function toCurrency(code, issuer) {
-  if (code === 'XRP') return { currency: 'XRP' };
-  const hex = Buffer.from(code, 'ascii').toString('hex').toUpperCase();
-  const paddedHex = hex.padEnd(40, '0');
-  return { currency: paddedHex, issuer };
 }
 
 // Mettre à jour le ticker d'une paire

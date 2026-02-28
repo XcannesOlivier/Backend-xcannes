@@ -1,6 +1,4 @@
-function normalizeCurrencyCode(code) {
-  return String(code || '').trim().toUpperCase();
-}
+const { normalizeCurrencyCode } = require('../utils/currency');
 
 function currencyCodeToHex40(code) {
   const normalized = normalizeCurrencyCode(code);

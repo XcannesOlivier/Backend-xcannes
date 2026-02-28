@@ -20,7 +20,7 @@ const VALID_ORIGINS = new Set(['payreq', 'manual', 'spread']);
 const VALID_LINE_ACTIONS = new Set(['activate']);
 const VALID_ALLOC_ACTIONS = new Set(['allocate', 'deallocate']);
 const VALID_MOONPAY_SIDES = new Set(['sell', 'buy']);
-const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD', 'RLUSD']);
+const { XRPL_ASSET_CODES } = require('./currency');
 
 function isPlainObject(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -551,15 +551,11 @@ module.exports = {
   XCANNES_MEMO_TYPE,
   XCANNES_MEMO_FORMAT,
   XCANNES_MEMO_SCHEMAS,
-  getXcannesMemoSchema,
   inferXcannesMemoType,
   validateXcannesMemoPayload,
-  buildXcannesMemoPayload,
-  createXcannesMemoPayload,
   buildWalletLabelMemo,
   buildCurrencyLineMemo,
   buildConversionMemo,
   buildPayreqMemo,
   buildAllocationAdjustMemo,
-  buildMoonpayMemo,
 };

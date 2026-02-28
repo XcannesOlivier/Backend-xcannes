@@ -20,8 +20,8 @@ const {
   XCANNES_MEMO_SCHEMAS,
 } = require('../utils/xcannesMemoSchemas');
 const { mongoClient } = require('../utils/mongoClient');
-const { toAmount, toCurrency } = require('../utils/currency');
-const { calculatePrice } = require('../utils/xrplHelpers');
+const { toCurrency } = require('../utils/currency');
+const { isValidXrplAddress } = require('../utils/xrplHelpers');
 const {
   buildDefaultAllowedOrigins,
   createOriginPolicy,
@@ -47,61 +47,6 @@ const ORIGIN_POLICY = createOriginPolicy({
 });
 
 const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLICY);
-const RETURN_URL_ALLOWLIST = [
-  'https://xcannes.com',
-  'https://app.xcannes.com',
-  'http://localhost:2500',
-];
-
-function normalizeReturnUrlOrigin(value) {
-  if (!value) return null;
-  try {
-    const url = new URL(String(value).trim());
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-    return `${url.protocol}//${url.host}`;
-  } catch {
-    return null;
-  }
-}
-
-function buildReturnUrlAllowlist(envValue, fallbackList) {
-  const raw = String(envValue || '').trim();
-  const tokens = raw
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  const sources = tokens.length > 0 ? tokens : fallbackList;
-  let origins = new Set(sources.map(normalizeReturnUrlOrigin).filter(Boolean));
-  if (origins.size === 0 && tokens.length > 0) {
-    origins = new Set(fallbackList.map(normalizeReturnUrlOrigin).filter(Boolean));
-  }
-  return origins;
-}
-
-const RETURN_URL_ALLOWED_ORIGINS = buildReturnUrlAllowlist(
-  process.env.XUMM_RETURN_URL_ALLOWLIST, // env var name kept for backward compat
-  RETURN_URL_ALLOWLIST
-);
-
-function ensureReturnUrlAllowed(value) {
-  if (!value) return null;
-  try {
-    const url = new URL(String(value).trim());
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-    if (!RETURN_URL_ALLOWED_ORIGINS.has(url.origin)) return null;
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-
-function resolveReturnUrl(candidate) {
-  const fallback = process.env.XUMM_RETURN_URL_WEB || FRONTEND_URL; // env var name kept for backward compat
-  const safeFallback =
-    ensureReturnUrlAllowed(fallback) ||
-    Array.from(RETURN_URL_ALLOWED_ORIGINS.values())[0];
-  return ensureReturnUrlAllowed(candidate) || safeFallback;
-}
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
 const MOONPAY_TAG_XRP_RAW = process.env.MOONPAY_TAG_XRP || process.env.MOONPAY_TAG;
@@ -706,7 +651,6 @@ app.get('/wallet/balance', rateLimiters.balance, async (req, res) => {
 // -------------------------------------------------------------------
 
 const {
-  currencyCodeToHex40,
   normalizeCurrencyCode,
   extractRlusdBalanceFromAccountLines,
   computeCurrencyLineSummary,
@@ -1630,10 +1574,6 @@ function hasTrustline(lines, { issuer, currencyCode }) {
   return false;
 }
 
-function isValidXrplAddress(address) {
-  return typeof address === 'string' && address.startsWith('r') && address.length >= 25;
-}
-
 app.post('/wallet/session/connect', rateLimiters.walletCurrencyLines, async (req, res) => {
   const { address } = req.body || {};
   if (!address) {
@@ -2233,8 +2173,4 @@ process.on('SIGINT', () => {
   });
 });
 
-// ===================================================================
-// ❌ STABLE_SWAP_PAIRS et normalizeOrderbook SUPPRIMÉS
-// Configuration pour /stable-swap/* qui n'est plus utilisé
-// ===================================================================
-/* rebuild 20260227-2325 */
+

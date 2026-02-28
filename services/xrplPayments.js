@@ -1,8 +1,6 @@
-const XRPL_EPOCH_OFFSET_SECONDS = 946684800; // 2000-01-01T00:00:00Z - Unix epoch
+const { normalizeCurrencyCode } = require('../utils/currency');
 
-function normalizeCurrencyCode(code) {
-  return String(code || '').trim().toUpperCase();
-}
+const XRPL_EPOCH_OFFSET_SECONDS = 946684800; // 2000-01-01T00:00:00Z - Unix epoch
 
 function normalizeXrplCurrency(currency) {
   const value = String(currency || '').trim().toUpperCase();

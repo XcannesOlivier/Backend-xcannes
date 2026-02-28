@@ -1,28 +1,22 @@
 /**
  * 🔧 XRPL HELPERS - Fonctions utilitaires centralisées
  * 
- * Centralise toutes les fonctions dupliquées pour manipuler les données XRPL
- * - Normalisation des montants
+ * Centralise les fonctions pour manipuler les données XRPL
  * - Parsing XRP/IOU
  * - Calcul de prix
- * - Matching de paires
+ * - Validation d'adresse
  * 
  * @module utils/xrplHelpers
  */
 
 
 /**
- * Normalise un montant XRPL (string XRP ou objet IOU)
- * @param {string|object} amount - Montant XRPL
- * @returns {{ code: string, issuer: string|null }|null}
+ * Vérifie basiquement qu'une chaîne ressemble à une adresse XRPL.
+ * @param {string} address
+ * @returns {boolean}
  */
-function normalizeAmount(amount) {
-  if (!amount) return null;
-  if (typeof amount === 'string') return { code: 'XRP', issuer: null };
-  return { 
-    code: amount.currency || 'XRP', 
-    issuer: amount.issuer || null 
-  };
+function isValidXrplAddress(address) {
+  return typeof address === 'string' && address.startsWith('r') && address.length >= 25;
 }
 
 /**
@@ -56,54 +50,7 @@ function calculatePrice(offer) {
   return Number.isFinite(price) ? price : 0;
 }
 
-/**
- * Vérifie si une transaction XRPL matche une paire de trading
- * @param {string|object} txGets - TakerGets de la transaction
- * @param {string|object} txPays - TakerPays de la transaction
- * @param {object} pair - Paire { base, counter, issuer, counterIssuer }
- * @returns {boolean}
- */
-function matchesPair(txGets, txPays, pair) {
-  const A = normalizeAmount(txGets);
-  const B = normalizeAmount(txPays);
-  if (!A || !B) return false;
-
-  const base = { 
-    code: pair.base, 
-    issuer: pair.base === 'XRP' ? null : pair.issuer 
-  };
-  const counter = { 
-    code: pair.counter, 
-    issuer: pair.counter === 'XRP' ? null : pair.counterIssuer 
-  };
-
-  // Fonction pour normaliser les currency codes (gérer HEX)
-  const normalizeCurrency = (code) => {
-    if (!code) return code;
-    // Si c'est du HEX (40 caractères), décoder en ASCII
-    if (code.length === 40 && /^[0-9A-F]+$/i.test(code)) {
-      try {
-        const hex = code.replace(/00+$/, ''); // Retirer padding
-        return Buffer.from(hex, 'hex').toString('utf8').replace(/\0/g, '');
-      } catch (e) {
-        return code;
-      }
-    }
-    return code;
-  };
-
-  const eq = (x, y) => {
-    const xCode = normalizeCurrency(x.code);
-    const yCode = normalizeCurrency(y.code);
-    return xCode === yCode && String(x.issuer || '') === String(y.issuer || '');
-  };
-
-  return (eq(A, base) && eq(B, counter)) || 
-         (eq(A, counter) && eq(B, base));
-}
-
 module.exports = {
-  parseAmount,
   calculatePrice,
-  matchesPair
+  isValidXrplAddress,
 };

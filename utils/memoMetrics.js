@@ -49,6 +49,4 @@ function recordMemoMetric(name) {
 
 module.exports = {
   recordMemoMetric,
-  maybeLogMemoMetrics,
-  getMemoMetricsSnapshot,
 };

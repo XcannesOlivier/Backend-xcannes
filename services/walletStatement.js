@@ -1,6 +1,4 @@
-function normalizeCurrencyCode(code) {
-  return String(code || '').trim().toUpperCase();
-}
+const { normalizeCurrencyCode } = require('../utils/currency');
 
 function movementDeltaForCurrency(movement, currencyCode) {
   const currency = normalizeCurrencyCode(currencyCode);

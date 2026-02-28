@@ -384,8 +384,6 @@ async function xrplRequestOnServer(url, command, attempt = 0) {
 
 module.exports = {
   connectXRPL,
-  disconnectXRPL,
   xrplRequest,
   xrplRequestOnServer,
-  XRPL_SERVERS
 };
