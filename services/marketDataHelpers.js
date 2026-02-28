@@ -3,6 +3,8 @@ const { buildPythFeeds } = require('./pythFeeds');
 
 const { feeds: externalFeeds, feedBySymbol: externalFeedMap } = buildPythFeeds({ includeInactive: true });
 
+const _unknownPairsLogged = new Set();
+
 function formatPairKey(base, counter) {
   return `${base}_${counter}`;
 }
@@ -69,8 +71,11 @@ function resolveSymbol(rawPair) {
       feed: external
     };
   }
-  // Log léger pour aider au debug des paires manquantes (non verbeux)
-  console.warn(`[marketDataHelpers] resolveSymbol: paire inconnue "${upper}"`);
+  // Log une seule fois par paire inconnue pour éviter les logs de plusieurs Go
+  if (!_unknownPairsLogged.has(upper)) {
+    _unknownPairsLogged.add(upper);
+    console.warn(`[marketDataHelpers] resolveSymbol: paire inconnue "${upper}" (log unique)`);
+  }
   return null;
 }
 
