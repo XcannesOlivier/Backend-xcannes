@@ -19,12 +19,11 @@ Ce texte explique que, pour l instant, on suit les achats et ventes grace a Moon
    - proxy vers moonpay-service /api/fiat-currencies
    - moonpay-service appelle l API MoonPay et renvoie les devises fiat.
 4) Quand l utilisateur confirme:
-   - L UI demande une signature XUMM (TransactionType: SignIn) pour obtenir un uuid.
-     Note: si le wallet est deja active, il faudra prevoir comment gerer ce point
-     (ex: reutiliser une session valide, ou demander la signature uniquement si necessaire).
-   - L UI appelle POST /api/moonpay/generate-buy-url ou /api/moonpay/generate-sell-url avec xummUuid.
+   - L UI utilise le session token du wallet PWA pour authentifier la requête.
+     Note: si le wallet est deja active, le session token existant est réutilisé.
+   - L UI appelle POST /api/moonpay/generate-buy-url ou /api/moonpay/generate-sell-url avec walletAuthToken.
 5) Le proxy Next.js appelle moonpay-service:
-   - middleware requireXummAuth verifie la signature via XUMM_CHECK_URL.
+   - middleware requireWalletAuth vérifie le session token via MongoDB.
    - moonpay-service genere une URL widget MoonPay signee.
 6) L UI charge l iframe MoonPay et ecoute les events postMessage:
    - transaction_completed -> success
@@ -62,7 +61,7 @@ Objectif: identifier les flux MoonPay uniquement via XRPL (pas de DB locale).
 3) Documentation MoonPay:
    - A completer si besoin (pas de README moonpay-service dedie dans ce repo).
 4) Dependances implicites:
-   - XUMM_CHECK_URL est obligatoire pour generer les URLs (sinon 503).
+   - WALLET_SESSION_TTL_MS et WALLET_DB_NAME sont requis pour l'auth wallet (sinon 503).
 5) Vente via lignes de devise locales:
    - pas besoin de convertir la ligne en RLUSD avant le widget: le montant RLUSD
      est deja connu car la devise de cette ligne est backee par RLUSD.

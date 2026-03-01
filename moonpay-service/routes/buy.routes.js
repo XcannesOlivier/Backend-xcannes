@@ -1,17 +1,34 @@
 const express = require('express');
 const router = express.Router();
 const buyController = require('../controllers/buyController');
-const axios = require('axios');
+const crypto = require('crypto');
+const mongoose = require('mongoose');
 const MoonPayTransaction = require('../models/moonpayTransaction');
 const logger = require('../utils/logger');
 
-const XUMM_CHECK_URL = process.env.XUMM_CHECK_URL;
-const XUMM_CHECK_TIMEOUT_MS = Number(process.env.XUMM_CHECK_TIMEOUT_MS || 8000);
+const WALLET_SESSION_TTL_MS = Number(process.env.WALLET_SESSION_TTL_MS || 60 * 60 * 1000);
+const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
+const WALLET_DB_NAME = process.env.WALLET_DB_NAME || 'xcannes_wallet';
 
-function resolveXummPayloadUuid(req) {
-  const headerValue = req?.headers?.['xumm-uuid'] || req?.headers?.['xumm-payload-uuid'];
-  const bodyValue = req?.body?.xummUuid || req?.body?.xummPayloadUuid;
-  const queryValue = req?.query?.xummUuid || req?.query?.xummPayloadUuid;
+function hashSessionToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function matchSessionToken(token, storedHash) {
+  if (!token || !storedHash) return false;
+  const computed = hashSessionToken(token);
+  if (computed.length !== storedHash.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(storedHash));
+  } catch {
+    return false;
+  }
+}
+
+function resolveWalletAuthToken(req) {
+  const headerValue = req?.headers?.['x-wallet-auth-token'] || req?.headers?.['wallet-auth-token'];
+  const bodyValue = req?.body?.walletAuthToken;
+  const queryValue = req?.query?.walletAuthToken;
   const value = headerValue || bodyValue || queryValue;
   const trimmed = String(value || '').trim();
   return trimmed ? trimmed : null;
@@ -26,58 +43,64 @@ function resolveWalletAddress(req) {
   return trimmed ? trimmed : null;
 }
 
-async function requireXummAuth(req, res, next) {
-  if (!XUMM_CHECK_URL) {
-    logger.error('Missing XUMM_CHECK_URL for XUMM auth');
-    return res.status(503).json({
+async function requireWalletAuth(req, res, next) {
+  const walletAddress = resolveWalletAddress(req);
+  if (!walletAddress) {
+    return res.status(400).json({
       success: false,
-      error: 'XUMM auth not configured',
+      error: 'Missing wallet address',
     });
   }
 
-  const uuid = resolveXummPayloadUuid(req);
-  if (!uuid) {
+  const token = resolveWalletAuthToken(req);
+  if (!token) {
     return res.status(401).json({
       success: false,
-      error: 'Missing XUMM payload uuid',
+      error: 'Missing wallet auth token',
     });
   }
 
   try {
-    const response = await axios.get(XUMM_CHECK_URL, {
-      params: { uuid },
-      timeout: XUMM_CHECK_TIMEOUT_MS,
-    });
-    const signed = Boolean(response?.data?.signed);
-    const expired = Boolean(response?.data?.expired);
-    const wallet = response?.data?.wallet;
+    const db = mongoose.connection.useDb(WALLET_DB_NAME);
+    const record = await db.collection(WALLET_ADDRESSES_COLLECTION).findOne(
+      { address: walletAddress },
+      { projection: { sessionTokenHash: 1, sessionTokenCreatedAt: 1, active: 1 } }
+    );
 
-    if (!signed || expired || !wallet) {
+    if (!record?.sessionTokenHash) {
       return res.status(401).json({
         success: false,
-        error: 'Invalid XUMM signature',
+        error: 'No active wallet session',
       });
     }
 
-    const walletParam = resolveWalletAddress(req);
-    if (walletParam && walletParam !== wallet) {
+    if (WALLET_SESSION_TTL_MS > 0 && record.sessionTokenCreatedAt) {
+      const createdAt = new Date(record.sessionTokenCreatedAt).getTime();
+      if (Number.isFinite(createdAt) && Date.now() - createdAt > WALLET_SESSION_TTL_MS) {
+        return res.status(401).json({
+          success: false,
+          error: 'Wallet session expired',
+        });
+      }
+    }
+
+    if (!matchSessionToken(token, record.sessionTokenHash)) {
       return res.status(403).json({
         success: false,
-        error: 'XUMM wallet mismatch',
+        error: 'Invalid wallet auth token',
       });
     }
 
-    req.xummWallet = wallet;
-    req.xummUuid = uuid;
+    req.walletAddress = walletAddress;
+    req.walletAuthToken = token;
     return next();
   } catch (error) {
-    logger.error('XUMM auth check failed', {
+    logger.error('Wallet auth check failed', {
       message: error?.message,
-      status: error?.response?.status,
     });
     return res.status(502).json({
       success: false,
-      error: 'Failed to verify XUMM signature',
+      error: 'Failed to verify wallet session',
     });
   }
 }
@@ -101,10 +124,10 @@ async function ensureTransactionAccess(req, res, next) {
         error: 'Transaction not found',
       });
     }
-    if (tx.walletAddress !== req.xummWallet) {
+    if (tx.walletAddress !== req.walletAddress) {
       return res.status(403).json({
         success: false,
-        error: 'XUMM wallet mismatch',
+        error: 'Wallet address mismatch',
       });
     }
     return next();
@@ -124,22 +147,22 @@ async function ensureTransactionAccess(req, res, next) {
  * Routes Buy/Sell MoonPay
  */
 
-// Routes utilisateur: génération d'URL widget (auth XUMM)
-router.post('/buy/generate-url', requireXummAuth, buyController.generateBuyUrl);
+// Routes utilisateur: génération d'URL widget (wallet session auth)
+router.post('/buy/generate-url', requireWalletAuth, buyController.generateBuyUrl);
 
 // Générer l'URL du widget Sell
-router.post('/sell/generate-url', requireXummAuth, buyController.generateSellUrl);
+router.post('/sell/generate-url', requireWalletAuth, buyController.generateSellUrl);
 
 // Liste officielle des devises fiat MoonPay
 router.get('/fiat-currencies', buyController.getFiatCurrencies);
 
-// Routes utilisateur: historique MoonPay (auth XUMM obligatoire)
-router.get('/transactions/:walletAddress', requireXummAuth, buyController.getTransactions);
+// Routes utilisateur: historique MoonPay (wallet session auth)
+router.get('/transactions/:walletAddress', requireWalletAuth, buyController.getTransactions);
 
 // Récupérer une transaction spécifique
 router.get(
   '/transactions/details/:transactionId',
-  requireXummAuth,
+  requireWalletAuth,
   ensureTransactionAccess,
   buyController.getTransactionDetails
 );
@@ -147,7 +170,7 @@ router.get(
 // Obtenir les statistiques de transactions
 router.get(
   '/transactions/stats/:walletAddress',
-  requireXummAuth,
+  requireWalletAuth,
   buyController.getTransactionStats
 );
 

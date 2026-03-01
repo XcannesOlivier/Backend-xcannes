@@ -12,7 +12,7 @@ Le wallet ne stocke **rien** dans une base de données classique. Tout repose su
 
 ### Les étapes pour un utilisateur
 
-1. **Connexion** — L'utilisateur scanne un QR code avec l'app Xaman (ex-XUMM) sur son téléphone. Le serveur vérifie la signature.
+1. **Connexion** — L'utilisateur se connecte via le wallet PWA intégré (Xcannes Wallet). Le serveur vérifie le session token.
 2. **Activation** — Le wallet doit avoir au moins 1 XRP (réserve XRPL) + une "trustline" RLUSD (un accord pour recevoir du stablecoin RLUSD).
 3. **Nommer son wallet + devise par défaut** — Lors de l'activation de la trustline RLUSD, un formulaire demande le nom du wallet et (optionnellement) une devise par défaut. Ces infos sont stockées dans un mémo `wallet_label` attaché directement à la transaction TrustSet. Le nommage est **gratuit** (plus de paiement RLUSD). Si la trustline a été activée en dehors de XCANNES, un fallback permet de nommer via un self-payment de 1 drop XRP.
 4. **Activer des devises** — L'utilisateur sélectionne une devise (EUR, USD, GBP…) dans l'interface. Cette sélection est éphémère : rien n'est enregistré en blockchain. La devise ne devient une "ligne active" que si l'utilisateur effectue une conversion vers cette devise. Ce sont des lignes virtuelles : l'argent réel reste en RLUSD sur la blockchain.
@@ -69,7 +69,7 @@ Téléphone (Xaman)  ←→  Frontend Next.js  ←→  API Express  ←→  Bloc
 |---|---|---|
 | 5 | **Notifications MoonPay temps réel** | Les webhooks MoonPay sont stockés en DB mais **pas poussés** à l'utilisateur via WebSocket. L'utilisateur doit rafraîchir. |
 | 6 | **Blocage UI si wallet non activé** | La doc souhaite bloquer **tout** sauf achat/vente fiat tant que le wallet n'a pas de XRP + trustline + nom. C'est partiellement en place. |
-| 7 | **Passage au WebSocket XUMM** | Actuellement le frontend fait du polling toutes les 2 secondes (150 fois = 5 min) pour vérifier si l'utilisateur a signé. Un passage au WebSocket XUMM supprimerait ce polling. |
+| 7 | **Optimisation auth temps réel** | Actuellement le frontend fait du polling toutes les 2 secondes (150 fois = 5 min) pour vérifier la session. Un passage au WebSocket supprimerait ce polling. |
 | 8 | **CSP en mode bloquant** | La Content Security Policy est en `report-only`. Le passage en mode bloquant est prévu pour sécuriser contre les injections. |
 | 9 | **Fermeture auto quand session expire** | Quand le backend expire la session (après 1h), le frontend ne le détecte pas et ne déconnecte pas proprement l'utilisateur. |
 | 10 | **Blocage si nom manquant** | Buy/Sell devrait rester accessible même sans nom, mais les autres actions devraient être bloquées. Pas entièrement implémenté. |
@@ -83,7 +83,7 @@ Téléphone (Xaman)  ←→  Frontend Next.js  ←→  API Express  ←→  Bloc
 | 14 | **walletCurrencyLines** — aucun test (extraction solde RLUSD, invariants) |
 | 15 | **walletStatement** — 1 seul test, manque running balance, delta, pagination |
 | 16 | **MoonPay** — aucun test (signature webhook, génération URL) |
-| 17 | **Frontend wallet** — aucun test (hooks, contexte Xumm, composants) |
+| 17 | **Frontend wallet** — aucun test (hooks, contexte Wallet, composants) |
 
 ### Améliorations souhaitables
 
@@ -102,7 +102,7 @@ Téléphone (Xaman)  ←→  Frontend Next.js  ←→  API Express  ←→  Bloc
 
 | Fichier | Rôle |
 |---|---|
-| `services/apiServer.js` | Serveur Express, toutes les routes wallet + XUMM |
+| `services/apiServer.js` | Serveur Express, toutes les routes wallet + session auth |
 | `services/xrplClient.js` | Client XRPL WebSocket, rate-limit, queue, pool multi-serveur |
 | `services/xrplPayments.js` | Parsing de transactions Payment XRPL, filtrage XRP/RLUSD |
 | `services/walletCurrencyLines.js` | Extraction solde RLUSD, calcul invariants |
@@ -126,7 +126,7 @@ Téléphone (Xaman)  ←→  Frontend Next.js  ←→  API Express  ←→  Bloc
 
 | Fichier | Rôle |
 |---|---|
-| `Xcannes-/src/context/XummContext.js` | Provider React : connect, disconnect, signTransaction, polling, balance |
+| `Xcannes-/src/context/WalletContext.js` | Provider React : connect, disconnect, signTransaction, balance |
 | `Xcannes-/src/components/wallet/WalletDashboard.jsx` | Dashboard principal du wallet réel |
 | `Xcannes-/src/utils/xrplMemo.js` | Builders de memos côté front, encodage hex |
 | `Xcannes-/src/utils/walletSpread.js` | Calcul frais de conversion (1% fixe) |
@@ -149,5 +149,5 @@ Le cœur du wallet réel est **solide et bien architecturé** : tout est on-chai
 
 - **La déconnexion incomplète** (#1)
 - **Les notifications MoonPay absentes** (#6)
-- **Le passage du polling au WebSocket XUMM** (#8)
+- **L'optimisation auth temps réel (WebSocket)** (#8)
 - **Le manque important de tests** (#12-17)

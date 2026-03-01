@@ -82,8 +82,8 @@ API (`services/apiServer.js`):
 WebSocket (`services/websocketEnhanced.js`):
 - Verification stricte de l`Origin` avec `ALLOWED_ORIGINS`.
 
-XUMM return URLs:
-- `XUMM_RETURN_URL_ALLOWLIST` doit inclure les URLs front (prod + preview si besoin).
+Wallet return URLs:
+- `NEXT_PUBLIC_RETURN_URL_WEB` doit être configuré avec l'URL front (prod).
 
 Moonpay service (`moonpay-service/config/moonpay.config.js`):
 - CORS utilise `NEXT_PUBLIC_APP_URL`.
@@ -108,10 +108,8 @@ Note: Vercel ne demarre pas le backend Node long-running (Express/WS). Le backen
 Valeurs coherentes (exemple prod):
 - `FRONTEND_URL=https://www.xcannes.com`
 - `ALLOWED_ORIGINS=https://www.xcannes.com,https://xcannes.com,...`
-- `XUMM_RETURN_URL_ALLOWLIST=https://www.xcannes.com,https://xcannes.com,...`
 - `NEXT_PUBLIC_RETURN_URL_WEB=https://www.xcannes.com`
 - `NEXT_PUBLIC_APP_URL=https://www.xcannes.com`
-- `XUMM_RETURN_URL_WEB=https://www.xcannes.com/wallet`
 
 ## 7) Deploiement
 

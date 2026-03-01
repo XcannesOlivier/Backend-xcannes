@@ -5,7 +5,7 @@
  *   1. Seed (sXXX) — classic XRPL seed
  *   2. BIP39 mnemonic (12/24 words) — Trust Wallet, Ledger, etc.
  *   3. RFC1751 mnemonic (12 words) — Xcannes backup format
- *   4. Secret Numbers (8 groups) — Xaman/XUMM migration
+ *   4. Secret Numbers (8 groups) — Xaman migration
  */
 
 import React, { useState } from 'react';

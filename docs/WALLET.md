@@ -6,7 +6,7 @@
 - Derniere mise a jour: 2026-02-03
 
 ## Terminologie
-- Xaman (XUMM): application de signature utilisee par le wallet.
+- Xcannes Wallet: application wallet PWA intégrée.
 - XRPL: XRP Ledger.
 - RLUSD: stablecoin de reference et unite de valeur.
 
@@ -32,11 +32,10 @@ Les details et variantes UX sont dans le parcours detaille ci-dessous.
 Depuis xcannes.com, l’utilisateur peut connecter son wallet via la page Wallet en cliquant sur « Connect wallet ». 
 Depuis l'application (prochainement), en cliquant sur l'icone de bureau pour ouvrir le wallet xcannes.
 
-Sur desktop, l utilisateur accede a la fenetre de connexion « Connect Wallet », ou il peut scanner un QR code ou via le bouton de connexion pour ouvrir l application Xaman (XUMM). Apres validation dans l application Xaman (XUMM) (authentification et acceptation), le wallet se connecte automatiquement et les informations s affichent dans les wallets du site.
+Sur desktop, l utilisateur accede a la fenetre de connexion « Connect Wallet », ou il peut se connecter via le wallet PWA intégré (Xcannes Wallet). Apres validation, le wallet se connecte automatiquement et les informations s affichent dans les wallets du site.
 En arriere-plan, le releve est reconstruit (full replay) et mis en cache dans le navigateur pour accelerer l affichage.
 
-Sur smartphone, un pop-up natif iPhone propose d abord de se connecter a Xaman (XUMM).
-En acceptant, l application Xaman (XUMM) s ouvre directement, l utilisateur valide la connexion, et le wallet s affiche sur Xcannes.
+Sur smartphone, le wallet PWA s ouvre directement, l utilisateur valide la connexion, et le wallet s affiche sur Xcannes.
 Le cache local du releve est conserve tant que l utilisateur ne le vide pas manuellement.
 En cas de refus ou passe le delai de 3 secondes, l utilisateur accede a la fenetre de connexion « Connect Wallet » avec les memes options de connexion.
 
@@ -374,22 +373,22 @@ Les relevés offrent ainsi une lecture claire et structurée de l’historique d
 
 ## Connexion, conversion, deconnexion
 ### Parcours connexion (simple)
-1) Tu cliques sur "Connect wallet" (le bouton XummConnectButton).
-2) Le bouton appelle `connect()` (dans XummContext).
-3) `connect()` envoie une requete HTTP au serveur API sur `/xumm/connect`.
-4) Le serveur API cree la demande XUMM et renvoie un QR code + un lien.
-5) Le site affiche le QR code (desktop) ou ouvre Xaman (mobile).
-6) Quand l utilisateur valide dans Xaman, le site verifie (via /xumm/check) et recupere l adresse du wallet.
+1) Tu cliques sur "Connect wallet" (le bouton WalletConnectButton).
+2) Le bouton appelle `connect()` (dans WalletContext).
+3) `connect()` envoie une requete HTTP au serveur API sur `/wallet/session/connect`.
+4) Le serveur API crée un session token et le renvoie au client.
+5) Le site affiche le wallet PWA.
+6) Quand l utilisateur valide, le site utilise le session token pour les actions suivantes.
 7) Ensuite le site ouvre une session cote serveur (token de session) pour les actions suivantes.
 7b) En arriere-plan, le site lance un rebuild complet du releve (full replay) et le met en cache localStorage pour accelerer les ecrans.
-8) Si tu signes sur mobile, Xaman ouvre le lien de retour sur le telephone, donc le wallet peut se connecter aussi sur mobile (normal aujourd hui). Pour eviter ca plus tard: ne pas envoyer de return_url pour les connexions lancees depuis desktop, ou ignorer le ticket sur mobile.
+8) Sur mobile, le wallet PWA s ouvre directement.
 9) Activation XRP (etat actuel): si le wallet n est pas active, un message d activation est affiche dans la ligne XRP ("reserve minimale de 1 XRP" + bouton Activer), et certaines actions sont bloquees (ex: lignes de devises). Souhait: bloquer tout sauf le modal achat/vente fiat tant que le wallet n est pas active.
 10) Nom du wallet obligatoire: deja en place, si aucun nom n est trouve, le site force l edition du nom et bloque les actions. Regle: 2 mots max, 7 lettres max par mot, lettres A-Z uniquement (sans accents, pas de chiffres ni caracteres speciaux). A faire: bloquer absolument tout (sauf achat/vente fiat) tant que le nom n est pas defini. Le nommage est desormais gratuit et integre a l activation de la trustline RLUSD (memo wallet_label sur la TrustSet). Fallback: si trustline activee hors Xcannes, self-payment 1 drop XRP avec memo. Exemple de memo: { xcannes: "wallet_label", schema: "xcannes-wallet-label-v1", v: 1, label: "MON WALLET", defaultCurrency: "EUR" }.
 11) Activation ligne de compte (detail): l activation est désormais GRATUITE. L utilisateur clique "Activer" sur une devise, le site propose d ouvrir le convertisseur. La ligne s active automatiquement lors de la première conversion vers cette devise. Si besoin, un memo currency_line/activate peut être envoyé avec 1 drop XRP (self-payment). Le backend active aussi la ligne automatiquement quand du RLUSD y est alloué via une conversion. Exemple de memo: { xcannes: "currency_line", schema: "xcannes-currency-line-v1", v: 1, action: "activate", currencyCode: "EUR" }.
 12) Suppression ligne de compte: RETIREE. La suppression des lignes de comptes a ete supprimee de l interface et du backend. Une fois activee, une ligne reste active definitivement.
 Note: les schemas/version des memos sont centralises dans `utils/xcannesMemoSchemas.js`
 (builders front dans `Xcannes-/src/utils/xrplMemo.js`) pour eviter les hardcodes.
-13) Activation trustline XRPL (RLUSD, RLUSD, autres): si une trustline manque, l utilisateur clique "Activer". Pour RLUSD, un formulaire collecte le nom du wallet + devise par defaut AVANT la signature. Le site prepare une transaction XRPL "TrustSet" (currency + issuer) avec, pour RLUSD, un memo wallet_label attache. L utilisateur signe dans Xaman. Apres signature, le site rafraichit le solde et la trustline apparait. (Si l issuer n est pas connu dans la config, on bloque.)
+13) Activation trustline XRPL (RLUSD, RLUSD, autres): si une trustline manque, l utilisateur clique "Activer". Pour RLUSD, un formulaire collecte le nom du wallet + devise par defaut AVANT la signature. Le site prepare une transaction XRPL "TrustSet" (currency + issuer) avec, pour RLUSD, un memo wallet_label attache. L utilisateur signe dans le wallet PWA. Apres signature, le site rafraichit le solde et la trustline apparait. (Si l issuer n est pas connu dans la config, on bloque.)
 14) Mode sans DB (100% on-chain): voir la section "Moteur on-chain (replay)".
 
 
@@ -397,25 +396,24 @@ Note: les schemas/version des memos sont centralises dans `utils/xcannesMemoSche
 Note: aujourd hui, si le nom manque, les boutons Send/Receive/Convert/Buy-Sell sont bloques. A modifier: garder Buy-Sell (achat/vente fiat) accessible, et bloquer le reste.
 Note: MoonPay buy ajoute un DestinationTag (589 pour XRP, 590 pour RLUSD); MoonPay sell ajoute un memo moonpay avec devise/montant.
 Note: la CSP est ajoutee en mode report-only pour l instant. On l activera plus tard en mode bloquant.
-Note: si on passe au WebSocket XUMM, la CSP doit autoriser les WebSocket (connect-src wss:/ws:).
-Note: on prevoit de passer a WebSocket XUMM pour eviter le polling trop frequent sur /xumm/check.
+Note: la CSP est ajoutee en mode report-only pour l instant. On l activera plus tard en mode bloquant.
+Note: on prevoit d améliorer l auth temps réel via WebSocket pour éviter le polling.
 
 
 ### Parcours conversion (allocation RLUSD)
 1) L utilisateur ouvre "Convert", choisit 2 devises et saisit un montant.
 2) L app calcule le taux et les frais, puis affiche un resume.
-3) L utilisateur signe une seule fois dans Xaman (paiement des frais en RLUSD).
+3) L utilisateur signe une seule fois dans le wallet PWA (paiement des frais en RLUSD).
 4) Le backend applique la conversion interne: on retire sur la devise source, on ajoute sur la devise cible.
 5) L ecran se rafraichit avec les nouveaux soldes.
 Note: la conversion est interne; sur XRPL on ne voit que le paiement des frais, le memo sert de preuve.
-Note: la route DEX (XRP/RLUSD <-> RLUSD via `/dex/orders*`) a ete retiree.
 Note: pour les conversions entre actifs XRPL (XRP, RLUSD, RLUSD), des frais reseau XRPL peuvent s appliquer en plus.
 Si un memo conversion est emis, amountRlusdGross et amountBase/fxRate peuvent etre omis; hors XRPL, au moins l un des deux est requis.
 Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 110, amountRlusd: 108.9, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.1 }.
 
 ### Parcours deconnexion (simple)
 1) L utilisateur clique sur "Deconnecter".
-2) Le site appelle `disconnect()` (XummContext).
+2) Le site appelle `disconnect()` (WalletContext).
 3) `disconnect()` envoie `POST /wallet/session/disconnect` avec l adresse + le token.
 4) Le serveur ferme la session.
 5) Le site efface le wallet et le token du navigateur.

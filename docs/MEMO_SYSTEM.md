@@ -184,7 +184,7 @@ Objet XRPL Memo standard :
 }]
     │
     ▼
-Injecté dans tx.Memos → signé via Xumm ou NativeWallet → soumis au XRPL
+Injecté dans tx.Memos → signé via Xcannes Wallet (PWA / Native) → soumis au XRPL
 ```
 
 ### Fichiers impliqués
@@ -343,7 +343,7 @@ Le taux et sa source sont enregistrés dans le memo (`fxRate`, `fxSource`) pour 
 │  buildXxxMemo()  →  buildXrplJsonMemo()  →  Memos hex  │
 │       │                                                 │
 │       ▼                                                 │
-│  Xumm / NativeWallet  →  signe + soumet tx XRPL        │
+│  Xcannes Wallet (PWA/Native)  →  signe + soumet tx XRPL       │
 └────────────────────────────┬────────────────────────────┘
                              │
                     ┌────────▼────────┐

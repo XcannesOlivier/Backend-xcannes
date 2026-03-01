@@ -6,7 +6,7 @@
 - Derniere mise a jour: 2026-01-31
 
 ## Terminologie
-- Xaman (XUMM): application de signature utilisee par le wallet.
+- Xcannes Wallet: application wallet PWA intégrée.
 - XRPL: XRP Ledger.
 - RLUSD: stablecoin de reference et unite de valeur.
 
@@ -26,7 +26,7 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 
 ### Usage principal
 - Connecter un wallet XRPL et visualiser ses soldes.
-- Activer le wallet XRPL (reserve XRP) via Xaman (XUMM), avec option 1.40 XRP pour couvrir l activation + RLUSD/XRP.
+- Activer le wallet XRPL (reserve XRP) via Xcannes Wallet, avec option 1.40 XRP pour couvrir l activation + RLUSD/XRP.
 - Activer des lignes de compte locales avec solde dans la devise de cette ligne; la balance globale du wallet reste affichee en USD (RLUSD).
 - Envoyer, recevoir et convertir avec validation utilisateur.
 - Suivre les marches et l historique des operations.
@@ -57,10 +57,10 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 - Voir `docs/MARKET.md` pour la cartographie marche, et `docs/WALLET.md` pour le wallet.
 
 ### Parcours fonctionnels (wallet)
-- Connexion via Xaman (XUMM) (QR/deeplink) + session wallet.
+- Connexion via Xcannes Wallet (PWA) + session wallet.
 - Activation wallet (XRP): modale "Obtenir XRP" avec 3 choix
-  - Envoyer depuis un autre wallet (Xaman).
-  - Demander a un tiers (QR Xaman + code de transaction + partage).
+  - Envoyer depuis un autre wallet.
+  - Demander a un tiers (QR + code de transaction + partage).
   - Acheter via partenaire (MoonPay, XRP pre-rempli).
   - Option "1.40 XRP" pour couvrir activation + RLUSD/XRP.
 - Lignes XRPL (trustlines) et lignes de compte locales (allocations RLUSD).
@@ -73,8 +73,6 @@ Le projet regroupe un backend XRPL/market data, un frontend web (Next.js), et un
 - Releves globaux et par devise via endpoints `wallet/statement` + `wallet/xrpl/payments`.
 
 ### Marches
-- La page DEX historique a ete retiree.
-- Les endpoints `/dex/orders` (preview/create/confirm) ont ete retires de l API.
 - Les donnees marches (pairs, ticker, klines, FX) restent disponibles via `/api/v1/*`.
 
 ### Hors perimetre
@@ -175,8 +173,8 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 ### Parcours et ecrans (UI)
 
 #### Wallet - connexion
-- Bouton "Connecter le wallet" lance la connexion via Xaman (XUMM).
-- Si Xaman n est pas detecte (desktop), une fenetre apparait avec un qrcode de connexion ou un bouton de connexion a Xaman.
+- Bouton "Connecter le wallet" lance la connexion via Xcannes Wallet.
+- Si le wallet n est pas detecte (desktop), une fenetre apparait avec un qrcode de connexion ou un bouton de connexion.
 
 #### Wallet - tableau de bord connecte
 - Vue solde global en USD avec bouton "Voir le releve".
@@ -184,7 +182,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Carte wallet avec adresse, actions rapides (Envoyer, Recevoir, Convertir, Acheter/Vendre).
 - Edition du nom obligatoire du wallet (integre a l activation RLUSD ou fallback 1-drop XRP).
 - Liste des soldes par devise avec acces "Gerer les lignes".
-- Statut "XRPL connected", bouton "Infos & frais", mention "Securise via Xaman (XUMM)".
+- Statut "XRPL connected", bouton "Infos & frais", mention "Securise via Xcannes Wallet".
 - Bouton "Deconnecter".
 
 #### Wallet - payer / envoyer

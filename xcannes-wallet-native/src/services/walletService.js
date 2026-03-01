@@ -113,8 +113,8 @@ export function walletFromRFC1751Mnemonic(mnemonic) {
 }
 
 /**
- * Restore a wallet from Xaman/XUMM "secret numbers" format.
- * For users migrating FROM Xumm to Xcannes Wallet.
+ * Restore a wallet from Xaman "secret numbers" format.
+ * For users migrating FROM Xaman to Xcannes Wallet.
  * @param {string} secretNumbers
  * @returns {{ address: string, publicKey: string, wallet: Wallet }}
  */
