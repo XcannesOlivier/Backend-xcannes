@@ -1766,8 +1766,8 @@ app.post('/wallet/currency-lines', rateLimiters.walletCurrencyLines, async (req,
 
   const resolvedFxSource =
     fxSource == null || fxSource === '' ? null : normalizeCurrencyCode(fxSource);
-  if (resolvedFxSource !== null && resolvedFxSource !== 'PYTH' && resolvedFxSource !== 'FAWAZ') {
-    return res.status(400).json({ error: 'Invalid fxSource value (expected PYTH or FAWAZ)' });
+  if (resolvedFxSource !== null && resolvedFxSource !== 'FAWAZ') {
+    return res.status(400).json({ error: 'Invalid fxSource value (expected FAWAZ)' });
   }
 
   const signature = await requireWalletOwner({ req, res, address });
@@ -1850,18 +1850,18 @@ app.post('/wallet/convert', rateLimiters.walletCurrencyLines, async (req, res) =
   const normalizeOptionalFxSource = (value) => {
     if (value == null || value === '') return null;
     const normalized = normalizeCurrencyCode(value);
-    if (normalized !== 'PYTH' && normalized !== 'FAWAZ') return NaN;
+    if (normalized !== 'FAWAZ') return NaN;
     return normalized;
   };
 
   const resolvedFromFxSource = normalizeOptionalFxSource(fromFxSource);
-  if (resolvedFromFxSource !== null && resolvedFromFxSource !== 'PYTH' && resolvedFromFxSource !== 'FAWAZ') {
-    return res.status(400).json({ error: 'Invalid fromFxSource value (expected PYTH or FAWAZ)' });
+  if (resolvedFromFxSource !== null && resolvedFromFxSource !== 'FAWAZ') {
+    return res.status(400).json({ error: 'Invalid fromFxSource value (expected FAWAZ)' });
   }
 
   const resolvedToFxSource = normalizeOptionalFxSource(toFxSource);
-  if (resolvedToFxSource !== null && resolvedToFxSource !== 'PYTH' && resolvedToFxSource !== 'FAWAZ') {
-    return res.status(400).json({ error: 'Invalid toFxSource value (expected PYTH or FAWAZ)' });
+  if (resolvedToFxSource !== null && resolvedToFxSource !== 'FAWAZ') {
+    return res.status(400).json({ error: 'Invalid toFxSource value (expected FAWAZ)' });
   }
 
   const signature = await requireWalletOwner({ req, res, address });

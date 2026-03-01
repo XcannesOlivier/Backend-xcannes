@@ -16,8 +16,6 @@ const {
 const {
   formatPairKey,
   findPair,
-  externalFeedMap,
-  externalFeeds
 } = require('./marketDataHelpers');
 
 const WS_PORT = process.env.WS_PORT || 3002;
@@ -54,13 +52,7 @@ const TICKER_STALE_THRESHOLD_MS = parseInt(
   process.env.TICKER_STALE_THRESHOLD_MS || '60000',
   10
 );
-const PYTH_STALE_THRESHOLD_MS = (() => {
-  const explicit = parseInt(process.env.PYTH_STALE_THRESHOLD_MS || '', 10);
-  if (Number.isFinite(explicit) && explicit > 0) return explicit;
-  const ttlSeconds = parseInt(process.env.PYTH_PRICE_TTL || '10', 10);
-  return Math.max(5000, ttlSeconds * 1000);
-})();
-const PYTH_PRICE_CHANNEL = process.env.PYTH_REDIS_CHANNEL || 'pyth:price:update';
+
 
 // Serveur WebSocket
 const wss = new WebSocket.Server({
@@ -191,11 +183,8 @@ async function unsubscribeWalletAccount(address) {
 // Cache des données de marché
 const marketCache = {
   tickers: new Map(),
-  external: new Map(),
   lastUpdated: new Map()
 };
-
-console.log(`📋 Chargé ${externalFeeds.length} feeds Pyth (catégories unifiées)`);
 
 function toMillis(value) {
   if (!value) return Date.now();
@@ -209,56 +198,7 @@ function toMillis(value) {
   return Number.isNaN(parsed) ? Date.now() : parsed;
 }
 
-function formatExternalPayload(feed, payload) {
-  if (!feed || !payload) return null;
-  const mid = Number(payload.midPrice ?? payload.price ?? payload.value ?? payload.mid ?? 0);
-  if (!Number.isFinite(mid)) return null;
-  const publishTime = payload.publishTime || payload.timestamp || Date.now();
-  const receivedAt = payload.receivedAt || payload.updatedAt || Date.now();
-  const { ageMs, stale } = buildStaleMeta(receivedAt || publishTime, PYTH_STALE_THRESHOLD_MS);
-  return {
-    symbol: feed.symbol,
-    displayName: payload.displayName || feed.displayName,
-    category: 'pyth',
-    base: feed.base,
-    quote: feed.quote,
-    midPrice: mid,
-    conf: payload.conf != null ? Number(payload.conf) : null,
-    expo: payload.expo ?? null,
-    publishTime,
-    receivedAt,
-    ageMs,
-    stale,
-    source: payload.source || 'pyth'
-  };
-}
 
-function saveExternalPrice(feed, payload, { broadcast = true } = {}) {
-  const normalized = formatExternalPayload(feed, payload);
-  if (!normalized) return null;
-  marketCache.external.set(feed.symbol, normalized);
-  marketCache.lastUpdated.set(`pyth:${feed.symbol}`, Date.now());
-  if (broadcast) {
-    const message = {
-      type: 'pyth',
-      channel: `pyth:${feed.symbol}`,
-      data: normalized
-    };
-    broadcastToChannel(`pyth:${feed.symbol}`, message);
-  }
-  return normalized;
-}
-
-async function hydrateExternalPrice(feed) {
-  try {
-    const cached = await getJSON(`pyth:price:${feed.symbol}`);
-    if (!cached) return null;
-    return saveExternalPrice(feed, cached, { broadcast: false });
-  } catch (error) {
-    console.warn(`⚠️ Impossible de charger ${feed.symbol} depuis Redis:`, error.message);
-    return null;
-  }
-}
 
 // Monitoring
 let xrplRequestCount = 0;
@@ -288,10 +228,6 @@ async function hydrateCacheFromRedis() {
     } catch (err) {
       console.warn(`⚠️ Impossible d'hydrater ${pairKey} depuis Redis:`, err.message);
     }
-  }
-
-  for (const feed of externalFeeds) {
-    await hydrateExternalPrice(feed);
   }
 }
 
@@ -392,39 +328,6 @@ function subscribeToCacheUpdates() {
   }, { label: 'ticker-subscriber' }));
 }
 
-function subscribeToPythPrices() {
-  if (!externalFeeds.length) {
-    console.log('ℹ️  Aucun flux PYTH configuré, abonnement Redis ignoré');
-    return;
-  }
-
-  console.log(`🔔 Abonnement Redis channel: ${PYTH_PRICE_CHANNEL} pour ${externalFeeds.length} feeds`);
-
-  redisSubscriberControllers.push(createResilientSubscriber(PYTH_PRICE_CHANNEL, (payload) => {
-    wsDebugLog('[Redis→WS] 📡 Message Pyth reçu:', payload?.symbol);
-    if (!payload || !payload.symbol) {
-      return;
-    }
-    const symbol = String(payload.symbol).toUpperCase();
-    
-    // 🔍 DEBUG: Log EUR_USD payload pour vérifier receivedAt
-    if (symbol === 'EUR_USD') {
-      wsDebugLog('[DEBUG EUR_USD] payload:', JSON.stringify({
-        receivedAt: payload.receivedAt,
-        publishTime: payload.publishTime,
-        midPrice: payload.midPrice
-      }));
-    }
-    
-    const feed = externalFeedMap.get(symbol);
-    if (!feed) {
-      wsDebugWarn(`⚠️  Feed ${symbol} non trouvé dans externalFeedMap`);
-      return;
-    }
-    saveExternalPrice(feed, payload);
-  }, { label: 'pyth-price' }));
-}
-
 console.log(`🚀 WebSocket Server Enhanced lancé sur ws://0.0.0.0:${WS_PORT}`);
 
 hydrateCacheFromRedis()
@@ -432,7 +335,6 @@ hydrateCacheFromRedis()
   .catch(err => console.warn('⚠️ Impossible d\'hydrater le cache WebSocket:', err.message));
 
 subscribeToCacheUpdates();
-subscribeToPythPrices();
 
 // ─── Wallet Relay events (from apiServer via Redis pub/sub) ───
 // The relay router publishes signed/completed events, we broadcast
@@ -524,36 +426,19 @@ function startEodSummaryBroadcast() {
       wsDebugLog(
         '[EOD Summary] 🔁 Interval triggered, cache:',
         marketCache.tickers.size,
-        'tickers,',
-        marketCache.external.size,
-        'external'
+        'tickers'
       );
       
-      // ✅ PRIORITÉ 1: Collecter les prix externes (Pyth) EN PREMIER
-      for (const [symbol, external] of marketCache.external.entries()) {
-        allPairs.push({
-          symbol: external.symbol,
-          lastPrice: external.midPrice?.toFixed(8) || '0',
-          bidPrice: external.midPrice?.toFixed(8) || '0',
-          askPrice: external.midPrice?.toFixed(8) || '0',
-          timestamp: external.receivedAt || external.publishTime || Date.now(),
-          source: external.source || 'pyth'
-        });
-      }
-      
-      // ✅ PRIORITÉ 2: Ajouter les tickers XRPL uniquement si pas déjà présents
+      // Collecter les tickers XRPL
       for (const [symbol, ticker] of marketCache.tickers.entries()) {
-        // Ne pas écraser les données Pyth avec des tickers qui auraient des stats 24h obsolètes
-        if (!allPairs.find(p => p.symbol === symbol)) {
-          allPairs.push({
-            symbol: ticker.symbol,
-            lastPrice: ticker.lastPrice,
-            bidPrice: ticker.bidPrice,
-            askPrice: ticker.askPrice,
-            timestamp: ticker.timestamp || Date.now(),
-            source: ticker.source || 'cache'
-          });
-        }
+        allPairs.push({
+          symbol: ticker.symbol,
+          lastPrice: ticker.lastPrice,
+          bidPrice: ticker.bidPrice,
+          askPrice: ticker.askPrice,
+          timestamp: ticker.timestamp || Date.now(),
+          source: ticker.source || 'cache'
+        });
       }
       
       // Broadcast même si vide pour débugger
@@ -561,8 +446,6 @@ function startEodSummaryBroadcast() {
         wsDebugLog(
           '[EOD Summary] ⚠️ Aucune paire en cache (tickers:',
           marketCache.tickers.size,
-          ', external:',
-          marketCache.external.size,
           ')'
         );
       } else {
@@ -590,45 +473,6 @@ async function updateTicker(pairStr) {
   try {
     const symbol = pairStr.toUpperCase();
     const pair = findPair(symbol);
-    const feed = externalFeedMap.get(symbol);
-    const isExternal = Boolean(feed) || pair?.source === 'pyth';
-
-    if (isExternal) {
-      const cachedLocal = marketCache.tickers.get(symbol);
-      const lastTs = marketCache.lastUpdated.get(`ticker:${symbol}`);
-      if (cachedLocal && lastTs && Date.now() - lastTs < 2000) {
-        return;
-      }
-
-      const payload =
-        marketCache.external.get(symbol) ||
-        (feed ? await hydrateExternalPrice(feed) : null);
-      if (!payload) return;
-
-      const mid = Number(payload.midPrice || 0);
-      const timestamp = payload.receivedAt || payload.publishTime || Date.now();
-      const { ageMs, stale } = buildStaleMeta(timestamp, PYTH_STALE_THRESHOLD_MS);
-      const formattedTicker = {
-        symbol,
-        lastPrice: mid.toFixed(8),
-        bidPrice: mid.toFixed(8),
-        askPrice: mid.toFixed(8),
-        timestamp, // ✅ receivedAt en priorité
-        ageMs,
-        stale,
-        source: payload.source || 'pyth'
-      };
-
-      marketCache.tickers.set(symbol, formattedTicker);
-      marketCache.lastUpdated.set(`ticker:${symbol}`, Date.now());
-
-      broadcastToChannel(`ticker:${symbol}`, {
-        type: 'ticker',
-        channel: `ticker:${symbol}`,
-        data: formattedTicker
-      });
-      return;
-    }
 
     if (!pair) return;
 
@@ -743,10 +587,9 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({
     type: 'connected',
     message: 'WebSocket Enhanced XCANNES DEX',
-    availableChannels: ['ticker', 'pyth', 'eod-summary', 'wallet'],
+    availableChannels: ['ticker', 'eod-summary', 'wallet'],
     totalPairs: settings.pairs.length,
     activePairs: settings.pairs.length,
-    externalMarkets: externalFeeds.length,
     timestamp: Date.now()
   }));
 
@@ -827,19 +670,14 @@ wss.on('connection', (ws, req) => {
         }
 
         const resolvedPair = findPair(requestedPair);
-        const feedMeta = externalFeedMap.get(requestedPair);
-        const isExternalSymbol = Boolean(feedMeta) || resolvedPair?.source === 'pyth';
-        const isXrplSymbol = Boolean(resolvedPair) && !isExternalSymbol;
+        const isXrplSymbol = Boolean(resolvedPair);
 
         if (channel === 'ticker') {
-          if (!isExternalSymbol && !isXrplSymbol) {
+          if (!isXrplSymbol) {
             ws.send(JSON.stringify({ type: 'error', message: `Paire ${requestedPair} inconnue` }));
             return;
           }
-        } else if (channel === 'pyth' && !isExternalSymbol) {
-          ws.send(JSON.stringify({ type: 'error', message: `Flux externe ${requestedPair} inconnu` }));
-          return;
-        } else if (channel !== 'pyth') {
+        } else {
           ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
           return;
         }
@@ -901,32 +739,6 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'ticker', channel: channelKey, data: cached }));
           } else {
             await updateTicker(requestedPair);
-          }
-        } else if (channel === 'pyth') {
-          const feed = externalFeedMap.get(requestedPair);
-          if (!feed) {
-            ws.send(JSON.stringify({ type: 'error', message: `Flux ${channel} inconnu` }));
-            return;
-          }
-
-          let payload = marketCache.external.get(requestedPair);
-          if (!payload) {
-            payload = await hydrateExternalPrice(feed);
-          }
-
-          if (payload) {
-            ws.send(JSON.stringify({
-              type: 'pyth',
-              channel: channelKey,
-              data: payload
-            }));
-          } else {
-            ws.send(JSON.stringify({
-              type: 'error',
-              channel,
-              pair: requestedPair,
-              message: `Prix ${feed.displayName} indisponible`
-            }));
           }
         }
       } else if (data.type === 'unsubscribe') {

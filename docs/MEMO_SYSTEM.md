@@ -62,7 +62,7 @@ Conversion d'une allocation RLUSD d'une devise vers une autre (ex. EUR → GBP).
   "amountRlusdGross": 118.69,
   "spreadRlusd": 1.19,
   "fxRate": 1.175,
-  "fxSource": "pyth",
+  "fxSource": "fawaz",
   "lineStates": [
     { "currencyCode": "EUR", "allocatedRlusdAfter": 350.00 },
     { "currencyCode": "GBP", "allocatedRlusdAfter": 317.50 }
@@ -87,7 +87,7 @@ Paiement RLUSD à/d'un autre utilisateur, taggé vers une devise cible.
   "targetCurrencyCode": "EUR",
   "amountRlusd": 100,
   "fxRate": 1.08,
-  "fxSource": "pyth",
+  "fxSource": "fawaz",
   "direction": "send",
   "note": "Loyer février"
 }
@@ -322,9 +322,8 @@ Le système de relevés (`walletStatement.js`) construit un historique par devis
 Lors de la création d'un memo `conversion` ou `payreq`, le taux FX est résolu en cascade :
 
 ```
-1. Pyth Oracle        ← prix live décentralisé (prioritaire)
-2. Fawaz FX EOD       ← taux de clôture journalier (fallback)
-3. XRPL Ticker        ← orderbook on-chain (dernier recours)
+1. Fawaz FX EOD       ← taux de clôture journalier (référence)
+2. XRPL Ticker        ← orderbook on-chain (dernier recours)
 ```
 
 Le taux et sa source sont enregistrés dans le memo (`fxRate`, `fxSource`) pour traçabilité.

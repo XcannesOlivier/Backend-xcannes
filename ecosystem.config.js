@@ -64,20 +64,7 @@ module.exports = {
         "MARKET_API_PORT": "3003"
       }
     },
-    {
-      "name": "xcannes-pyth",
-      "script": rootPath("services", "pythPriceFeed.js"),
-      "cwd": ROOT,
-      "instances": 1,
-      "autorestart": true,
-      "watch": false,
-      "max_memory_restart": "200M",
-      "error_file": "./logs/pyth-error.log",
-      "out_file": "./logs/pyth-out.log",
-      "env": {
-        "NODE_ENV": "production"
-      }
-    },
+
     {
       "name": "xcannes-fawaz-forex",
       "script": rootPath("services", "fawazForexFeed.js"),

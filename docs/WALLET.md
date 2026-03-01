@@ -172,7 +172,7 @@ L’utilisateur sélectionne une devise de base (par exemple AUD) et une devise 
 
 Il saisit le montant à convertir dans la devise de base.
 
-Le montant correspondant dans la devise de cotation s affiche automatiquement, selon les taux predefinis par Xcannes via les donnees Pyth, Fawaz ou XRPL.
+Le montant correspondant dans la devise de cotation s affiche automatiquement, selon les taux predefinis par Xcannes via les donnees Fawaz ou XRPL.
 
 #### Validation de la conversion
 
@@ -409,7 +409,7 @@ Note: on prevoit d améliorer l auth temps réel via WebSocket pour éviter le p
 Note: la conversion est interne; sur XRPL on ne voit que le paiement des frais, le memo sert de preuve.
 Note: pour les conversions entre actifs XRPL (XRP, RLUSD, RLUSD), des frais reseau XRPL peuvent s appliquer en plus.
 Si un memo conversion est emis, amountRlusdGross et amountBase/fxRate peuvent etre omis; hors XRPL, au moins l un des deux est requis.
-Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 110, amountRlusd: 108.9, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.1 }.
+Exemple format memo XRPL (JSON avant encodage hex): { xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 110, amountRlusd: 108.9, amountRlusdGross: 110, fxRate: 1.1, fxSource: "FAWAZ", spreadRlusd: 1.1 }.
 
 ### Parcours deconnexion (simple)
 1) L utilisateur clique sur "Deconnecter".
@@ -459,7 +459,7 @@ reste la seule source fiable pour l etat wallet, sans dependance a une base de d
 - account_info (activation wallet + reserve XRP).
 - account_lines (etat des trustlines RLUSD/XRP et autres actifs XRPL).
 
-### Hors scope replay: donnees marche (tickers XRPL + prix Pyth live + FX EOD Fawaz).
+### Hors scope replay: donnees marche (tickers XRPL + FX EOD Fawaz).
 
 ### Donnees internes reconstruites (etat)
 - walletLabel: string
@@ -475,7 +475,7 @@ reste la seule source fiable pour l etat wallet, sans dependance a une base de d
   (front: builders dans `Xcannes-/src/utils/xrplMemo.js`).
 - Note: memos sans MemoType/MemoFormat ou schema/v manquants peuvent etre toleres si le payload permet d identifier le type.
 Exemple MemoData (JSON avant encodage hex):
-{ xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 110, amountRlusd: 108.9, amountRlusdGross: 110, fxRate: 1.1, fxSource: "PYTH", spreadRlusd: 1.1 }
+{ xcannes: "conversion", schema: "xcannes-convert-v1", v: 1, base: "EUR", quote: "USD", amountBase: 100, amountQuote: 110, amountRlusd: 108.9, amountRlusdGross: 110, fxRate: 1.1, fxSource: "FAWAZ", spreadRlusd: 1.1 }
 
 ### Observabilite memo (encodage/decodage)
 - Backend replay: logs agreges JSON avec compteurs (ex: hex invalide, JSON invalide, schema invalide, memo non standard accepte, parse OK).
@@ -535,7 +535,7 @@ Exemple MemoData (JSON avant encodage hex):
 | spreadRlusd | Frais de conversion en RLUSD (champ historique "spread") | 1.1 |
 | spreadTier | Optionnel (legacy). Non utilise avec frais fixes 1 % | null |
 | fxRate | Taux de change utilise | 1.085 |
-| fxSource | Source du taux | "PYTH" |
+| fxSource | Source du taux | "FAWAZ" |
 | origin | Type de paiement RLUSD | "payreq", "manual", "spread" |
 | targetCurrencyCode | Devise cible d un paiement RLUSD | "EUR" |
 | displayAmount | Montant affiche a l utilisateur | 100 |

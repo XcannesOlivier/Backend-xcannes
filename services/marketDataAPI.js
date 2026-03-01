@@ -13,8 +13,6 @@ const settings = require('../config/settings.json');
 const {
   formatPairKey,
   resolveSymbol,
-  externalFeedMap,
-  externalFeeds
 } = require('./marketDataHelpers');
 
 // Connexion MongoDB (optionnelle - n'affecte pas le reste si échec)
@@ -27,19 +25,12 @@ const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
 // Cache en mémoire
 const cache = {
   tickers: new Map(),
-  external: new Map(),
 };
 
 const TICKER_STALE_THRESHOLD_MS = parseInt(
   process.env.TICKER_STALE_THRESHOLD_MS || '60000',
   10
 );
-const PYTH_STALE_THRESHOLD_MS = (() => {
-  const explicit = parseInt(process.env.PYTH_STALE_THRESHOLD_MS || '', 10);
-  if (Number.isFinite(explicit) && explicit > 0) return explicit;
-  const ttlSeconds = parseInt(process.env.PYTH_PRICE_TTL || '10', 10);
-  return Math.max(5000, ttlSeconds * 1000);
-})();
 const FX_CURRENCIES_CACHE_TTL_MS = parseInt(
   process.env.FX_CURRENCIES_CACHE_TTL_MS || String(60 * 60 * 1000),
   10
@@ -104,67 +95,7 @@ function setCorsHeaders(req, res) {
   res.setHeader('Content-Type', 'application/json');
 }
 
-function normalizeExternalPrice(feed, payload) {
-  if (!payload) return null;
-  const midPrice = Number(
-    payload.midPrice ?? payload.price ?? payload.value ?? payload.mid ?? payload.lastPrice ?? 0
-  );
-  return {
-    symbol: feed.symbol,
-    displayName: feed.displayName,
-    category: 'pyth',
-    base: feed.base,
-    quote: feed.quote,
-    midPrice,
-    conf: payload.conf != null ? Number(payload.conf) : null,
-    expo: payload.expo ?? null,
-    publishTime: payload.publishTime || payload.timestamp || Date.now(),
-    receivedAt: payload.receivedAt || payload.updatedAt || Date.now(),
-    source: payload.source || 'pyth'
-  };
-}
 
-async function getExternalPrice(feed) {
-  const cacheKey = `pyth:${feed.symbol}`;
-  const cached = cache.external.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < 1500) { // 1.5s au lieu de 4s
-    return cached.data;
-  }
-
-  const shared = await getJSON(`pyth:price:${feed.symbol}`);
-  if (!shared) {
-    throw { status: 503, message: `${feed.displayName} indisponible` };
-  }
-
-  const normalized = normalizeExternalPrice(feed, shared);
-  if (!normalized) {
-    throw { status: 503, message: `${feed.displayName} données invalides` };
-  }
-
-  cache.external.set(cacheKey, { data: normalized, timestamp: Date.now() });
-  return normalized;
-}
-
-async function listExternalPrices() {
-  const feedsOfCategory = externalFeeds;
-  const results = [];
-  for (const feed of feedsOfCategory) {
-    try {
-      const price = await getExternalPrice(feed);
-      results.push(price);
-    } catch (error) {
-      results.push({
-        symbol: feed.symbol,
-        displayName: feed.displayName,
-        category: feed.category,
-    segment: null,
-        error: error.message || 'UNAVAILABLE',
-        source: 'pyth'
-      });
-    }
-  }
-  return results;
-}
 
 /**
  * 🔁 Série EOD Fawaz pour une paire fiat générique BASE/QUOTE
@@ -366,8 +297,7 @@ const routes = {
           tickers: cache.tickers.size
         },
         pairs: {
-          trading: settings.pairs.length,
-          pyth: externalFeeds.length
+          trading: settings.pairs.length
         }
       }
     };
@@ -388,7 +318,7 @@ const routes = {
     return { success: true, data: markets };
   },
 
-  // GET /api/v1/markets/all - Toutes les paires (inclut paires Pyth)
+  // GET /api/v1/markets/all - Toutes les paires
   '/api/v1/markets/all': async () => {
     // Paires avec market making (XRPL)
     const tradingPairs = settings.pairs.map(pair => ({
@@ -406,35 +336,12 @@ const routes = {
       recommended: pair.recommended || false
     }));
 
-    // Paires Pyth (externes)
-    const pythPairs = externalFeeds.map((feed) => {
-      const hasId = Boolean(feed.pythId);
-      return {
-        symbol: feed.symbol,
-        base: feed.base,
-        quote: feed.quote,
-        displayName: feed.displayName,
-        baseIssuer: null,
-        quoteIssuer: null,
-        active: hasId,
-        marketMaking: false,
-        type: 'pyth',
-        category: 'pyth',
-        segment: null,
-        source: 'pyth',
-        description: feed.displayName,
-        icon: '🌐',
-        recommended: hasId
-      };
-    });
-
     return {
       success: true,
       data: {
         trading: tradingPairs,
-        pyth: pythPairs,
         quickAccess: settings.quickAccess || [],
-        total: tradingPairs.length + pythPairs.length
+        total: tradingPairs.length
       }
     };
   },
@@ -475,35 +382,6 @@ const routes = {
 
     const resolution = resolveSymbol(pairStr);
     if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
-
-    if (resolution.type === 'external') {
-      const cacheKey = resolution.symbol;
-      const cachedLocal = cache.tickers.get(cacheKey);
-      if (cachedLocal && Date.now() - cachedLocal.timestamp < 3000) {
-        return { success: true, data: cachedLocal.data };
-      }
-
-      const price = await getExternalPrice(resolution.feed);
-      const mid = Number(price.midPrice || 0);
-
-      const timestamp = price.publishTime || Date.now();
-      const { ageMs, stale } = buildStaleMeta(price.receivedAt || timestamp, PYTH_STALE_THRESHOLD_MS);
-      const ticker = {
-        symbol: cacheKey,
-        lastPrice: mid.toFixed(8),
-        bidPrice: mid.toFixed(8),
-        askPrice: mid.toFixed(8),
-        spread: '0.00000000',
-        spreadPercent: '0.00',
-        timestamp,
-        ageMs,
-        stale,
-        source: price.source || 'pyth'
-      };
-
-      cache.tickers.set(cacheKey, { data: ticker, timestamp: Date.now() });
-      return { success: true, data: ticker };
-    }
 
     const pair = resolution.pair;
     const cacheKey = resolution.symbol;

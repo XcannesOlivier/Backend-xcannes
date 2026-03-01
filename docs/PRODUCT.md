@@ -161,7 +161,7 @@ XCANNES est un compte multi-devises qui permet de voir, payer, recevoir, convert
 - Conversions FX et paiements avec conversion: 1 % preleve en RLUSD et envoye on-chain vers un wallet XCANNES.
 - Activation d une nouvelle devise: gratuite (auto-activation lors de la premiere conversion vers cette devise, hors frais reseau XRPL).
 - Validation: si une demande de paiement est reglee dans une devise non detenue (ou solde insuffisant), 2 signatures peuvent etre demandees (frais de conversion vers XCANNES puis paiement principal).
-- Sources de taux: Pyth quand disponible, sinon FX EOD (1x/jour); le weekend, les prix temps reel peuvent ne pas etre disponibles.
+- Sources de taux: FX EOD (1x/jour); le weekend, les prix temps reel peuvent ne pas etre disponibles.
 - XRPL est la source de verite des soldes; allocations totales <= RLUSD on-chain; montants locaux indicatifs, reference RLUSD.
 - Objectif: envoyer ou recevoir un montant exact dans la devise du destinataire.
 
