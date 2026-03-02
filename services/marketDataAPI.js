@@ -1,0 +1,554 @@
+require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
+const http = require('http');
+const url = require('url');
+const { connectXRPL, xrplRequest } = require('./xrplClient');
+const { calculatePrice } = require('../utils/xrplHelpers');
+const { toCurrency } = require('../utils/currency');
+const { mongoClient } = require('../utils/mongoClient');
+const { EXCLUDED_FAWAZ_CURRENCY_SET } = require('../utils/fawazExcludedCurrencies');
+const { getJSON } = require('../utils/cacheClient');
+const { normalizeTimestampMs, buildStaleMeta } = require('../utils/marketHelpers');
+const { createOriginPolicy, isOriginAllowed: isOriginAllowedByPolicy } = require('../utils/originPolicy');
+const settings = require('../config/settings.json');
+const {
+  formatPairKey,
+  resolveSymbol,
+} = require('./marketDataHelpers');
+
+// Connexion MongoDB (optionnelle - n'affecte pas le reste si échec)
+mongoClient.connect().catch(err => console.warn('⚠️  MongoDB non disponible:', err.message));
+
+const resolvedPort = parseInt(process.env.MARKET_API_PORT || process.env.MARKET_DATA_PORT || '3003', 10);
+const PORT = Number.isFinite(resolvedPort) ? resolvedPort : 3003;
+const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
+
+// Cache en mémoire
+const cache = {
+  tickers: new Map(),
+};
+
+const TICKER_STALE_THRESHOLD_MS = parseInt(
+  process.env.TICKER_STALE_THRESHOLD_MS || '60000',
+  10
+);
+const FX_CURRENCIES_CACHE_TTL_MS = parseInt(
+  process.env.FX_CURRENCIES_CACHE_TTL_MS || String(60 * 60 * 1000),
+  10
+);
+const fxCurrenciesCache = {
+  data: null,
+  timestamp: 0
+};
+
+const FX_CODE_ALIASES = {
+  SOL: 'PEN'
+};
+
+const FX_CODE_DISPLAY_OVERRIDES = {
+  PEN: {
+    code: 'SOL',
+    name: 'Sol',
+    symbol: 'USD/SOL'
+  }
+};
+
+function normalizeFxCode(code) {
+  const upper = String(code || '').toUpperCase();
+  return FX_CODE_ALIASES[upper] || upper;
+}
+
+function applyFxDisplayOverride(code, name, symbol) {
+  const override = FX_CODE_DISPLAY_OVERRIDES[code];
+  if (!override) {
+    return { code, name, symbol };
+  }
+  return {
+    code: override.code || code,
+    name: override.name || name,
+    symbol: override.symbol || symbol
+  };
+}
+
+const MARKET_ORIGIN_POLICY = createOriginPolicy({
+  envValue: RAW_ALLOWED_ORIGINS,
+  allowAllByDefault: true,
+});
+
+function isOriginAllowed(origin) {
+  return isOriginAllowedByPolicy(origin, MARKET_ORIGIN_POLICY, { allowMissingOrigin: true });
+}
+
+function setCorsHeaders(req, res) {
+  const origin = req.headers.origin;
+
+  if (isOriginAllowed(origin)) {
+    if (MARKET_ORIGIN_POLICY.allowAll) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    } else if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+    res.setHeader('Vary', 'Origin');
+  }
+
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Content-Type', 'application/json');
+}
+
+
+
+/**
+ * 🔁 Série EOD Fawaz pour une paire fiat générique BASE/QUOTE
+ * Source: collection mongo_fawaz_prices_eod
+ */
+async function getFawazEodSeries(base, quote, days = 365) {
+  const safeDays = Math.max(1, Math.min(parseInt(days, 10) || 1, 3650));
+
+  if (!mongoClient.isConnected) {
+    const db = await mongoClient.connect();
+    if (!db) {
+      throw { status: 503, message: 'MongoDB requis pour les données EOD Fawaz' };
+    }
+  }
+
+  const inputBase = String(base || '').toUpperCase();
+  const inputQuote = String(quote || '').toUpperCase();
+
+  const BASE = normalizeFxCode(inputBase);
+  const QUOTE = normalizeFxCode(inputQuote);
+
+  if (!BASE || !QUOTE) {
+    throw { status: 400, message: 'Paramètres base et quote requis' };
+  }
+
+  if (EXCLUDED_FAWAZ_CURRENCY_SET.has(BASE) || EXCLUDED_FAWAZ_CURRENCY_SET.has(QUOTE)) {
+    throw { status: 404, message: 'Devise retirée' };
+  }
+
+  if (BASE === QUOTE) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    return [{
+      time: nowSec,
+      open: 1,
+      high: 1,
+      low: 1,
+      close: 1,
+      volume: 0
+    }];
+  }
+
+  const coll = mongoClient.db.collection('mongo_fawaz_prices_eod');
+  const now = new Date();
+  const fromDate = new Date(now.getTime() - safeDays * 24 * 3600 * 1000);
+  const fromDateStr = fromDate.toISOString().slice(0, 10); // YYYY-MM-DD
+
+  async function fetchSymbol(symbol) {
+    // Filtrer sur le champ logique `date` (YYYY-MM-DD), plus robuste que `timestamp`
+    // pour éviter les effets de bord liés au fuseau horaire ou à des anciens docs
+    // dont `timestamp` ne serait pas un Date strict.
+    return coll
+      .find({
+        symbol,
+        date: { $gte: fromDateStr }
+      })
+      .sort({ date: 1 })
+      .toArray();
+  }
+
+  if (BASE === 'USD') {
+    const docs = await fetchSymbol(`USD/${QUOTE}`);
+    let prevClose = null;
+    return docs.map((d) => {
+      const t = d.timestamp instanceof Date ? d.timestamp : new Date(d.timestamp);
+      const time = Math.floor(t.getTime() / 1000);
+      const close = Number(d.price) || 0;
+      const open = prevClose != null ? prevClose : close;
+      const high = Math.max(open, close);
+      const low = Math.min(open, close);
+      prevClose = close;
+      return {
+        time,
+        open,
+        high,
+        low,
+        close,
+        volume: 0
+      };
+    });
+  }
+
+  if (QUOTE === 'USD') {
+    const docs = await fetchSymbol(`USD/${BASE}`);
+    let prevClose = null;
+    return docs.map((d) => {
+      const t = d.timestamp instanceof Date ? d.timestamp : new Date(d.timestamp);
+      const time = Math.floor(t.getTime() / 1000);
+      const p = Number(d.price) || 0;
+      const close = p > 0 ? 1 / p : 0;
+      const open = prevClose != null ? prevClose : close;
+      const high = Math.max(open, close);
+      const low = Math.min(open, close);
+      prevClose = close;
+      return {
+        time,
+        open,
+        high,
+        low,
+        close,
+        volume: 0
+      };
+    });
+  }
+
+  // Cross: BASE/QUOTE = (USD/QUOTE) / (USD/BASE)
+  const [baseDocs, quoteDocs] = await Promise.all([
+    fetchSymbol(`USD/${BASE}`),
+    fetchSymbol(`USD/${QUOTE}`)
+  ]);
+
+  const baseByDate = new Map(baseDocs.map(d => [d.date, d]));
+  const quoteByDate = new Map(quoteDocs.map(d => [d.date, d]));
+
+  const dates = Array.from(
+    new Set([...baseByDate.keys()].filter(d => quoteByDate.has(d)))
+  ).sort();
+
+  let prevClose = null;
+  return dates.map((dateStr) => {
+    const b = baseByDate.get(dateStr);
+    const q = quoteByDate.get(dateStr);
+    const pb = Number(b.price) || 0;
+    const pq = Number(q.price) || 0;
+    const close = (pb > 0 && pq > 0) ? (pq / pb) : 0;
+
+    const t = b.timestamp instanceof Date ? b.timestamp : new Date(b.timestamp);
+    const time = Math.floor(t.getTime() / 1000);
+    const open = prevClose != null ? prevClose : close;
+    const high = Math.max(open, close);
+    const low = Math.min(open, close);
+    prevClose = close;
+
+    return {
+      time,
+      open,
+      high,
+      low,
+      close,
+      volume: 0
+    };
+  });
+}
+
+/**
+ * 📃 Liste des devises disponibles (EOD Fawaz)
+ * Retourne un tableau [{ code, name, symbol }]
+ */
+async function listFawazCurrencies() {
+  const now = Date.now();
+  if (
+    fxCurrenciesCache.data &&
+    now - fxCurrenciesCache.timestamp < FX_CURRENCIES_CACHE_TTL_MS
+  ) {
+    return fxCurrenciesCache.data;
+  }
+
+  if (!mongoClient.isConnected) {
+    const db = await mongoClient.connect();
+    if (!db) {
+      throw { status: 503, message: 'MongoDB requis pour les données EOD Fawaz' };
+    }
+  }
+
+  const coll = mongoClient.db.collection('mongo_fawaz_prices_eod');
+  const quotes = (await coll.distinct('quote'))
+    .map((code) => String(code).toUpperCase())
+    .filter((code) => !EXCLUDED_FAWAZ_CURRENCY_SET.has(code));
+
+  const results = [];
+  for (const code of quotes) {
+    const doc = await coll.findOne({ quote: code }, { sort: { timestamp: -1 } });
+    if (!doc) continue;
+    const name =
+      typeof doc.name === 'string'
+        ? doc.name.split('/')[1]?.trim() || doc.name
+        : code;
+    const display = applyFxDisplayOverride(code, name, doc.symbol);
+    results.push(display);
+  }
+
+  // Trier alphabétiquement par code
+  results.sort((a, b) => a.code.localeCompare(b.code));
+  fxCurrenciesCache.data = results;
+  fxCurrenciesCache.timestamp = Date.now();
+  return results;
+}
+
+// Routes
+const routes = {
+  // GET /health - Health check
+  '/health': async () => {
+    const client = await connectXRPL();
+    return {
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      services: {
+        xrpl: client.isConnected() ? 'connected' : 'disconnected',
+        cache: {
+          tickers: cache.tickers.size
+        },
+        pairs: {
+          trading: settings.pairs.length
+        }
+      }
+    };
+  },
+
+  // GET /api/v1/markets - Liste toutes les paires actives
+  '/api/v1/markets': async () => {
+    // Retourner les 3 paires actives de trading
+    const markets = settings.pairs.map(pair => ({
+      symbol: formatPairKey(pair.base, pair.counter),
+      base: pair.base,
+      quote: pair.counter,
+      baseIssuer: pair.issuer || null,
+      quoteIssuer: pair.counterIssuer || null,
+      active: true,
+      marketMaking: settings.pairs.some(p => p.base === pair.base && p.counter === pair.counter) // True si market maker actif
+    }));
+    return { success: true, data: markets };
+  },
+
+  // GET /api/v1/markets/all - Toutes les paires
+  '/api/v1/markets/all': async () => {
+    // Paires avec market making (XRPL)
+    const tradingPairs = settings.pairs.map(pair => ({
+      symbol: formatPairKey(pair.base, pair.counter),
+      base: pair.base,
+      quote: pair.counter,
+      baseIssuer: pair.issuer || pair.baseIssuer || null,
+      quoteIssuer: pair.counterIssuer || null,
+      active: true,
+      marketMaking: true,
+      type: 'trading',
+      source: 'xrpl',
+      description: pair.description || `${pair.base}/${pair.counter}`,
+      icon: pair.icon || '💱',
+      recommended: pair.recommended || false
+    }));
+
+    return {
+      success: true,
+      data: {
+        trading: tradingPairs,
+        quickAccess: settings.quickAccess || [],
+        total: tradingPairs.length
+      }
+    };
+  },
+
+  // GET /api/v1/fx/currencies - Liste des devises Fawaz disponibles
+  '/api/v1/fx/currencies': async () => {
+    const currencies = await listFawazCurrencies();
+    return {
+      success: true,
+      data: currencies
+    };
+  },
+
+  // GET /api/v1/fx/eod - Bougies EOD Fawaz pour une paire fiat générique
+  '/api/v1/fx/eod': async (params) => {
+    const base = String(params.base || params.from || 'USD').toUpperCase();
+    const quote = String(params.quote || params.to || 'EUR').toUpperCase();
+    const days = Math.min(Math.max(parseInt(params.days || '365', 10), 1), 3650);
+
+    const candles = await getFawazEodSeries(base, quote, days);
+
+    return {
+      success: true,
+      data: {
+        base,
+        quote,
+        symbol: `${base}/${quote}`,
+        days,
+        candles
+      }
+    };
+  },
+
+  // GET /api/v1/ticker/:pair - Prix + stats 24h
+  '/api/v1/ticker': async (params) => {
+    const pairStr = params.pair || params.symbol;
+    if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
+
+    const resolution = resolveSymbol(pairStr);
+    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
+
+    const pair = resolution.pair;
+    const cacheKey = resolution.symbol;
+
+    const cachedShared = await getJSON(`ticker:${cacheKey}`);
+    if (cachedShared) {
+      const askPrice = Number(cachedShared.askPrice || 0);
+      const bidPrice = Number(cachedShared.bidPrice || 0);
+      const lastPrice = Number(cachedShared.lastPrice || askPrice || bidPrice || 0);
+      const spread = askPrice && bidPrice ? askPrice - bidPrice : 0;
+      
+      const timestamp = cachedShared.timestamp || Date.now();
+      const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
+      const tickerFromCache = {
+        symbol: cacheKey,
+        lastPrice: lastPrice.toFixed(8),
+        bidPrice: bidPrice.toFixed(8),
+        askPrice: askPrice.toFixed(8),
+        spread: spread.toFixed(8),
+        spreadPercent: lastPrice > 0 ? ((spread / lastPrice) * 100).toFixed(2) : '0',
+        timestamp,
+        ageMs,
+        stale,
+        source: cachedShared.source || 'cache'
+      };
+
+      cache.tickers.set(cacheKey, { data: tickerFromCache, timestamp: Date.now() });
+      return { success: true, data: tickerFromCache };
+    }
+
+    const cachedLocal = cache.tickers.get(cacheKey);
+    if (cachedLocal && Date.now() - cachedLocal.timestamp < 5000) {
+      return { success: true, data: cachedLocal.data };
+    }
+
+    const takerGets = toCurrency(pair.base, pair.issuer);
+    const takerPays = toCurrency(pair.counter, pair.counterIssuer);
+
+    const askBook = await xrplRequest({
+      command: 'book_offers',
+      taker_gets: takerGets,
+      taker_pays: takerPays,
+      limit: 1,
+      ledger_index: 'validated'
+    });
+
+    const bidBook = await xrplRequest({
+      command: 'book_offers',
+      taker_gets: takerPays,
+      taker_pays: takerGets,
+      limit: 1,
+      ledger_index: 'validated'
+    });
+
+    const bestAsk = askBook.result.offers?.[0];
+    const bestBid = bidBook.result.offers?.[0];
+
+    const askPrice = bestAsk ? calculatePrice(bestAsk) : 0;
+    const bidPrice = bestBid ? 1 / calculatePrice(bestBid) : 0;
+    const lastPrice = askPrice > 0 ? askPrice : bidPrice;
+    const spread = askPrice - bidPrice;
+
+    const timestamp = Date.now();
+    const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
+    const ticker = {
+      symbol: cacheKey,
+      lastPrice: lastPrice.toFixed(8),
+      bidPrice: bidPrice.toFixed(8),
+      askPrice: askPrice.toFixed(8),
+      spread: spread.toFixed(8),
+      spreadPercent: lastPrice > 0 ? ((spread / lastPrice) * 100).toFixed(2) : '0',
+      timestamp,
+      ageMs,
+      stale,
+      source: 'xrpl'
+    };
+
+    cache.tickers.set(cacheKey, { data: ticker, timestamp: Date.now() });
+    return { success: true, data: ticker };
+  },
+};
+
+// Serveur HTTP
+async function requestHandler(req, res) {
+  const parsedUrl = url.parse(req.url, true);
+  const pathname = parsedUrl.pathname;
+  const params = parsedUrl.query;
+
+  setCorsHeaders(req, res);
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  try {
+    // Extraire le path de base et le paramètre
+    let route = pathname;
+    const parts = pathname.split('/');
+    
+    // Routes exactes prioritaires
+    if (pathname === '/api/v1/markets/all') {
+      route = '/api/v1/markets/all';
+    }
+    else if (pathname === '/api/v1/fx/currencies') {
+      route = '/api/v1/fx/currencies';
+    }
+    else if (pathname === '/api/v1/fx/eod') {
+      route = '/api/v1/fx/eod';
+    }
+    // Pour les routes avec paramètres (/api/v1/ticker/RLUSD_XRP)
+    else if (parts.length > 4) {
+      route = parts.slice(0, 4).join('/');
+      params.pair = parts[4];
+    }
+
+    const handler = routes[route];
+    
+    if (!handler) {
+      res.writeHead(404);
+      res.end(JSON.stringify({ success: false, error: 'Route non trouvée' }));
+      return;
+    }
+
+    const data = await handler(params);
+    res.writeHead(200);
+    res.end(JSON.stringify(data, null, 2));
+    
+  } catch (err) {
+    const status = err.status || 500;
+    res.writeHead(status);
+    res.end(JSON.stringify({ 
+      success: false,
+      error: err.message || 'Erreur serveur'
+    }));
+    console.error(`❌ Erreur API ${pathname}:`, err);
+  }
+}
+
+function createMarketDataServer() {
+  return http.createServer(requestHandler);
+}
+
+const server = createMarketDataServer();
+
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`✅ Market Data API lancée sur http://0.0.0.0:${PORT}`);
+    console.log(`📡 Endpoints disponibles :`);
+    console.log(`   GET /api/v1/markets`);
+    console.log(`   GET /api/v1/markets/all`);
+    console.log(`   GET /api/v1/ticker?pair=RLUSD_XRP`);
+    console.log(`📦 Endpoints MongoDB (nouveaux) :`);
+  });
+
+  process.on('SIGINT', () => {
+    console.log('\n🛑 Arrêt de Market Data API...');
+    server.close(() => {
+      console.log('✅ Market Data API arrêtée');
+      process.exit(0);
+    });
+  });
+}
+
+module.exports = {
+  routes,
+  requestHandler,
+  createMarketDataServer
+};

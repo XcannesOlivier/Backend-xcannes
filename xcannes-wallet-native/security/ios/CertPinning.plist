@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  iOS Certificate Pinning — api.xcannes.com
+  
+  Merge this into your Info.plist under the root <dict>.
+  Uses NSPinnedDomains (iOS 14+ / macOS 11+) — no library needed.
+  
+  Pins the SPKI SHA-256 of:
+    - api.xcannes.com leaf certificate
+    - Let's Encrypt E8 intermediate CA (backup)
+-->
+<plist version="1.0">
+<dict>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSPinnedDomains</key>
+    <dict>
+      <key>api.xcannes.com</key>
+      <dict>
+        <key>NSIncludesSubdomains</key>
+        <false/>
+        <key>NSPinnedLeafIdentities</key>
+        <array>
+          <dict>
+            <key>SPKI-SHA256-BASE64</key>
+            <string>4tgGXpsuri9GgkxfdC0TjqaKfqp76NqBV+uwmYtBk1M=</string>
+          </dict>
+        </array>
+        <key>NSPinnedCAIdentities</key>
+        <array>
+          <dict>
+            <key>SPKI-SHA256-BASE64</key>
+            <string>iFvwVyJSxnQdyaUvUERIf+8qk7gRze3612JMwoO3zdU=</string>
+          </dict>
+        </array>
+      </dict>
+    </dict>
+  </dict>
+</dict>
+</plist>

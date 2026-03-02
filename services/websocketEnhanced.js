@@ -1,0 +1,1033 @@
+require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
+const http = require('http');
+const WebSocket = require('ws');
+const { connectXRPL, xrplRequest } = require('./xrplClient');
+const { calculatePrice, isValidXrplAddress } = require('../utils/xrplHelpers');
+const { normalizeTimestampMs, buildStaleMeta } = require('../utils/marketHelpers');
+const { toCurrency } = require('../utils/currency');
+const settings = require('../config/settings.json');
+const { getJSON, createSubscriber } = require('../utils/cacheClient');
+const {
+  buildDefaultAllowedOrigins,
+  createOriginPolicy,
+  isOriginAllowed: isOriginAllowedByPolicy,
+  DEFAULT_LOCAL_DEV_ORIGINS,
+} = require('../utils/originPolicy');
+const {
+  formatPairKey,
+  findPair,
+} = require('./marketDataHelpers');
+
+const WS_PORT = process.env.WS_PORT || 3002;
+const ENABLE_XRPL_BACKUP = process.env.WS_ENABLE_XRPL_BACKUP === 'true';
+const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
+const WS_DEBUG = process.env.WS_DEBUG === 'true' || process.env.DEBUG_LOGS === 'true';
+const wsDebugLog = (...args) => {
+  if (WS_DEBUG) console.log(...args);
+};
+const wsDebugWarn = (...args) => {
+  if (WS_DEBUG) console.warn(...args);
+};
+const LOCAL_DEV_ORIGINS = DEFAULT_LOCAL_DEV_ORIGINS.concat([
+  'http://localhost:2500',
+  'http://127.0.0.1:2500',
+]);
+const DEFAULT_ALLOWED_ORIGINS = buildDefaultAllowedOrigins({
+  frontendUrl: FRONTEND_URL,
+  extraOrigins: [process.env.NEXT_PUBLIC_RETURN_URL_WEB],
+  includeLocalDev: process.env.NODE_ENV !== 'production',
+  localDevOrigins: LOCAL_DEV_ORIGINS,
+});
+
+const ORIGIN_POLICY = createOriginPolicy({
+  envValue: process.env.ALLOWED_ORIGINS,
+  fallbackOrigins: DEFAULT_ALLOWED_ORIGINS,
+  allowAllByDefault: false,
+});
+const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLICY);
+
+// ✅ EOD Summary interval (déclaré ici avant utilisation)
+let eodSummaryInterval = null;
+const TICKER_STALE_THRESHOLD_MS = parseInt(
+  process.env.TICKER_STALE_THRESHOLD_MS || '60000',
+  10
+);
+
+
+// Serveur WebSocket
+const wss = new WebSocket.Server({
+  port: WS_PORT,
+  verifyClient: (info) => {
+    const origin = info.origin || info.req.headers.origin;
+
+    if (!origin) {
+      console.warn('❌ Connexion WS refusée - Origin absent');
+      return false;
+    }
+
+    if (!isOriginAllowed(origin)) {
+      console.warn(`❌ Connexion WS refusée - Origin invalide: ${origin || 'absent'}`);
+      return false;
+    }
+    return true;
+  }
+});
+
+// Clients connectés avec leurs abonnements
+const clients = new Map(); // Map<WebSocket, { subscriptions: Set<string>, ip: string, connectedAt: number }>
+const serverStartedAt = Date.now();
+const redisSubscriberControllers = [];
+const redisReconnectionCounters = {};
+let statusServer = null;
+let xrplStreamClient = null;
+let walletStreamAttached = false;
+
+const walletSubscriptions = new Map(); // Map<address, count>
+const walletSubscribedAccounts = new Set(); // Set<address>
+
+function broadcastToAll(payload) {
+  const message = JSON.stringify(payload);
+  wss.clients.forEach((ws) => {
+    if (ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(message);
+      } catch (err) {
+        console.warn(`⚠️ Impossible d'envoyer la diffusion globale: ${err.message}`);
+      }
+    }
+  });
+}
+
+function xrplDateToIso(dateValue) {
+  const XRPL_EPOCH_OFFSET_SECONDS = 946684800;
+  const seconds = Number.parseInt(dateValue, 10);
+  if (!Number.isFinite(seconds)) return null;
+  const unixSeconds = seconds + XRPL_EPOCH_OFFSET_SECONDS;
+  const date = new Date(unixSeconds * 1000);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+function extractWalletAddressesFromTx(txData) {
+  const addresses = new Set();
+  const account = txData?.Account;
+  const destination = txData?.Destination;
+  if (isValidXrplAddress(account)) addresses.add(account);
+  if (isValidXrplAddress(destination)) addresses.add(destination);
+  return Array.from(addresses);
+}
+
+async function ensureWalletStreamClient() {
+  const client = await connectXRPL();
+  xrplStreamClient = client;
+  if (!walletStreamAttached) {
+    client.on('transaction', (tx) => {
+      if (!tx || tx.engine_result !== 'tesSUCCESS') return;
+      if (Object.prototype.hasOwnProperty.call(tx, 'validated') && !tx.validated) return;
+      const txData = tx.transaction || tx.tx || tx;
+      const meta = tx.meta || tx.metaData || tx.meta_data || null;
+      const txHash = txData?.hash || tx.hash || null;
+      const ledgerIndex = Number.parseInt(txData?.ledger_index ?? tx.ledger_index, 10);
+      const createdAt = xrplDateToIso(txData?.date);
+      const addresses = extractWalletAddressesFromTx(txData);
+      if (addresses.length === 0) return;
+
+      addresses.forEach((address) => {
+        if (!walletSubscriptions.has(address)) return;
+        broadcastToChannel(`wallet:${address}`, {
+          type: 'wallet',
+          channel: `wallet:${address}`,
+          data: {
+            address,
+            txHash: txHash || null,
+            ledgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
+            createdAt,
+            validated: Boolean(tx.validated),
+            engineResult: tx.engine_result || null,
+            transaction: txData,
+            meta,
+          },
+        });
+      });
+    });
+    walletStreamAttached = true;
+  }
+  return client;
+}
+
+async function subscribeWalletAccount(address) {
+  if (!isValidXrplAddress(address)) return;
+  if (walletSubscribedAccounts.has(address)) return;
+  try {
+    const client = await ensureWalletStreamClient();
+    await client.request({ command: 'subscribe', accounts: [address] });
+    walletSubscribedAccounts.add(address);
+    wsDebugLog(`📡 XRPL subscribe account ${address}`);
+  } catch (error) {
+    wsDebugWarn(`⚠️ XRPL subscribe account failed: ${address}`, error?.message || error);
+  }
+}
+
+async function unsubscribeWalletAccount(address) {
+  if (!isValidXrplAddress(address)) return;
+  if (!walletSubscribedAccounts.has(address)) return;
+  try {
+    const client = await ensureWalletStreamClient();
+    await client.request({ command: 'unsubscribe', accounts: [address] });
+    walletSubscribedAccounts.delete(address);
+    wsDebugLog(`📡 XRPL unsubscribe account ${address}`);
+  } catch (error) {
+    wsDebugWarn(`⚠️ XRPL unsubscribe account failed: ${address}`, error?.message || error);
+  }
+}
+
+// Cache des données de marché
+const marketCache = {
+  tickers: new Map(),
+  lastUpdated: new Map()
+};
+
+function toMillis(value) {
+  if (!value) return Date.now();
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') {
+    if (value > 1e12) return value;
+    if (value > 1e9) return value * 1000;
+    return value;
+  }
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? Date.now() : parsed;
+}
+
+
+
+// Monitoring
+let xrplRequestCount = 0;
+let xrplErrorCount = 0;
+let lastMonitoringReset = Date.now();
+
+async function hydrateCacheFromRedis() {
+  const pairs = settings.pairs.map(pair => `${pair.base}_${pair.counter}`);
+
+  for (const pairKey of pairs) {
+    try {
+      const ticker = await getJSON(`ticker:${pairKey}`);
+      if (ticker) {
+        const now = Date.now();
+        const formattedTicker = {
+          symbol: pairKey,
+          lastPrice: Number(ticker.lastPrice || ticker.askPrice || ticker.bidPrice || 0).toFixed(8),
+          bidPrice: Number(ticker.bidPrice || 0).toFixed(8),
+          askPrice: Number(ticker.askPrice || 0).toFixed(8),
+          timestamp: ticker.timestamp || now,
+          source: ticker.source || 'cache'
+        };
+        marketCache.tickers.set(pairKey, formattedTicker);
+        marketCache.lastUpdated.set(`ticker:${pairKey}`, now);
+      }
+
+    } catch (err) {
+      console.warn(`⚠️ Impossible d'hydrater ${pairKey} depuis Redis:`, err.message);
+    }
+  }
+}
+
+function createResilientSubscriber(channels, handler, options = {}) {
+  const label = options.label || (Array.isArray(channels) ? channels.join(',') : channels);
+  let retryDelay = 2000;
+  let stopped = false;
+  let subscriberInstance = null;
+
+  const connect = async () => {
+    if (stopped) return;
+    const subscriber = await createSubscriber(channels, handler, options);
+    if (!subscriber) {
+      console.warn(`[RedisSub] ${label} connexion échouée, nouvelle tentative dans ${retryDelay}ms`);
+      setTimeout(connect, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 60000);
+      return;
+    }
+
+    retryDelay = 2000;
+    subscriberInstance = subscriber;
+    redisReconnectionCounters[label] = (redisReconnectionCounters[label] || 0) + 1;
+    console.log(`[RedisSub] ${label} connecté (reconnexion #${redisReconnectionCounters[label]})`);
+
+    function cleanup() {
+      if (!subscriberInstance) return;
+      subscriberInstance.removeListener('end', onEnd);
+      subscriberInstance.removeListener('error', onError);
+      subscriberInstance = null;
+    }
+
+    function onEnd() {
+      if (stopped) return;
+      console.warn(`[RedisSub] ${label} déconnecté, reconnexion...`);
+      cleanup();
+      connect();
+    }
+
+    function onError(err) {
+      console.warn(`[RedisSub] ${label} erreur: ${err.message}`);
+    }
+
+    subscriber.on('end', onEnd);
+    subscriber.on('error', onError);
+  };
+
+  connect();
+
+  return {
+    async stop() {
+      stopped = true;
+      if (subscriberInstance) {
+        try {
+          // Vérifier si le client est encore connecté avant de fermer
+          if (subscriberInstance.isOpen && subscriberInstance.isReady) {
+            await subscriberInstance.disconnect();
+          }
+        } catch (err) {
+          // Ignorer silencieusement les erreurs de fermeture
+          // Le client est probablement déjà fermé
+        } finally {
+          subscriberInstance = null;
+        }
+      }
+    }
+  };
+}
+
+function subscribeToCacheUpdates() {
+  const pairs = settings.pairs.map(pair => `${pair.base}_${pair.counter}`);
+  const tickerChannels = pairs.map(pairKey => `ticker:update:${pairKey}`);
+
+  redisSubscriberControllers.push(createResilientSubscriber(tickerChannels, (payload, channel) => {
+    if (!payload || !payload.symbol) return;
+    const pairKey = payload.symbol;
+    const now = Date.now();
+    const timestamp = payload.timestamp || now;
+    const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
+    const formattedTicker = {
+      symbol: pairKey,
+      lastPrice: Number(payload.lastPrice || payload.askPrice || payload.bidPrice || 0).toFixed(8),
+      bidPrice: Number(payload.bidPrice || 0).toFixed(8),
+      askPrice: Number(payload.askPrice || 0).toFixed(8),
+      timestamp,
+      ageMs,
+      stale,
+      source: payload.source || 'cache'
+    };
+
+    marketCache.tickers.set(pairKey, formattedTicker);
+    marketCache.lastUpdated.set(`ticker:${pairKey}`, now);
+
+    broadcastToChannel(`ticker:${pairKey}`, {
+      type: 'ticker',
+      channel: `ticker:${pairKey}`,
+      data: formattedTicker
+    });
+  }, { label: 'ticker-subscriber' }));
+}
+
+console.log(`🚀 WebSocket Server Enhanced lancé sur ws://0.0.0.0:${WS_PORT}`);
+
+hydrateCacheFromRedis()
+  .then(() => console.log('💾 Cache WebSocket hydraté depuis Redis'))
+  .catch(err => console.warn('⚠️ Impossible d\'hydrater le cache WebSocket:', err.message));
+
+subscribeToCacheUpdates();
+
+// ─── Wallet Relay events (from apiServer via Redis pub/sub) ───
+// The relay router publishes signed/completed events, we broadcast
+// them to the desktop client watching the challengeId channel.
+redisSubscriberControllers.push(createResilientSubscriber('wallet-relay:event', (payload) => {
+  if (!payload || payload.type !== 'wallet-relay') return;
+  const { challengeId, eventType, data } = payload;
+  if (!challengeId) return;
+  const channel = `wallet-relay:${challengeId}`;
+  broadcastToChannel(channel, {
+    type: 'wallet-relay',
+    event: eventType,
+    challengeId,
+    ...(data || {}),
+  });
+  wsDebugLog(`[WalletRelay] 📡 ${eventType} → ${channel}`);
+}, { label: 'wallet-relay' }));
+console.log('🔔 Wallet Relay subscriber Redis activé');
+
+// ✅ Démarrer le broadcast EOD Summary agrégé
+startEodSummaryBroadcast();
+
+function getSubscriptionStats() {
+  let subscriptions = 0;
+  clients.forEach((client) => {
+    subscriptions += client.subscriptions.size;
+  });
+  return {
+    clients: wss.clients.size,
+    subscriptions,
+  };
+}
+
+const statusServerEnabled = process.env.WS_STATUS_ENABLED !== 'false';
+const statusPort = parseInt(process.env.WS_STATUS_PORT || String(Number(WS_PORT) + 100), 10);
+
+if (statusServerEnabled) {
+  statusServer = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/status') {
+      const stats = getSubscriptionStats();
+      const payload = {
+        status: 'ok',
+        ...stats,
+        uptimeMs: Date.now() - serverStartedAt,
+        redisReconnects: redisReconnectionCounters,
+        timestamp: new Date().toISOString(),
+      };
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(payload));
+      return;
+    }
+
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'not_found' }));
+  });
+
+  statusServer.listen(statusPort, '0.0.0.0', () => {
+    console.log(`📈 Endpoint statut WebSocket sur http://0.0.0.0:${statusPort}/status`);
+  });
+}
+
+// Diffuser aux clients abonnés à un canal spécifique
+function broadcastToChannel(channel, data) {
+  const payload = JSON.stringify(data);
+  let count = 0;
+  clients.forEach((clientInfo, ws) => {
+    if (clientInfo.subscriptions.has(channel) && ws.readyState === WebSocket.OPEN) {
+      ws.send(payload);
+      count++;
+    }
+  });
+  wsDebugLog(
+    `📡 Broadcast ${data.type} sur ${channel} → ${count} client(s) (total clients: ${clients.size})`
+  );
+}
+
+// ✅ EOD Summary: Agrège toutes les paires EOD en un seul broadcast
+// Réduit de 49 subscriptions/user à 1 seule !
+
+function startEodSummaryBroadcast() {
+  if (eodSummaryInterval) return;
+  
+  console.log('🔄 [EOD Summary] Démarrage du broadcast agrégé (1s)');
+  
+  eodSummaryInterval = setInterval(() => {
+    try {
+      const allPairs = [];
+      
+      wsDebugLog(
+        '[EOD Summary] 🔁 Interval triggered, cache:',
+        marketCache.tickers.size,
+        'tickers'
+      );
+      
+      // Collecter les tickers XRPL
+      for (const [symbol, ticker] of marketCache.tickers.entries()) {
+        allPairs.push({
+          symbol: ticker.symbol,
+          lastPrice: ticker.lastPrice,
+          bidPrice: ticker.bidPrice,
+          askPrice: ticker.askPrice,
+          timestamp: ticker.timestamp || Date.now(),
+          source: ticker.source || 'cache'
+        });
+      }
+      
+      // Broadcast même si vide pour débugger
+      if (allPairs.length === 0) {
+        wsDebugLog(
+          '[EOD Summary] ⚠️ Aucune paire en cache (tickers:',
+          marketCache.tickers.size,
+          ')'
+        );
+      } else {
+        wsDebugLog('[EOD Summary] 📤 Envoi broadcast avec', allPairs.length, 'paires');
+      }
+      
+      broadcastToChannel('eod-summary', {
+        type: 'eod-summary',
+        channel: 'eod-summary',
+        data: {
+          pairs: allPairs,
+          timestamp: Date.now(),
+          count: allPairs.length
+        }
+      });
+      
+    } catch (error) {
+      console.error('[EOD Summary] Erreur broadcast:', error.message);
+    }
+  }, 1000); // Broadcast toutes les secondes
+}
+
+// Mettre à jour le ticker d'une paire
+async function updateTicker(pairStr) {
+  try {
+    const symbol = pairStr.toUpperCase();
+    const pair = findPair(symbol);
+
+    if (!pair) return;
+
+    // Cache intelligent : vérifier si les données sont encore fraîches (<5s)
+    const cachedLocal = marketCache.tickers.get(symbol);
+    const lastUpdateLocal = marketCache.lastUpdated.get(`ticker:${symbol}`);
+    if (cachedLocal && lastUpdateLocal && Date.now() - lastUpdateLocal < 5000) {
+      wsDebugLog(`💾 Cache local ticker ${symbol}`);
+      return;
+    }
+
+    const cachedShared = await getJSON(`ticker:${symbol}`);
+    if (cachedShared) {
+      const now = Date.now();
+      const timestamp = cachedShared.timestamp || now;
+      const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
+      const formattedTicker = {
+        symbol,
+        lastPrice: Number(cachedShared.lastPrice || cachedShared.askPrice || cachedShared.bidPrice || 0).toFixed(8),
+        bidPrice: Number(cachedShared.bidPrice || 0).toFixed(8),
+        askPrice: Number(cachedShared.askPrice || 0).toFixed(8),
+        timestamp,
+        ageMs,
+        stale,
+        source: cachedShared.source || 'cache'
+      };
+
+      marketCache.tickers.set(symbol, formattedTicker);
+      marketCache.lastUpdated.set(`ticker:${symbol}`, now);
+
+      broadcastToChannel(`ticker:${symbol}`, {
+        type: 'ticker',
+        channel: `ticker:${symbol}`,
+        data: formattedTicker
+      });
+      return;
+    }
+
+    const takerGets = toCurrency(pair.base, pair.issuer);
+    const takerPays = toCurrency(pair.counter, pair.counterIssuer);
+
+    xrplRequestCount += 2; // 2 requêtes book_offers (ticker)
+
+    const [askBook, bidBook] = await Promise.all([
+      xrplRequest({
+        command: 'book_offers',
+        taker_gets: takerGets,
+        taker_pays: takerPays,
+        limit: 1,
+        ledger_index: 'validated'
+      }),
+      xrplRequest({
+        command: 'book_offers',
+        taker_gets: takerPays,
+        taker_pays: takerGets,
+        limit: 1,
+        ledger_index: 'validated'
+      })
+    ]);
+
+    const bestAsk = askBook.result.offers?.[0];
+    const bestBid = bidBook.result.offers?.[0];
+
+    const askPrice = bestAsk ? calculatePrice(bestAsk) : 0;
+    const bidPrice = bestBid ? 1 / calculatePrice(bestBid) : 0;
+    const lastPrice = askPrice > 0 ? askPrice : bidPrice;
+
+    const timestamp = Date.now();
+    const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
+    const ticker = {
+      symbol,
+      lastPrice: lastPrice.toFixed(8),
+      bidPrice: bidPrice.toFixed(8),
+      askPrice: askPrice.toFixed(8),
+      timestamp,
+      ageMs,
+      stale,
+      source: 'xrpl'
+    };
+
+    marketCache.tickers.set(symbol, ticker);
+    marketCache.lastUpdated.set(`ticker:${symbol}`, Date.now());
+
+    broadcastToChannel(`ticker:${symbol}`, {
+      type: 'ticker',
+      channel: `ticker:${symbol}`,
+      data: ticker
+    });
+
+  } catch (error) {
+    xrplErrorCount++;
+    console.error(`❌ Erreur update ticker ${pairStr}:`, error.message);
+    
+    if (error.message.includes('too much load') || error.message.includes('slowDown')) {
+      console.warn(`⚠️ XRPL throttle (ticker ${pairStr}) - Erreur: ${error.message}`);
+    }
+  }
+}
+
+// Connexions clients
+wss.on('connection', (ws, req) => {
+  const clientIp = req.socket.remoteAddress;
+  console.log(`🟢 Client connecté depuis ${clientIp}`);
+
+  ws.isAlive = true;
+  clients.set(ws, {
+    subscriptions: new Set(),
+    ip: clientIp,
+    connectedAt: Date.now()
+  });
+
+  ws.send(JSON.stringify({
+    type: 'connected',
+    message: 'WebSocket Enhanced XCANNES DEX',
+    availableChannels: ['ticker', 'eod-summary', 'wallet'],
+    totalPairs: settings.pairs.length,
+    activePairs: settings.pairs.length,
+    timestamp: Date.now()
+  }));
+
+  ws.on('message', async (message) => {
+    try {
+      const data = JSON.parse(message);
+      const clientInfo = clients.get(ws);
+
+      if (data.type === 'subscribe') {
+        const channel = data.channel;
+        const rawPair = typeof data.pair === 'string' ? data.pair.trim() : '';
+        const requestedPair = rawPair ? rawPair.toUpperCase() : '';
+
+        if (channel === 'wallet') {
+          if (!rawPair) {
+            ws.send(JSON.stringify({ type: 'error', message: 'Paramètre address requis' }));
+            return;
+          }
+          const address = rawPair;
+          if (!isValidXrplAddress(address)) {
+            ws.send(JSON.stringify({ type: 'error', message: 'Adresse XRPL invalide' }));
+            return;
+          }
+
+          const channelKey = `wallet:${address}`;
+          if (clientInfo.subscriptions.has(channelKey)) {
+            ws.send(JSON.stringify({
+              type: 'subscribed',
+              channel: 'wallet',
+              pair: address,
+              message: 'Déjà abonné au flux wallet'
+            }));
+            return;
+          }
+
+          clientInfo.subscriptions.add(channelKey);
+          const count = walletSubscriptions.get(address) || 0;
+          walletSubscriptions.set(address, count + 1);
+          if (count === 0) {
+            await subscribeWalletAccount(address);
+          }
+
+          ws.send(JSON.stringify({
+            type: 'subscribed',
+            channel: 'wallet',
+            pair: address,
+            message: 'Abonné au flux wallet'
+          }));
+          return;
+        }
+
+        // ✅ Exception pour "eod-summary" : pas de validation de paire
+        if (channel === 'eod-summary') {
+          // Utiliser le nom du canal directement (pas ":all") pour que broadcastToChannel fonctionne
+          const channelKey = 'eod-summary';
+          
+          if (clientInfo.subscriptions.has(channelKey)) {
+            console.log(`[WS] Client ${clientIp} déjà abonné à eod-summary`);
+            return;
+          }
+          
+          clientInfo.subscriptions.add(channelKey);
+          console.log(`[WS] ✅ Client ${clientIp} abonné à eod-summary (49 paires agrégées)`);
+          
+          ws.send(JSON.stringify({
+            type: 'subscribed',
+            channel: 'eod-summary',
+            pair: 'all',
+            message: 'Abonné au flux EOD Exchange agrégé (49 paires)'
+          }));
+          return;
+        }
+
+        // Validation de paire pour les autres canaux
+        if (!requestedPair) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Paramètre pair requis' }));
+          return;
+        }
+
+        const resolvedPair = findPair(requestedPair);
+        const isXrplSymbol = Boolean(resolvedPair);
+
+        if (channel === 'ticker') {
+          if (!isXrplSymbol) {
+            ws.send(JSON.stringify({ type: 'error', message: `Paire ${requestedPair} inconnue` }));
+            return;
+          }
+        } else {
+          ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
+          return;
+        }
+
+        const channelKey = `${channel}:${requestedPair}`;
+
+        // Rate-limit simple pour éviter le spam côté client,
+        // mais laisser suffisamment de marge pour l'app.
+        const MAX_NEW_SUBS_PER_WINDOW = 150; // nombre de souscriptions neuves autorisées
+        const WINDOW_MS = 5000; // fenêtre de temps (5s)
+
+        const now = Date.now();
+        clientInfo.lastSubTimes = clientInfo.lastSubTimes || [];
+        clientInfo.lastSubTimes = clientInfo.lastSubTimes.filter(
+          (ts) => now - ts < WINDOW_MS
+        );
+        if (!clientInfo.subscriptions.has(channelKey)) {
+          if (clientInfo.lastSubTimes.length >= MAX_NEW_SUBS_PER_WINDOW) {
+            console.warn(
+              `[WS] Rate-limit souscriptions: client ${clientIp} a atteint ${clientInfo.lastSubTimes.length} souscriptions neuves / ${WINDOW_MS}ms`
+            );
+            ws.send(
+              JSON.stringify({
+                type: 'error',
+                message:
+                  'Trop de souscriptions en cours, réessaie plus tard.',
+              })
+            );
+            return;
+          }
+          clientInfo.lastSubTimes.push(now);
+        }
+
+        if (clientInfo.subscriptions.has(channelKey)) {
+          ws.send(JSON.stringify({
+            type: 'subscribed',
+            channel,
+            pair: requestedPair,
+            message: `Déjà abonné à ${channel} pour ${requestedPair}`
+          }));
+          return;
+        }
+
+        clientInfo.subscriptions.add(channelKey);
+
+        ws.send(JSON.stringify({
+          type: 'subscribed',
+          channel,
+          pair: requestedPair,
+          message: `Abonné à ${channel} pour ${requestedPair}`
+        }));
+
+        console.log(`📊 ${clientIp} abonné à ${channelKey}`);
+
+        if (channel === 'ticker') {
+          const cached = marketCache.tickers.get(requestedPair);
+          const cacheTimestamp = marketCache.lastUpdated.get(`ticker:${requestedPair}`);
+          if (cached && cacheTimestamp && Date.now() - cacheTimestamp < 5000) {
+            ws.send(JSON.stringify({ type: 'ticker', channel: channelKey, data: cached }));
+          } else {
+            await updateTicker(requestedPair);
+          }
+        }
+      } else if (data.type === 'unsubscribe') {
+        const channel = data.channel;
+        const rawPair = typeof data.pair === 'string' ? data.pair.trim() : '';
+        const pairValue = rawPair ? rawPair.toUpperCase() : '';
+        if (channel === 'wallet') {
+          const address = rawPair;
+          const channelKey = `wallet:${address}`;
+          if (clientInfo.subscriptions.has(channelKey)) {
+            clientInfo.subscriptions.delete(channelKey);
+            const count = walletSubscriptions.get(address) || 0;
+            if (count <= 1) {
+              walletSubscriptions.delete(address);
+              await unsubscribeWalletAccount(address);
+            } else {
+              walletSubscriptions.set(address, count - 1);
+            }
+          }
+          ws.send(JSON.stringify({ type: 'unsubscribed', channel: 'wallet', pair: address }));
+          return;
+        }
+        const channelKey = `${channel}:${pairValue}`;
+        clientInfo.subscriptions.delete(channelKey);
+        ws.send(JSON.stringify({ type: 'unsubscribed', channel, pair: pairValue }));
+      } else if (data.type === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+      }
+
+    } catch (err) {
+      console.error('❌ Erreur message:', err.message);
+      ws.send(JSON.stringify({ type: 'error', message: 'Format invalide' }));
+    }
+  });
+
+  const cleanupClientSubscriptions = async () => {
+    const clientInfo = clients.get(ws);
+    if (clientInfo?.subscriptions) {
+      for (const sub of clientInfo.subscriptions) {
+        if (sub.startsWith('wallet:')) {
+          const address = sub.slice('wallet:'.length);
+          const count = walletSubscriptions.get(address) || 0;
+          if (count <= 1) {
+            walletSubscriptions.delete(address);
+            await unsubscribeWalletAccount(address);
+          } else {
+            walletSubscriptions.set(address, count - 1);
+          }
+        }
+      }
+    }
+    clients.delete(ws);
+  };
+
+  ws.on('close', () => {
+    console.log(`👋 Client déconnecté: ${clientIp}`);
+    cleanupClientSubscriptions();
+  });
+
+  ws.on('error', (error) => {
+    console.error(`❌ Erreur client ${clientIp}:`, error.message);
+    cleanupClientSubscriptions();
+  });
+
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+});
+
+// Souscription XRPL en temps réel
+async function subscribeToXRPLStream() {
+  try {
+    const client = await connectXRPL();
+    xrplStreamClient = client;
+
+    const books = [];
+    settings.pairs.forEach(pair => {
+      books.push({
+        taker_gets: toCurrency(pair.base, pair.issuer),
+        taker_pays: toCurrency(pair.counter, pair.counterIssuer),
+        snapshot: true,
+        both: true
+      });
+    });
+
+    await client.request({
+      command: 'subscribe',
+      books: books
+    });
+
+    console.log(`📡 Souscription XRPL temps réel activée pour ${settings.pairs.length} paires`);
+    broadcastToAll({
+      type: 'stream_status',
+      status: 'xrpl_connected',
+      timestamp: Date.now(),
+    });
+
+    let updateQueue = new Set();
+    let isUpdating = false;
+    let lastUpdate = 0;
+    let txCount = 0;
+    let lastTxWindow = Date.now();
+
+    // Throttling adaptatif
+    function getThrottleDelay() {
+      const now = Date.now();
+      // Reset txCount toutes les minutes
+      if (now - lastTxWindow > 60000) {
+        txCount = 0;
+        lastTxWindow = now;
+      }
+      if (txCount > 50) return 30000; // 30s
+      if (txCount > 20) return 15000; // 15s
+      return 5000; // 5s
+    }
+
+    async function processUpdates() {
+      if (isUpdating || updateQueue.size === 0) return;
+
+      const now = Date.now();
+      const throttleDelay = getThrottleDelay();
+      const timeSinceLastUpdate = now - lastUpdate;
+      if (timeSinceLastUpdate < throttleDelay) {
+        setTimeout(processUpdates, throttleDelay - timeSinceLastUpdate);
+        return;
+      }
+
+      isUpdating = true;
+      lastUpdate = Date.now();
+
+      const pairsToUpdate = Array.from(updateQueue);
+      updateQueue.clear();
+
+      for (const pairStr of pairsToUpdate) {
+        try {
+          await updateTicker(pairStr);
+          await new Promise(resolve => setTimeout(resolve, 500));
+        } catch (error) {
+          if (!error.message.includes('too much load')) {
+            console.error(`❌ Update ${pairStr}:`, error.message);
+          }
+        }
+      }
+
+      isUpdating = false;
+      if (updateQueue.size > 0) {
+        setTimeout(processUpdates, 500);
+      }
+    }
+
+    client.on('transaction', async (tx) => {
+      if (tx.engine_result !== 'tesSUCCESS') return;
+      if (Object.prototype.hasOwnProperty.call(tx, 'validated') && !tx.validated) return;
+      txCount++;
+      settings.pairs.forEach(p => {
+        updateQueue.add(formatPairKey(p.base, p.counter));
+      });
+      processUpdates();
+    });
+
+    client.on('disconnected', (code) => {
+      console.warn(`⚠️ Stream XRPL déconnecté (${code})`);
+      xrplStreamClient = null;
+      broadcastToAll({
+        type: 'stream_status',
+        status: 'xrpl_disconnected',
+        timestamp: Date.now(),
+      });
+    });
+
+    client.on('error', (err) => {
+      console.error('❌ Erreur client XRPL stream:', err?.message || err);
+      broadcastToAll({
+        type: 'stream_status',
+        status: 'xrpl_error',
+        message: err?.message || String(err),
+        timestamp: Date.now(),
+      });
+    });
+
+    client.on('connected', () => {
+      console.log('✅ Stream XRPL reconnecté');
+      xrplStreamClient = client;
+      broadcastToAll({
+        type: 'stream_status',
+        status: 'xrpl_reconnected',
+        timestamp: Date.now(),
+      });
+    });
+
+  } catch (error) {
+    console.error('❌ Erreur souscription XRPL:', error.message);
+    xrplStreamClient = null;
+    broadcastToAll({
+      type: 'stream_status',
+      status: 'xrpl_error',
+      message: error.message,
+      timestamp: Date.now(),
+    });
+  }
+}
+
+if (ENABLE_XRPL_BACKUP) {
+  subscribeToXRPLStream();
+}
+
+// Heartbeat (30s)
+setInterval(() => {
+  wss.clients.forEach((ws) => {
+    if (ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
+    if (ws.isAlive === false) {
+      console.warn('⚠️ WebSocket client non réactif, fermeture forcée');
+      return ws.terminate();
+    }
+
+    ws.isAlive = false;
+    ws.send(JSON.stringify({
+      type: 'heartbeat',
+      clients: wss.clients.size,
+      timestamp: Date.now()
+    }));
+    try {
+      ws.ping();
+    } catch (err) {
+      console.warn(`⚠️ Échec ping client: ${err.message}`);
+    }
+  });
+}, 30000);
+
+// Stats (1 min)
+setInterval(() => {
+  const { clients: clientCount, subscriptions } = getSubscriptionStats();
+  console.log(JSON.stringify({
+    type: 'WS_STATS',
+    timestamp: new Date().toISOString(),
+    clients: clientCount,
+    subscriptions,
+    xrplRequestCount,
+    xrplErrorCount,
+    redisReconnects: redisReconnectionCounters,
+  }));
+  
+  // Monitoring XRPL
+  const now = Date.now();
+  const elapsedMinutes = (now - lastMonitoringReset) / 60000;
+  if (elapsedMinutes >= 1) {
+    const reqPerMin = Math.round(xrplRequestCount / elapsedMinutes);
+    console.log(`📊 Monitoring XRPL: ${reqPerMin} req/min, ${xrplErrorCount} erreurs`);
+    
+    xrplRequestCount = 0;
+    xrplErrorCount = 0;
+    lastMonitoringReset = now;
+  }
+}, 60000);
+
+// Graceful shutdown
+process.on('SIGINT', async () => {
+  console.log('\n🛑 Arrêt WebSocket Enhanced...');
+  
+  // Arrêter les subscribers Redis proprement
+  const stopPromises = redisSubscriberControllers.map(controller => {
+    return controller.stop().catch(err => {
+      if (!err?.message?.toLowerCase().includes('closed')) {
+        console.warn(`⚠️ Erreur arrêt subscriber Redis: ${err?.message || err}`);
+      }
+    });
+  });
+  
+  await Promise.all(stopPromises);
+  console.log('✅ Redis subscribers arrêtés');
+  
+  if (statusServer) {
+    try {
+      statusServer.close();
+    } catch (err) {
+      console.warn(`⚠️ Erreur arrêt serveur statut: ${err.message}`);
+    }
+  }
+  if (xrplStreamClient && xrplStreamClient.isConnected()) {
+    await xrplStreamClient.disconnect().catch((err) => {
+      console.warn(`⚠️ Erreur déconnexion XRPL stream: ${err.message}`);
+    });
+  }
+  wss.clients.forEach((ws) => ws.close(1000, 'Shutdown'));
+  wss.close(() => {
+    console.log('✅ WebSocket Enhanced arrêté');
+    process.exit(0);
+  });
+});

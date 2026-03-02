@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android Certificate Pinning — api.xcannes.com
+  
+  Place this file at: android/app/src/main/res/xml/network_security_config.xml
+  Then reference it in AndroidManifest.xml:
+    <application android:networkSecurityConfig="@xml/network_security_config" ...>
+
+  Pins:
+    - Leaf cert (api.xcannes.com) — primary
+    - Intermediate CA (Let's Encrypt E8) — backup
+  
+  Expiration: pins are enforced until this date. After that, the app
+  falls back to normal certificate validation (prevents bricking if
+  the cert is renewed with a different key).
+-->
+<network-security-config>
+  <domain-config cleartextTrafficPermitted="false">
+    <domain includeSubdomains="false">api.xcannes.com</domain>
+    <pin-set expiration="2026-12-01">
+      <!-- api.xcannes.com leaf certificate SPKI SHA-256 -->
+      <pin digest="SHA-256">4tgGXpsuri9GgkxfdC0TjqaKfqp76NqBV+uwmYtBk1M=</pin>
+      <!-- Let's Encrypt E8 intermediate CA SPKI SHA-256 (backup) -->
+      <pin digest="SHA-256">iFvwVyJSxnQdyaUvUERIf+8qk7gRze3612JMwoO3zdU=</pin>
+    </pin-set>
+  </domain-config>
+</network-security-config>

@@ -1,0 +1,154 @@
+# ═══════════════════════════════════════════════════════════
+# Fichiers sensibles - NE JAMAIS COMMITER
+# ═══════════════════════════════════════════════════════════
+
+# Variables d'environnement (contient des secrets)
+.env
+.env.local
+.env.production
+.env.development
+.env.staging
+.env.test
+.env.*.local
+
+# Fichiers de configuration avec secrets
+config/settings.json
+config/*-secrets.json
+secrets.json
+credentials.json
+
+# Sauvegardes potentiellement sensibles
+*.env.backup
+*.env.bak
+.env-*
+
+# ═══════════════════════════════════════════════════════════
+# Dépendances
+# ═══════════════════════════════════════════════════════════
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# ═══════════════════════════════════════════════════════════
+# Logs et fichiers temporaires
+# ═══════════════════════════════════════════════════════════
+
+# Logs
+*.log
+logs/
+*.log.*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# PM2
+.pm2/
+pids/
+*.pid
+*.pid.lock
+
+# ═══════════════════════════════════════════════════════════
+# OS et IDE
+# ═══════════════════════════════════════════════════════════
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Desktop.ini
+
+# IDE et éditeurs
+.vscode/
+.idea/
+*.swp
+*.swo
+*.swn
+*~
+.project
+.classpath
+.settings/
+*.sublime-project
+*.sublime-workspace
+
+# ═══════════════════════════════════════════════════════════
+# Fichiers temporaires et sauvegardes
+# ═══════════════════════════════════════════════════════════
+
+# Temp
+tmp/
+temp/
+.tmp/
+*.tmp
+.cache/
+
+# Backups
+*.tar.gz
+*.zip
+*.bak
+*.backup
+*.backup-*
+backup/
+backups/
+*.sql
+*.dump
+*.old
+
+# ═══════════════════════════════════════════════════════════
+# Clés et certificats
+# ═══════════════════════════════════════════════════════════
+
+# Clés privées
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+*.csr
+
+# Seeds et wallets
+*seed*.txt
+*wallet*.json
+*private*.key
+
+# ═══════════════════════════════════════════════════════════
+# Build et distribution
+# ═══════════════════════════════════════════════════════════
+
+# Next.js
+.next/
+out/
+build/
+dist/
+
+# Coverage
+coverage/
+.nyc_output/
+
+# ═══════════════════════════════════════════════════════════
+# Frontend (dépôt séparé)
+# ═══════════════════════════════════════════════════════════
+
+# Frontend dans un repo Git séparé - tout ignorer
+Xcannes-/
+
+# ═══════════════════════════════════════════════════════════
+# Divers
+# ═══════════════════════════════════════════════════════════
+
+# Tests
+.env.test.local
+
+# Debug
+debug.log
+
+# Archives potentiellement sensibles
+archives/*.txt
+archives/*seed*
+archives/*wallet*

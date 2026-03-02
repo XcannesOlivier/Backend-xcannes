@@ -1,0 +1,27 @@
+{
+  "wallets": [],
+  "pairs": [
+    {
+      "base": "XRP",
+      "counter": "RLUSD",
+      "counterIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
+      "description": "XRP vs Ripple USD - Stablecoin officiel",
+      "icon": "🏦",
+      "recommended": true
+    },
+    {
+      "base": "RLUSD",
+      "counter": "XRP",
+      "issuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De",
+      "description": "Ripple USD vs XRP",
+      "icon": "💶",
+      "recommended": true
+    }
+  ],
+  "quickAccess": [
+    "XRP_RLUSD",
+    "RLUSD_XRP",
+    "EUR_USD",
+    "GBP_USD"
+  ]
+}
