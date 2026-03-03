@@ -51,7 +51,7 @@
 #### WebSocket
 - Frontend utilise Xcannes-/src/lib/xcannesWebSocket.js
   - URL via runtimeConfig (port 3002 par defaut)
-  - channels: ticker, eod-summary, wallet
+  - channels: ticker, wallet
 - Backend WS (services/websocketEnhanced.js)
   - verifie Origin (ALLOWED_ORIGINS)
   - subscription par paire

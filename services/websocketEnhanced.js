@@ -46,8 +46,6 @@ const ORIGIN_POLICY = createOriginPolicy({
 });
 const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLICY);
 
-// ✅ EOD Summary interval (déclaré ici avant utilisation)
-let eodSummaryInterval = null;
 const TICKER_STALE_THRESHOLD_MS = parseInt(
   process.env.TICKER_STALE_THRESHOLD_MS || '60000',
   10
@@ -354,9 +352,6 @@ redisSubscriberControllers.push(createResilientSubscriber('wallet-relay:event', 
 }, { label: 'wallet-relay' }));
 console.log('🔔 Wallet Relay subscriber Redis activé');
 
-// ✅ Démarrer le broadcast EOD Summary agrégé
-startEodSummaryBroadcast();
-
 function getSubscriptionStats() {
   let subscriptions = 0;
   clients.forEach((client) => {
@@ -409,63 +404,6 @@ function broadcastToChannel(channel, data) {
   wsDebugLog(
     `📡 Broadcast ${data.type} sur ${channel} → ${count} client(s) (total clients: ${clients.size})`
   );
-}
-
-// ✅ EOD Summary: Agrège toutes les paires EOD en un seul broadcast
-// Réduit de 49 subscriptions/user à 1 seule !
-
-function startEodSummaryBroadcast() {
-  if (eodSummaryInterval) return;
-  
-  console.log('🔄 [EOD Summary] Démarrage du broadcast agrégé (1s)');
-  
-  eodSummaryInterval = setInterval(() => {
-    try {
-      const allPairs = [];
-      
-      wsDebugLog(
-        '[EOD Summary] 🔁 Interval triggered, cache:',
-        marketCache.tickers.size,
-        'tickers'
-      );
-      
-      // Collecter les tickers XRPL
-      for (const [symbol, ticker] of marketCache.tickers.entries()) {
-        allPairs.push({
-          symbol: ticker.symbol,
-          lastPrice: ticker.lastPrice,
-          bidPrice: ticker.bidPrice,
-          askPrice: ticker.askPrice,
-          timestamp: ticker.timestamp || Date.now(),
-          source: ticker.source || 'cache'
-        });
-      }
-      
-      // Broadcast même si vide pour débugger
-      if (allPairs.length === 0) {
-        wsDebugLog(
-          '[EOD Summary] ⚠️ Aucune paire en cache (tickers:',
-          marketCache.tickers.size,
-          ')'
-        );
-      } else {
-        wsDebugLog('[EOD Summary] 📤 Envoi broadcast avec', allPairs.length, 'paires');
-      }
-      
-      broadcastToChannel('eod-summary', {
-        type: 'eod-summary',
-        channel: 'eod-summary',
-        data: {
-          pairs: allPairs,
-          timestamp: Date.now(),
-          count: allPairs.length
-        }
-      });
-      
-    } catch (error) {
-      console.error('[EOD Summary] Erreur broadcast:', error.message);
-    }
-  }, 1000); // Broadcast toutes les secondes
 }
 
 // Mettre à jour le ticker d'une paire
@@ -587,7 +525,7 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({
     type: 'connected',
     message: 'WebSocket Enhanced XCANNES DEX',
-    availableChannels: ['ticker', 'eod-summary', 'wallet'],
+    availableChannels: ['ticker', 'wallet'],
     totalPairs: settings.pairs.length,
     activePairs: settings.pairs.length,
     timestamp: Date.now()
@@ -637,28 +575,6 @@ wss.on('connection', (ws, req) => {
             channel: 'wallet',
             pair: address,
             message: 'Abonné au flux wallet'
-          }));
-          return;
-        }
-
-        // ✅ Exception pour "eod-summary" : pas de validation de paire
-        if (channel === 'eod-summary') {
-          // Utiliser le nom du canal directement (pas ":all") pour que broadcastToChannel fonctionne
-          const channelKey = 'eod-summary';
-          
-          if (clientInfo.subscriptions.has(channelKey)) {
-            console.log(`[WS] Client ${clientIp} déjà abonné à eod-summary`);
-            return;
-          }
-          
-          clientInfo.subscriptions.add(channelKey);
-          console.log(`[WS] ✅ Client ${clientIp} abonné à eod-summary (49 paires agrégées)`);
-          
-          ws.send(JSON.stringify({
-            type: 'subscribed',
-            channel: 'eod-summary',
-            pair: 'all',
-            message: 'Abonné au flux EOD Exchange agrégé (49 paires)'
           }));
           return;
         }

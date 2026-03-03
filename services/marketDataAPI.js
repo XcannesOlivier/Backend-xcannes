@@ -355,7 +355,75 @@ const routes = {
     };
   },
 
-  // GET /api/v1/fx/eod - Bougies EOD Fawaz pour une paire fiat générique
+  // GET /api/v1/fx/rate - Dernier taux de change EOD Fawaz (simple)
+  '/api/v1/fx/rate': async (params) => {
+    const inputBase = String(params.base || params.from || 'USD').toUpperCase();
+    const inputQuote = String(params.quote || params.to || 'EUR').toUpperCase();
+
+    const BASE = normalizeFxCode(inputBase);
+    const QUOTE = normalizeFxCode(inputQuote);
+
+    if (!BASE || !QUOTE) {
+      throw { status: 400, message: 'Paramètres base et quote requis' };
+    }
+    if (EXCLUDED_FAWAZ_CURRENCY_SET.has(BASE) || EXCLUDED_FAWAZ_CURRENCY_SET.has(QUOTE)) {
+      throw { status: 404, message: 'Devise retirée' };
+    }
+    if (BASE === QUOTE) {
+      return { success: true, data: { base: BASE, quote: QUOTE, rate: 1, date: new Date().toISOString().slice(0, 10), source: 'identity' } };
+    }
+
+    if (!mongoClient.isConnected) {
+      const db = await mongoClient.connect();
+      if (!db) throw { status: 503, message: 'MongoDB requis pour les taux FX' };
+    }
+
+    const coll = mongoClient.db.collection('mongo_fawaz_prices_eod');
+
+    async function latestPrice(symbol) {
+      return coll.findOne({ symbol }, { sort: { date: -1 } });
+    }
+
+    let rate = null;
+    let date = null;
+    let source = 'fawaz';
+
+    if (BASE === 'USD') {
+      const doc = await latestPrice(`USD/${QUOTE}`);
+      if (doc) { rate = Number(doc.price) || 0; date = doc.date; }
+    } else if (QUOTE === 'USD') {
+      const doc = await latestPrice(`USD/${BASE}`);
+      if (doc) { const p = Number(doc.price) || 0; rate = p > 0 ? 1 / p : 0; date = doc.date; }
+    } else {
+      const [bDoc, qDoc] = await Promise.all([latestPrice(`USD/${BASE}`), latestPrice(`USD/${QUOTE}`)]);
+      if (bDoc && qDoc) {
+        const pb = Number(bDoc.price) || 0;
+        const pq = Number(qDoc.price) || 0;
+        rate = (pb > 0 && pq > 0) ? pq / pb : 0;
+        date = qDoc.date;
+      }
+    }
+
+    if (rate === null) {
+      throw { status: 404, message: `Taux ${BASE}/${QUOTE} non disponible` };
+    }
+
+    const displayBase = applyFxDisplayOverride(BASE, BASE, `${BASE}/${QUOTE}`);
+    const displayQuote = applyFxDisplayOverride(QUOTE, QUOTE, `${BASE}/${QUOTE}`);
+
+    return {
+      success: true,
+      data: {
+        base: displayBase.code,
+        quote: displayQuote.code,
+        rate,
+        date: date || new Date().toISOString().slice(0, 10),
+        source
+      }
+    };
+  },
+
+  // GET /api/v1/fx/eod - Bougies EOD Fawaz (legacy, conservé pour compatibilité)
   '/api/v1/fx/eod': async (params) => {
     const base = String(params.base || params.from || 'USD').toUpperCase();
     const quote = String(params.quote || params.to || 'EUR').toUpperCase();
@@ -489,6 +557,9 @@ async function requestHandler(req, res) {
     }
     else if (pathname === '/api/v1/fx/currencies') {
       route = '/api/v1/fx/currencies';
+    }
+    else if (pathname === '/api/v1/fx/rate') {
+      route = '/api/v1/fx/rate';
     }
     else if (pathname === '/api/v1/fx/eod') {
       route = '/api/v1/fx/eod';
