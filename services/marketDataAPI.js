@@ -1,19 +1,10 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const http = require('http');
 const url = require('url');
-const { connectXRPL, xrplRequest } = require('./xrplClient');
-const { calculatePrice } = require('../utils/xrplHelpers');
-const { toCurrency } = require('../utils/currency');
+const { connectXRPL } = require('./xrplClient');
 const { mongoClient } = require('../utils/mongoClient');
 const { EXCLUDED_FAWAZ_CURRENCY_SET } = require('../utils/fawazExcludedCurrencies');
-const { getJSON } = require('../utils/cacheClient');
-const { normalizeTimestampMs, buildStaleMeta } = require('../utils/marketHelpers');
 const { createOriginPolicy, isOriginAllowed: isOriginAllowedByPolicy } = require('../utils/originPolicy');
-const settings = require('../config/settings.json');
-const {
-  formatPairKey,
-  resolveSymbol,
-} = require('./marketDataHelpers');
 
 // Connexion MongoDB (optionnelle - n'affecte pas le reste si échec)
 mongoClient.connect().catch(err => console.warn('⚠️  MongoDB non disponible:', err.message));
@@ -22,15 +13,6 @@ const resolvedPort = parseInt(process.env.MARKET_API_PORT || process.env.MARKET_
 const PORT = Number.isFinite(resolvedPort) ? resolvedPort : 3003;
 const RAW_ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS || '*';
 
-// Cache en mémoire
-const cache = {
-  tickers: new Map(),
-};
-
-const TICKER_STALE_THRESHOLD_MS = parseInt(
-  process.env.TICKER_STALE_THRESHOLD_MS || '60000',
-  10
-);
 const FX_CURRENCIES_CACHE_TTL_MS = parseInt(
   process.env.FX_CURRENCIES_CACHE_TTL_MS || String(60 * 60 * 1000),
   10
@@ -293,55 +275,6 @@ const routes = {
       timestamp: new Date().toISOString(),
       services: {
         xrpl: client.isConnected() ? 'connected' : 'disconnected',
-        cache: {
-          tickers: cache.tickers.size
-        },
-        pairs: {
-          trading: settings.pairs.length
-        }
-      }
-    };
-  },
-
-  // GET /api/v1/markets - Liste toutes les paires actives
-  '/api/v1/markets': async () => {
-    // Retourner les 3 paires actives de trading
-    const markets = settings.pairs.map(pair => ({
-      symbol: formatPairKey(pair.base, pair.counter),
-      base: pair.base,
-      quote: pair.counter,
-      baseIssuer: pair.issuer || null,
-      quoteIssuer: pair.counterIssuer || null,
-      active: true,
-      marketMaking: settings.pairs.some(p => p.base === pair.base && p.counter === pair.counter) // True si market maker actif
-    }));
-    return { success: true, data: markets };
-  },
-
-  // GET /api/v1/markets/all - Toutes les paires
-  '/api/v1/markets/all': async () => {
-    // Paires avec market making (XRPL)
-    const tradingPairs = settings.pairs.map(pair => ({
-      symbol: formatPairKey(pair.base, pair.counter),
-      base: pair.base,
-      quote: pair.counter,
-      baseIssuer: pair.issuer || pair.baseIssuer || null,
-      quoteIssuer: pair.counterIssuer || null,
-      active: true,
-      marketMaking: true,
-      type: 'trading',
-      source: 'xrpl',
-      description: pair.description || `${pair.base}/${pair.counter}`,
-      icon: pair.icon || '💱',
-      recommended: pair.recommended || false
-    }));
-
-    return {
-      success: true,
-      data: {
-        trading: tradingPairs,
-        quickAccess: settings.quickAccess || [],
-        total: tradingPairs.length
       }
     };
   },
@@ -443,93 +376,6 @@ const routes = {
     };
   },
 
-  // GET /api/v1/ticker/:pair - Prix + stats 24h
-  '/api/v1/ticker': async (params) => {
-    const pairStr = params.pair || params.symbol;
-    if (!pairStr) throw { status: 400, message: 'Paramètre pair requis' };
-
-    const resolution = resolveSymbol(pairStr);
-    if (!resolution) throw { status: 404, message: 'Paire non trouvée' };
-
-    const pair = resolution.pair;
-    const cacheKey = resolution.symbol;
-
-    const cachedShared = await getJSON(`ticker:${cacheKey}`);
-    if (cachedShared) {
-      const askPrice = Number(cachedShared.askPrice || 0);
-      const bidPrice = Number(cachedShared.bidPrice || 0);
-      const lastPrice = Number(cachedShared.lastPrice || askPrice || bidPrice || 0);
-      const spread = askPrice && bidPrice ? askPrice - bidPrice : 0;
-      
-      const timestamp = cachedShared.timestamp || Date.now();
-      const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
-      const tickerFromCache = {
-        symbol: cacheKey,
-        lastPrice: lastPrice.toFixed(8),
-        bidPrice: bidPrice.toFixed(8),
-        askPrice: askPrice.toFixed(8),
-        spread: spread.toFixed(8),
-        spreadPercent: lastPrice > 0 ? ((spread / lastPrice) * 100).toFixed(2) : '0',
-        timestamp,
-        ageMs,
-        stale,
-        source: cachedShared.source || 'cache'
-      };
-
-      cache.tickers.set(cacheKey, { data: tickerFromCache, timestamp: Date.now() });
-      return { success: true, data: tickerFromCache };
-    }
-
-    const cachedLocal = cache.tickers.get(cacheKey);
-    if (cachedLocal && Date.now() - cachedLocal.timestamp < 5000) {
-      return { success: true, data: cachedLocal.data };
-    }
-
-    const takerGets = toCurrency(pair.base, pair.issuer);
-    const takerPays = toCurrency(pair.counter, pair.counterIssuer);
-
-    const askBook = await xrplRequest({
-      command: 'book_offers',
-      taker_gets: takerGets,
-      taker_pays: takerPays,
-      limit: 1,
-      ledger_index: 'validated'
-    });
-
-    const bidBook = await xrplRequest({
-      command: 'book_offers',
-      taker_gets: takerPays,
-      taker_pays: takerGets,
-      limit: 1,
-      ledger_index: 'validated'
-    });
-
-    const bestAsk = askBook.result.offers?.[0];
-    const bestBid = bidBook.result.offers?.[0];
-
-    const askPrice = bestAsk ? calculatePrice(bestAsk) : 0;
-    const bidPrice = bestBid ? 1 / calculatePrice(bestBid) : 0;
-    const lastPrice = askPrice > 0 ? askPrice : bidPrice;
-    const spread = askPrice - bidPrice;
-
-    const timestamp = Date.now();
-    const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
-    const ticker = {
-      symbol: cacheKey,
-      lastPrice: lastPrice.toFixed(8),
-      bidPrice: bidPrice.toFixed(8),
-      askPrice: askPrice.toFixed(8),
-      spread: spread.toFixed(8),
-      spreadPercent: lastPrice > 0 ? ((spread / lastPrice) * 100).toFixed(2) : '0',
-      timestamp,
-      ageMs,
-      stale,
-      source: 'xrpl'
-    };
-
-    cache.tickers.set(cacheKey, { data: ticker, timestamp: Date.now() });
-    return { success: true, data: ticker };
-  },
 };
 
 // Serveur HTTP
@@ -552,10 +398,7 @@ async function requestHandler(req, res) {
     const parts = pathname.split('/');
     
     // Routes exactes prioritaires
-    if (pathname === '/api/v1/markets/all') {
-      route = '/api/v1/markets/all';
-    }
-    else if (pathname === '/api/v1/fx/currencies') {
+    if (pathname === '/api/v1/fx/currencies') {
       route = '/api/v1/fx/currencies';
     }
     else if (pathname === '/api/v1/fx/rate') {
@@ -564,11 +407,7 @@ async function requestHandler(req, res) {
     else if (pathname === '/api/v1/fx/eod') {
       route = '/api/v1/fx/eod';
     }
-    // Pour les routes avec paramètres (/api/v1/ticker/RLUSD_XRP)
-    else if (parts.length > 4) {
-      route = parts.slice(0, 4).join('/');
-      params.pair = parts[4];
-    }
+
 
     const handler = routes[route];
     

@@ -39,7 +39,7 @@ function toCurrencyObject(code, issuer) {
   return { currency: hex160, issuer };
 }
 
-// Version simplifiée pour book_offers (sans validation stricte)
+// Version simplifiée (sans validation stricte)
 function toCurrency(code, issuer) {
   if (code === 'XRP') return { currency: 'XRP' };
   
