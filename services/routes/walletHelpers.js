@@ -627,6 +627,10 @@ async function collectExternalCurrencyMovements({
   let nextMarker = parseXrplMarkerParam(marker);
   let pagesUsed = 0;
   let stopEarly = false;
+  let totalFeesDrops = 0;
+  let feesFirstDate = null;
+  let feesLastDate = null;
+  let feesCount = 0;
 
   while (movements.length < safeLimit && pagesUsed < safeMaxPages) {
     const pageLimit = Math.min(200, safeLimit - movements.length);
@@ -654,6 +658,25 @@ async function collectExternalCurrencyMovements({
     for (const entry of entries) {
     const tx = entry?.tx || entry?.tx_json || {};
       const txType = String(tx.TransactionType || '').trim();
+
+      // Accumulate XRP fees for all validated outgoing transactions
+      if (normalizedCurrency === 'XRP') {
+        const account = String(tx.Account || '').trim();
+        const meta = entry?.meta || null;
+        const txResult = String(meta?.TransactionResult || '').trim();
+        if (account === address && (!txResult || txResult === 'tesSUCCESS')) {
+          const feeDrops = Number.parseInt(tx.Fee, 10);
+          if (Number.isFinite(feeDrops) && feeDrops > 0) {
+            totalFeesDrops += feeDrops;
+            feesCount += 1;
+            const feeDate = xrplDateToJsDate(tx.date) || null;
+            if (feeDate) {
+              if (!feesFirstDate || feeDate < feesFirstDate) feesFirstDate = feeDate;
+              if (!feesLastDate || feeDate > feesLastDate) feesLastDate = feeDate;
+            }
+          }
+        }
+      }
 
       if (txType === 'Payment') {
         const parsed = parsePaymentForAddress(entry, address);
@@ -737,6 +760,25 @@ async function collectExternalCurrencyMovements({
     if (stopEarly || movements.length >= safeLimit || !nextMarker) {
       break;
     }
+  }
+
+  // Append a single summary movement for accumulated XRP fees
+  if (normalizedCurrency === 'XRP' && totalFeesDrops > 0) {
+    movements.push({
+      kind: 'XRPL_FEES_TOTAL',
+      fromCurrencyCode: 'XRP',
+      toCurrencyCode: 'EXTERNAL',
+      amountRlusd: totalFeesDrops / 1_000_000,
+      createdAt: feesLastDate || new Date(),
+      ledgerIndex: null,
+      txHash: null,
+      counterparty: 'XRPL Network',
+      direction: 'send',
+      feesCount,
+      feesFirstDate,
+      feesLastDate,
+      includeInTransactions: true,
+    });
   }
 
   return movements;

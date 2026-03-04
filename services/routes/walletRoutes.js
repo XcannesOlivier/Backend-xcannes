@@ -95,9 +95,21 @@ router.get('/balance', rateLimiters.balance, async (req, res) => {
       console.warn('⚠️ wallet_addresses touch failed', error?.message || error);
     }
 
+    // XRP available for fees = balance - base reserve (1 XRP) - owner reserve (0.2 × OwnerCount)
+    const XRP_BASE_RESERVE = 1;
+    const XRP_OWNER_RESERVE = 0.2;
+    const XRP_LOW_THRESHOLD = 0.2;
+    const ownerCount = Number.parseInt(accountInfo.result.account_data.OwnerCount, 10) || 0;
+    const xrpReserved = XRP_BASE_RESERVE + XRP_OWNER_RESERVE * ownerCount;
+    const xrpAvailable = xrpBalance - xrpReserved;
+    const xrpLowAlert = Number.isFinite(xrpAvailable) && xrpAvailable <= XRP_LOW_THRESHOLD;
+
     res.json({
       address,
       xrp: xrpBalance,
+      xrpReserved,
+      xrpAvailable: Number.isFinite(xrpAvailable) ? Math.max(0, xrpAvailable) : 0,
+      xrpLowAlert,
       tokens,
       timestamp: new Date().toISOString(),
     });

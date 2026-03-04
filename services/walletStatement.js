@@ -62,6 +62,7 @@ function movementToTransaction(movement) {
   if (kind === 'PAYMENT_OUT') category = 'send';
   if (kind === 'XRPL_PAYMENT_IN') category = 'receive';
   if (kind === 'XRPL_PAYMENT_OUT') category = 'send';
+  if (kind === 'XRPL_FEES_TOTAL') category = 'fee';
   // Trustline operations are system-only, not shown to users.
   if (kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE') return null;
   if (kind === 'CURRENCY_LINE_ACTIVATE') return null;
@@ -81,6 +82,9 @@ function movementToTransaction(movement) {
     description = `XRPL payment received`.trim();
   } else if (kind === 'XRPL_PAYMENT_OUT') {
     description = `XRPL payment sent`.trim();
+  } else if (kind === 'XRPL_FEES_TOTAL') {
+    const count = Number(movement?.feesCount || 0);
+    description = `XRPL network fees (${count} transaction${count !== 1 ? 's' : ''})`;
   } else if (kind === 'MOONPAY_BUY') {
     description = 'Achat par paiement bancaire'.trim();
     category = 'receive';
