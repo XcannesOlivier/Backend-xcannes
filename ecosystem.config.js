@@ -6,20 +6,6 @@ const rootPath = (...parts) => path.join(ROOT, ...parts);
 module.exports = {
   apps: [
     {
-      "name": "xcannes-ticker",
-      "script": rootPath("services", "tickerReader.js"),
-      "cwd": ROOT,
-      "instances": 1,
-      "autorestart": true,
-      "watch": false,
-      "max_memory_restart": "500M",
-      "error_file": "./logs/ticker-error.log",
-      "out_file": "./logs/ticker-out.log",
-      "env": {
-        "NODE_ENV": "production"
-      }
-    },
-    {
       "name": "xcannes-api",
       "script": rootPath("services", "apiServer.js"),
       "cwd": ROOT,
@@ -64,7 +50,6 @@ module.exports = {
         "MARKET_API_PORT": "3003"
       }
     },
-
     {
       "name": "xcannes-fawaz-forex",
       "script": rootPath("services", "fawazForexFeed.js"),

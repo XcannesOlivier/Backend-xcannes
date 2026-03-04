@@ -1,25 +1,17 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const http = require('http');
 const WebSocket = require('ws');
-const { connectXRPL, xrplRequest } = require('./xrplClient');
-const { calculatePrice, isValidXrplAddress } = require('../utils/xrplHelpers');
-const { normalizeTimestampMs, buildStaleMeta } = require('../utils/marketHelpers');
-const { toCurrency } = require('../utils/currency');
-const settings = require('../config/settings.json');
-const { getJSON, createSubscriber } = require('../utils/cacheClient');
+const { connectXRPL } = require('./xrplClient');
+const { isValidXrplAddress } = require('../utils/xrplHelpers');
+const { createSubscriber } = require('../utils/cacheClient');
 const {
   buildDefaultAllowedOrigins,
   createOriginPolicy,
   isOriginAllowed: isOriginAllowedByPolicy,
   DEFAULT_LOCAL_DEV_ORIGINS,
 } = require('../utils/originPolicy');
-const {
-  formatPairKey,
-  findPair,
-} = require('./marketDataHelpers');
 
 const WS_PORT = process.env.WS_PORT || 3002;
-const ENABLE_XRPL_BACKUP = process.env.WS_ENABLE_XRPL_BACKUP === 'true';
 const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
 const WS_DEBUG = process.env.WS_DEBUG === 'true' || process.env.DEBUG_LOGS === 'true';
 const wsDebugLog = (...args) => {
@@ -45,12 +37,6 @@ const ORIGIN_POLICY = createOriginPolicy({
   allowAllByDefault: false,
 });
 const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLICY);
-
-const TICKER_STALE_THRESHOLD_MS = parseInt(
-  process.env.TICKER_STALE_THRESHOLD_MS || '60000',
-  10
-);
-
 
 // Serveur WebSocket
 const wss = new WebSocket.Server({
@@ -178,57 +164,8 @@ async function unsubscribeWalletAccount(address) {
   }
 }
 
-// Cache des données de marché
-const marketCache = {
-  tickers: new Map(),
-  lastUpdated: new Map()
-};
-
-function toMillis(value) {
-  if (!value) return Date.now();
-  if (value instanceof Date) return value.getTime();
-  if (typeof value === 'number') {
-    if (value > 1e12) return value;
-    if (value > 1e9) return value * 1000;
-    return value;
-  }
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? Date.now() : parsed;
-}
-
-
 
 // Monitoring
-let xrplRequestCount = 0;
-let xrplErrorCount = 0;
-let lastMonitoringReset = Date.now();
-
-async function hydrateCacheFromRedis() {
-  const pairs = settings.pairs.map(pair => `${pair.base}_${pair.counter}`);
-
-  for (const pairKey of pairs) {
-    try {
-      const ticker = await getJSON(`ticker:${pairKey}`);
-      if (ticker) {
-        const now = Date.now();
-        const formattedTicker = {
-          symbol: pairKey,
-          lastPrice: Number(ticker.lastPrice || ticker.askPrice || ticker.bidPrice || 0).toFixed(8),
-          bidPrice: Number(ticker.bidPrice || 0).toFixed(8),
-          askPrice: Number(ticker.askPrice || 0).toFixed(8),
-          timestamp: ticker.timestamp || now,
-          source: ticker.source || 'cache'
-        };
-        marketCache.tickers.set(pairKey, formattedTicker);
-        marketCache.lastUpdated.set(`ticker:${pairKey}`, now);
-      }
-
-    } catch (err) {
-      console.warn(`⚠️ Impossible d'hydrater ${pairKey} depuis Redis:`, err.message);
-    }
-  }
-}
-
 function createResilientSubscriber(channels, handler, options = {}) {
   const label = options.label || (Array.isArray(channels) ? channels.join(',') : channels);
   let retryDelay = 2000;
@@ -294,45 +231,7 @@ function createResilientSubscriber(channels, handler, options = {}) {
   };
 }
 
-function subscribeToCacheUpdates() {
-  const pairs = settings.pairs.map(pair => `${pair.base}_${pair.counter}`);
-  const tickerChannels = pairs.map(pairKey => `ticker:update:${pairKey}`);
-
-  redisSubscriberControllers.push(createResilientSubscriber(tickerChannels, (payload, channel) => {
-    if (!payload || !payload.symbol) return;
-    const pairKey = payload.symbol;
-    const now = Date.now();
-    const timestamp = payload.timestamp || now;
-    const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
-    const formattedTicker = {
-      symbol: pairKey,
-      lastPrice: Number(payload.lastPrice || payload.askPrice || payload.bidPrice || 0).toFixed(8),
-      bidPrice: Number(payload.bidPrice || 0).toFixed(8),
-      askPrice: Number(payload.askPrice || 0).toFixed(8),
-      timestamp,
-      ageMs,
-      stale,
-      source: payload.source || 'cache'
-    };
-
-    marketCache.tickers.set(pairKey, formattedTicker);
-    marketCache.lastUpdated.set(`ticker:${pairKey}`, now);
-
-    broadcastToChannel(`ticker:${pairKey}`, {
-      type: 'ticker',
-      channel: `ticker:${pairKey}`,
-      data: formattedTicker
-    });
-  }, { label: 'ticker-subscriber' }));
-}
-
 console.log(`🚀 WebSocket Server Enhanced lancé sur ws://0.0.0.0:${WS_PORT}`);
-
-hydrateCacheFromRedis()
-  .then(() => console.log('💾 Cache WebSocket hydraté depuis Redis'))
-  .catch(err => console.warn('⚠️ Impossible d\'hydrater le cache WebSocket:', err.message));
-
-subscribeToCacheUpdates();
 
 // ─── Wallet Relay events (from apiServer via Redis pub/sub) ───
 // The relay router publishes signed/completed events, we broadcast
@@ -406,110 +305,6 @@ function broadcastToChannel(channel, data) {
   );
 }
 
-// Mettre à jour le ticker d'une paire
-async function updateTicker(pairStr) {
-  try {
-    const symbol = pairStr.toUpperCase();
-    const pair = findPair(symbol);
-
-    if (!pair) return;
-
-    // Cache intelligent : vérifier si les données sont encore fraîches (<5s)
-    const cachedLocal = marketCache.tickers.get(symbol);
-    const lastUpdateLocal = marketCache.lastUpdated.get(`ticker:${symbol}`);
-    if (cachedLocal && lastUpdateLocal && Date.now() - lastUpdateLocal < 5000) {
-      wsDebugLog(`💾 Cache local ticker ${symbol}`);
-      return;
-    }
-
-    const cachedShared = await getJSON(`ticker:${symbol}`);
-    if (cachedShared) {
-      const now = Date.now();
-      const timestamp = cachedShared.timestamp || now;
-      const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
-      const formattedTicker = {
-        symbol,
-        lastPrice: Number(cachedShared.lastPrice || cachedShared.askPrice || cachedShared.bidPrice || 0).toFixed(8),
-        bidPrice: Number(cachedShared.bidPrice || 0).toFixed(8),
-        askPrice: Number(cachedShared.askPrice || 0).toFixed(8),
-        timestamp,
-        ageMs,
-        stale,
-        source: cachedShared.source || 'cache'
-      };
-
-      marketCache.tickers.set(symbol, formattedTicker);
-      marketCache.lastUpdated.set(`ticker:${symbol}`, now);
-
-      broadcastToChannel(`ticker:${symbol}`, {
-        type: 'ticker',
-        channel: `ticker:${symbol}`,
-        data: formattedTicker
-      });
-      return;
-    }
-
-    const takerGets = toCurrency(pair.base, pair.issuer);
-    const takerPays = toCurrency(pair.counter, pair.counterIssuer);
-
-    xrplRequestCount += 2; // 2 requêtes book_offers (ticker)
-
-    const [askBook, bidBook] = await Promise.all([
-      xrplRequest({
-        command: 'book_offers',
-        taker_gets: takerGets,
-        taker_pays: takerPays,
-        limit: 1,
-        ledger_index: 'validated'
-      }),
-      xrplRequest({
-        command: 'book_offers',
-        taker_gets: takerPays,
-        taker_pays: takerGets,
-        limit: 1,
-        ledger_index: 'validated'
-      })
-    ]);
-
-    const bestAsk = askBook.result.offers?.[0];
-    const bestBid = bidBook.result.offers?.[0];
-
-    const askPrice = bestAsk ? calculatePrice(bestAsk) : 0;
-    const bidPrice = bestBid ? 1 / calculatePrice(bestBid) : 0;
-    const lastPrice = askPrice > 0 ? askPrice : bidPrice;
-
-    const timestamp = Date.now();
-    const { ageMs, stale } = buildStaleMeta(timestamp, TICKER_STALE_THRESHOLD_MS);
-    const ticker = {
-      symbol,
-      lastPrice: lastPrice.toFixed(8),
-      bidPrice: bidPrice.toFixed(8),
-      askPrice: askPrice.toFixed(8),
-      timestamp,
-      ageMs,
-      stale,
-      source: 'xrpl'
-    };
-
-    marketCache.tickers.set(symbol, ticker);
-    marketCache.lastUpdated.set(`ticker:${symbol}`, Date.now());
-
-    broadcastToChannel(`ticker:${symbol}`, {
-      type: 'ticker',
-      channel: `ticker:${symbol}`,
-      data: ticker
-    });
-
-  } catch (error) {
-    xrplErrorCount++;
-    console.error(`❌ Erreur update ticker ${pairStr}:`, error.message);
-    
-    if (error.message.includes('too much load') || error.message.includes('slowDown')) {
-      console.warn(`⚠️ XRPL throttle (ticker ${pairStr}) - Erreur: ${error.message}`);
-    }
-  }
-}
-
 // Connexions clients
 wss.on('connection', (ws, req) => {
   const clientIp = req.socket.remoteAddress;
@@ -525,9 +320,7 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({
     type: 'connected',
     message: 'WebSocket Enhanced XCANNES DEX',
-    availableChannels: ['ticker', 'wallet'],
-    totalPairs: settings.pairs.length,
-    activePairs: settings.pairs.length,
+    availableChannels: ['wallet'],
     timestamp: Date.now()
   }));
 
@@ -579,93 +372,16 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        // Validation de paire pour les autres canaux
-        if (!requestedPair) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Paramètre pair requis' }));
-          return;
-        }
-
-        const resolvedPair = findPair(requestedPair);
-        const isXrplSymbol = Boolean(resolvedPair);
-
-        if (channel === 'ticker') {
-          if (!isXrplSymbol) {
-            ws.send(JSON.stringify({ type: 'error', message: `Paire ${requestedPair} inconnue` }));
-            return;
-          }
-        } else {
-          ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
-          return;
-        }
-
-        const channelKey = `${channel}:${requestedPair}`;
-
-        // Rate-limit simple pour éviter le spam côté client,
-        // mais laisser suffisamment de marge pour l'app.
-        const MAX_NEW_SUBS_PER_WINDOW = 150; // nombre de souscriptions neuves autorisées
-        const WINDOW_MS = 5000; // fenêtre de temps (5s)
-
-        const now = Date.now();
-        clientInfo.lastSubTimes = clientInfo.lastSubTimes || [];
-        clientInfo.lastSubTimes = clientInfo.lastSubTimes.filter(
-          (ts) => now - ts < WINDOW_MS
-        );
-        if (!clientInfo.subscriptions.has(channelKey)) {
-          if (clientInfo.lastSubTimes.length >= MAX_NEW_SUBS_PER_WINDOW) {
-            console.warn(
-              `[WS] Rate-limit souscriptions: client ${clientIp} a atteint ${clientInfo.lastSubTimes.length} souscriptions neuves / ${WINDOW_MS}ms`
-            );
-            ws.send(
-              JSON.stringify({
-                type: 'error',
-                message:
-                  'Trop de souscriptions en cours, réessaie plus tard.',
-              })
-            );
-            return;
-          }
-          clientInfo.lastSubTimes.push(now);
-        }
-
-        if (clientInfo.subscriptions.has(channelKey)) {
-          ws.send(JSON.stringify({
-            type: 'subscribed',
-            channel,
-            pair: requestedPair,
-            message: `Déjà abonné à ${channel} pour ${requestedPair}`
-          }));
-          return;
-        }
-
-        clientInfo.subscriptions.add(channelKey);
-
-        ws.send(JSON.stringify({
-          type: 'subscribed',
-          channel,
-          pair: requestedPair,
-          message: `Abonné à ${channel} pour ${requestedPair}`
-        }));
-
-        console.log(`📊 ${clientIp} abonné à ${channelKey}`);
-
-        if (channel === 'ticker') {
-          const cached = marketCache.tickers.get(requestedPair);
-          const cacheTimestamp = marketCache.lastUpdated.get(`ticker:${requestedPair}`);
-          if (cached && cacheTimestamp && Date.now() - cacheTimestamp < 5000) {
-            ws.send(JSON.stringify({ type: 'ticker', channel: channelKey, data: cached }));
-          } else {
-            await updateTicker(requestedPair);
-          }
-        }
+        ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
       } else if (data.type === 'unsubscribe') {
         const channel = data.channel;
         const rawPair = typeof data.pair === 'string' ? data.pair.trim() : '';
-        const pairValue = rawPair ? rawPair.toUpperCase() : '';
         if (channel === 'wallet') {
           const address = rawPair;
           const channelKey = `wallet:${address}`;
-          if (clientInfo.subscriptions.has(channelKey)) {
-            clientInfo.subscriptions.delete(channelKey);
+          const clientInfoSub = clients.get(ws);
+          if (clientInfoSub?.subscriptions.has(channelKey)) {
+            clientInfoSub.subscriptions.delete(channelKey);
             const count = walletSubscriptions.get(address) || 0;
             if (count <= 1) {
               walletSubscriptions.delete(address);
@@ -677,9 +393,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'unsubscribed', channel: 'wallet', pair: address }));
           return;
         }
-        const channelKey = `${channel}:${pairValue}`;
-        clientInfo.subscriptions.delete(channelKey);
-        ws.send(JSON.stringify({ type: 'unsubscribed', channel, pair: pairValue }));
+        ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
       } else if (data.type === 'ping') {
         ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
       }
@@ -724,143 +438,6 @@ wss.on('connection', (ws, req) => {
   });
 });
 
-// Souscription XRPL en temps réel
-async function subscribeToXRPLStream() {
-  try {
-    const client = await connectXRPL();
-    xrplStreamClient = client;
-
-    const books = [];
-    settings.pairs.forEach(pair => {
-      books.push({
-        taker_gets: toCurrency(pair.base, pair.issuer),
-        taker_pays: toCurrency(pair.counter, pair.counterIssuer),
-        snapshot: true,
-        both: true
-      });
-    });
-
-    await client.request({
-      command: 'subscribe',
-      books: books
-    });
-
-    console.log(`📡 Souscription XRPL temps réel activée pour ${settings.pairs.length} paires`);
-    broadcastToAll({
-      type: 'stream_status',
-      status: 'xrpl_connected',
-      timestamp: Date.now(),
-    });
-
-    let updateQueue = new Set();
-    let isUpdating = false;
-    let lastUpdate = 0;
-    let txCount = 0;
-    let lastTxWindow = Date.now();
-
-    // Throttling adaptatif
-    function getThrottleDelay() {
-      const now = Date.now();
-      // Reset txCount toutes les minutes
-      if (now - lastTxWindow > 60000) {
-        txCount = 0;
-        lastTxWindow = now;
-      }
-      if (txCount > 50) return 30000; // 30s
-      if (txCount > 20) return 15000; // 15s
-      return 5000; // 5s
-    }
-
-    async function processUpdates() {
-      if (isUpdating || updateQueue.size === 0) return;
-
-      const now = Date.now();
-      const throttleDelay = getThrottleDelay();
-      const timeSinceLastUpdate = now - lastUpdate;
-      if (timeSinceLastUpdate < throttleDelay) {
-        setTimeout(processUpdates, throttleDelay - timeSinceLastUpdate);
-        return;
-      }
-
-      isUpdating = true;
-      lastUpdate = Date.now();
-
-      const pairsToUpdate = Array.from(updateQueue);
-      updateQueue.clear();
-
-      for (const pairStr of pairsToUpdate) {
-        try {
-          await updateTicker(pairStr);
-          await new Promise(resolve => setTimeout(resolve, 500));
-        } catch (error) {
-          if (!error.message.includes('too much load')) {
-            console.error(`❌ Update ${pairStr}:`, error.message);
-          }
-        }
-      }
-
-      isUpdating = false;
-      if (updateQueue.size > 0) {
-        setTimeout(processUpdates, 500);
-      }
-    }
-
-    client.on('transaction', async (tx) => {
-      if (tx.engine_result !== 'tesSUCCESS') return;
-      if (Object.prototype.hasOwnProperty.call(tx, 'validated') && !tx.validated) return;
-      txCount++;
-      settings.pairs.forEach(p => {
-        updateQueue.add(formatPairKey(p.base, p.counter));
-      });
-      processUpdates();
-    });
-
-    client.on('disconnected', (code) => {
-      console.warn(`⚠️ Stream XRPL déconnecté (${code})`);
-      xrplStreamClient = null;
-      broadcastToAll({
-        type: 'stream_status',
-        status: 'xrpl_disconnected',
-        timestamp: Date.now(),
-      });
-    });
-
-    client.on('error', (err) => {
-      console.error('❌ Erreur client XRPL stream:', err?.message || err);
-      broadcastToAll({
-        type: 'stream_status',
-        status: 'xrpl_error',
-        message: err?.message || String(err),
-        timestamp: Date.now(),
-      });
-    });
-
-    client.on('connected', () => {
-      console.log('✅ Stream XRPL reconnecté');
-      xrplStreamClient = client;
-      broadcastToAll({
-        type: 'stream_status',
-        status: 'xrpl_reconnected',
-        timestamp: Date.now(),
-      });
-    });
-
-  } catch (error) {
-    console.error('❌ Erreur souscription XRPL:', error.message);
-    xrplStreamClient = null;
-    broadcastToAll({
-      type: 'stream_status',
-      status: 'xrpl_error',
-      message: error.message,
-      timestamp: Date.now(),
-    });
-  }
-}
-
-if (ENABLE_XRPL_BACKUP) {
-  subscribeToXRPLStream();
-}
-
 // Heartbeat (30s)
 setInterval(() => {
   wss.clients.forEach((ws) => {
@@ -895,22 +472,8 @@ setInterval(() => {
     timestamp: new Date().toISOString(),
     clients: clientCount,
     subscriptions,
-    xrplRequestCount,
-    xrplErrorCount,
     redisReconnects: redisReconnectionCounters,
   }));
-  
-  // Monitoring XRPL
-  const now = Date.now();
-  const elapsedMinutes = (now - lastMonitoringReset) / 60000;
-  if (elapsedMinutes >= 1) {
-    const reqPerMin = Math.round(xrplRequestCount / elapsedMinutes);
-    console.log(`📊 Monitoring XRPL: ${reqPerMin} req/min, ${xrplErrorCount} erreurs`);
-    
-    xrplRequestCount = 0;
-    xrplErrorCount = 0;
-    lastMonitoringReset = now;
-  }
 }, 60000);
 
 // Graceful shutdown
