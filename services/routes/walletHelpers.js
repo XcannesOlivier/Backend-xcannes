@@ -7,7 +7,7 @@ const crypto = require('crypto');
 
 const { xrplRequestOnServer } = require('../xrplClient');
 const {
-  normalizeXrplCurrency,
+  decodeXrplCurrencyHex,
   xrplDateToJsDate,
   parsePaymentForAddress,
   shouldTrackPayment,
@@ -19,8 +19,8 @@ const {
 } = require('../../utils/xcannesMemoSchemas');
 const { mongoClient } = require('../../utils/mongoClient');
 const { isValidXrplAddress } = require('../../utils/xrplHelpers');
+const { normalizeCurrencyCode } = require('../../utils/currency');
 const {
-  normalizeCurrencyCode,
   extractRlusdBalanceFromAccountLines,
   computeCurrencyLineSummary,
 } = require('../walletCurrencyLines');
@@ -298,7 +298,7 @@ function hasTrustline(lines, { issuer, currencyCode }) {
   for (const line of entries) {
     const lineIssuer = String(line?.account || '').trim().toLowerCase();
     if (issuerNormalized && lineIssuer !== issuerNormalized) continue;
-    const lineCurrency = normalizeXrplCurrency(line?.currency);
+    const lineCurrency = decodeXrplCurrencyHex(line?.currency);
     if (!lineCurrency || lineCurrency !== currencyNormalized) continue;
     return true;
   }
@@ -576,7 +576,7 @@ function parseTrustlineEvent(entry, { currencyCode, issuer } = {}) {
   if (tx.TransactionType !== 'TrustSet') return null;
   const limit = tx.LimitAmount || null;
   if (!limit || typeof limit !== 'object') return null;
-  const limitCurrency = normalizeXrplCurrency(limit.currency);
+  const limitCurrency = decodeXrplCurrencyHex(limit.currency);
   if (!limitCurrency || limitCurrency !== currencyCode) return null;
   const limitIssuer = String(limit.issuer || '').trim();
   if (issuer && limitIssuer !== issuer) return null;
@@ -1180,7 +1180,7 @@ module.exports = {
   mongoClient,
   parsePaymentForAddress,
   shouldTrackPayment,
-  normalizeXrplCurrency,
+  decodeXrplCurrencyHex,
   xrplDateToJsDate,
   replayWalletTransactions,
   XCANNES_MEMO_TYPE,

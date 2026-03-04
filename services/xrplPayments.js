@@ -1,23 +1,6 @@
-const { normalizeCurrencyCode } = require('../utils/currency');
+const { normalizeCurrencyCode, decodeXrplCurrencyHex } = require('../utils/currency');
 
 const XRPL_EPOCH_OFFSET_SECONDS = 946684800; // 2000-01-01T00:00:00Z - Unix epoch
-
-function normalizeXrplCurrency(currency) {
-  const value = String(currency || '').trim().toUpperCase();
-  if (!value) return '';
-  if (value.length === 40 && /^[0-9A-F]{40}$/.test(value)) {
-    try {
-      const ascii = Buffer.from(value, 'hex')
-        .toString('ascii')
-        .replace(/\0+$/g, '')
-        .trim();
-      return normalizeCurrencyCode(ascii);
-    } catch {
-      return value;
-    }
-  }
-  return value;
-}
 
 function xrplDateToJsDate(xrplDate) {
   if (xrplDate == null || xrplDate === '') return null;
@@ -52,7 +35,7 @@ function parseXrplAmount(amount) {
     };
   }
   if (typeof amount === 'object') {
-    const currencyCode = normalizeXrplCurrency(amount.currency);
+    const currencyCode = decodeXrplCurrencyHex(amount.currency);
     const issuer = String(amount.issuer || '').trim() || null;
     const value = Number.parseFloat(amount.value);
     if (!currencyCode || !Number.isFinite(value)) return null;
@@ -142,7 +125,7 @@ function shouldTrackPayment(payment, { rlusdIssuer } = {}) {
 }
 
 module.exports = {
-  normalizeXrplCurrency,
+  decodeXrplCurrencyHex,
   xrplDateToJsDate,
   parsePaymentForAddress,
   shouldTrackPayment,

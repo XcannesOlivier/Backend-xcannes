@@ -15,6 +15,7 @@
 const express = require('express');
 const router = express.Router();
 
+const { decodeXrplCurrencyHex } = require('../../utils/currency');
 const {
   rateLimiters,
   XRPL_NETWORK,
@@ -73,20 +74,9 @@ router.get('/balance', rateLimiters.balance, async (req, res) => {
     });
     const ACCEPTED_CURRENCIES = new Set(['RLUSD']);
 
-    const decodeCurrencyCode = (code) => {
-      const raw = String(code || '').trim();
-      if (!raw) return '';
-      if (raw.length === 40 && /^[0-9A-Fa-f]+$/.test(raw)) {
-        try {
-          return Buffer.from(raw, 'hex').toString('utf8').replace(/\0+$/g, '').trim().toUpperCase();
-        } catch (_) { /* fall through */ }
-      }
-      return raw.toUpperCase();
-    };
-
     const tokens = accountLines.result.lines
       .map(line => {
-        const decoded = decodeCurrencyCode(line.currency);
+        const decoded = decodeXrplCurrencyHex(line.currency);
         return {
           currency: decoded,
           value: parseFloat(line.balance),

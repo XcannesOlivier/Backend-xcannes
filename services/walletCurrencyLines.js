@@ -1,4 +1,4 @@
-const { normalizeCurrencyCode } = require('../utils/currency');
+const { normalizeCurrencyCode, decodeXrplCurrencyHex } = require('../utils/currency');
 
 function currencyCodeToHex40(code) {
   const normalized = normalizeCurrencyCode(code);
@@ -12,16 +12,15 @@ function currencyCodeToHex40(code) {
 function extractRlusdBalanceFromAccountLines(lines, { issuer, currencyCode = 'RLUSD' } = {}) {
   const issuerNormalized = String(issuer || '').trim().toLowerCase();
   const currencyNormalized = normalizeCurrencyCode(currencyCode);
-  const currencyHex = currencyCodeToHex40(currencyNormalized);
 
   const entries = Array.isArray(lines) ? lines : [];
   for (const line of entries) {
     const lineIssuer = String(line?.account || '').trim().toLowerCase();
     if (!issuerNormalized || lineIssuer !== issuerNormalized) continue;
 
-    const lineCurrency = String(line?.currency || '').trim().toUpperCase();
+    const lineCurrency = decodeXrplCurrencyHex(line?.currency);
     if (!lineCurrency) continue;
-    if (lineCurrency !== currencyNormalized && lineCurrency !== currencyHex) continue;
+    if (lineCurrency !== currencyNormalized) continue;
 
     const balance = Number.parseFloat(line?.balance || '0');
     return Number.isFinite(balance) ? balance : 0;
@@ -64,7 +63,6 @@ function computeCurrencyLineSummary({ rlusdOnChain, currencyLines, feeRlusd = 0 
 }
 
 module.exports = {
-  normalizeCurrencyCode,
   currencyCodeToHex40,
   extractRlusdBalanceFromAccountLines,
   computeCurrencyLineSummary,
