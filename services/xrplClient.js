@@ -3,11 +3,6 @@ const { Client } = require('xrpl');
 
 let client;
 let connectingPromise = null;
-let lastRequestTimestamp = 0;
-let isProcessingQueue = false;
-const requestQueue = [];
-let throttledWarning = false;
-let queueFullWarning = false;
 let currentServerUrl = null;
 
 const clientPool = new Map();
@@ -39,12 +34,9 @@ if (XRPL_SERVERS.length === 0) {
 
 let currentServerIndex = 0;
 
-const MIN_REQUEST_INTERVAL_MS = parseInt(process.env.XRPL_REQUEST_INTERVAL_MS || '250', 10);
 const MAX_RETRIES = parseInt(process.env.XRPL_REQUEST_MAX_RETRIES || '3', 10);
 const BACKOFF_BASE_MS = parseInt(process.env.XRPL_REQUEST_BACKOFF_MS || '500', 10);
 const MAX_BACKOFF_MS = parseInt(process.env.XRPL_REQUEST_MAX_BACKOFF_MS || '5000', 10);
-const MAX_QUEUE_SIZE = parseInt(process.env.XRPL_REQUEST_QUEUE_MAX || '1000', 10);
-const EFFECTIVE_MAX_QUEUE_SIZE = Number.isFinite(MAX_QUEUE_SIZE) && MAX_QUEUE_SIZE > 0 ? MAX_QUEUE_SIZE : 1000;
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -138,13 +130,6 @@ async function connectXRPL() {
   return client;
 }
 
-async function disconnectXRPL() {
-  if (client && client.isConnected()) {
-    await client.disconnect();
-    console.log('🔌 Déconnecté de XRPL !');
-  }
-}
-
 function shouldRetryRequest(error) {
   if (!error) return false;
   const message = (error.message || '').toLowerCase();
@@ -165,109 +150,6 @@ function shouldRetryRequest(error) {
   return retryKeywords.some(keyword => message.includes(keyword) || code.includes(keyword));
 }
 
-async function executeRequestWithRateLimit(command, attempt = 0) {
-  const cli = await connectXRPL();
-
-  const elapsed = Date.now() - lastRequestTimestamp;
-  if (elapsed < MIN_REQUEST_INTERVAL_MS) {
-    await sleep(MIN_REQUEST_INTERVAL_MS - elapsed);
-  }
-
-  const start = Date.now();
-
-  try {
-    const result = await cli.request(command);
-    lastRequestTimestamp = Date.now();
-    logXRPLLatency({
-      success: true,
-      durationMs: lastRequestTimestamp - start,
-      command: command?.command,
-      attempt,
-    });
-    return result;
-  } catch (error) {
-    lastRequestTimestamp = Date.now();
-    logXRPLLatency({
-      success: false,
-      durationMs: lastRequestTimestamp - start,
-      command: command?.command,
-      attempt,
-      error: error?.message || error?.data?.error || 'unknown',
-    });
-
-    if (shouldRetryRequest(error) && attempt < MAX_RETRIES) {
-      const backoff = Math.min(MAX_BACKOFF_MS, BACKOFF_BASE_MS * Math.pow(2, attempt));
-      const errorLabel = error?.data?.error || error?.error || error?.message || 'unknown';
-      console.warn(`⚠️ XRPL throttle (${errorLabel}) → nouvelle tentative dans ${backoff}ms (essai ${attempt + 1}/${MAX_RETRIES})`);
-
-      // Forcer une reconnexion si le socket est fermé
-      if (error?.message?.toLowerCase().includes('not open') || error?.code === 'ECONNRESET') {
-        try {
-          if (client && client.isConnected()) {
-            await client.disconnect();
-          }
-        } catch (_) {
-          // ignore disconnect errors
-        } finally {
-          client = null;
-        }
-      }
-
-      await sleep(backoff);
-      return executeRequestWithRateLimit(command, attempt + 1);
-    }
-
-    throw error;
-  }
-}
-
-async function drainQueue() {
-  if (isProcessingQueue) return;
-  isProcessingQueue = true;
-
-  while (requestQueue.length > 0) {
-    const item = requestQueue.shift();
-    try {
-      const result = await executeRequestWithRateLimit(item.command, item.attempt);
-      item.resolve(result);
-    } catch (error) {
-      console.error(`❌ XRPL request failed at queue drain (cmd=${item.command?.command || 'unknown'})`, error?.message || error);
-      item.reject(error);
-    }
-  }
-
-  isProcessingQueue = false;
-  if (requestQueue.length < EFFECTIVE_MAX_QUEUE_SIZE) {
-    queueFullWarning = false;
-  }
-}
-
-function enqueueRequest(command) {
-  return new Promise((resolve, reject) => {
-    if (requestQueue.length >= EFFECTIVE_MAX_QUEUE_SIZE) {
-      if (!queueFullWarning) {
-        queueFullWarning = true;
-        console.warn(`⚠️ XRPL request queue full (${EFFECTIVE_MAX_QUEUE_SIZE})`);
-      }
-      const error = new Error('XRPL request queue is full');
-      error.code = 'XRPL_QUEUE_FULL';
-      error.status = 503;
-      reject(error);
-      return;
-    }
-    requestQueue.push({ command, resolve, reject, attempt: 0 });
-
-    if (requestQueue.length > 25 && !throttledWarning) {
-      throttledWarning = true;
-      console.warn(`⚠️ XRPL request queue length ${requestQueue.length} (command=${command?.command || 'unknown'})`);
-    }
-
-    drainQueue().catch(err => {
-      console.error('❌ XRPL queue processing error:', err?.message || err);
-    });
-  });
-}
-
 // Wrapper pour nettoyer les requêtes XRPL (retire les undefined)
 function sanitizeCommand(command) {
   const cleaned = {};
@@ -277,15 +159,6 @@ function sanitizeCommand(command) {
     }
   }
   return cleaned;
-}
-
-async function xrplRequest(command) {
-  const sanitized = sanitizeCommand(command);
-  return enqueueRequest(sanitized).finally(() => {
-    if (requestQueue.length <= 5) {
-      throttledWarning = false;
-    }
-  });
 }
 
 async function removePoolClient(url) {
@@ -384,6 +257,5 @@ async function xrplRequestOnServer(url, command, attempt = 0) {
 
 module.exports = {
   connectXRPL,
-  xrplRequest,
   xrplRequestOnServer,
 };

@@ -240,7 +240,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | `walletRelayRouter.js` | 473 | Routes relay QR : challenge CRUD, connect, submit/submit-blob. | Propre |
 | `convertRoutes.js` | ~50 | Route `POST /wallet/convert`. | Propre |
 | `currencyLinesRoutes.js` | ~60 | Routes `GET/POST /wallet/currency-lines`. | Propre |
-| `xrplClient.js` | 389 | Client XRPL (connexion, requêtes, retry). | `disconnectXRPL` morte + `xrplRequest` mort |
+| `xrplClient.js` | 261 | Client XRPL (connexion, pool, requêtes par serveur, retry). | ✅ Nettoyé — `disconnectXRPL` + `xrplRequest` + toute l'infra de queuing orpheline supprimées (`executeRequestWithRateLimit`, `drainQueue`, `enqueueRequest`, 5 variables d'état, 3 constantes). Ne reste que `connectXRPL` + `xrplRequestOnServer` (pool). -129 lignes. |
 | `websocketEnhanced.js` | 499 | Serveur WebSocket (:3002). Channels, pub/sub, XRPL subscriptions. | ✅ Nettoyé — `broadcastToAll` supprimée (vestige d'avant le système de channels ciblés par adresse). |
 | `walletOnchainReplay.js` | 778 | Replay on-chain des transactions XRPL. | ✅ Nettoyé — 2 fonctions mortes supprimées (`resolveXcannesMemoType`, `findXcannesMemoByType`) + 1 import orphelin (`inferXcannesMemoType`). |
 | `walletStatement.js` | 147 | Construction du relevé (movements, balances, mois). | ✅ Nettoyé — 2 variables mortes `kind` supprimées (dans `movementDeltaForCurrency` et `buildCurrencyStatement`). |
