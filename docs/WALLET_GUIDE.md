@@ -126,7 +126,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Fichier | Lignes | Rôle | Nécessaire ? | Qualité |
 |---|---|---|---|---|
-| `WalletDashboard.jsx` | 723 | Hub central. Orchestre les 25 hooks, distribue les props à Header/Footer/TokenList/Modals. Gère le layout responsive. | ✅ Essentiel | Fonctionnel. 1 import mort (`xcannesApi`), 8 destructurations mortes de `useWalletLabel`. |
+| `WalletDashboard.jsx` | 722 | Hub central. Orchestre les 25 hooks, distribue les props à Header/Footer/TokenList/Modals. Gère le layout responsive. | ✅ Essentiel | Fonctionnel. 1 import mort (`xcannesApi`), 8 destructurations mortes de `useWalletLabel`. |
 | `WalletConnectScreen.jsx` | 349 | Écran pré-connexion avec bouton QR "Connecter mon wallet". | ✅ Essentiel | Propre. |
 | `WalletConnectButton.jsx` | 142 | Bouton de connexion réutilisable sur d'autres pages. | ✅ Essentiel | Propre. |
 | `WalletRelayQRModal.jsx` | 198 | Modal QR global monté dans `_app.jsx`. Se déclenche quand `qrModalData` est non-null. | ✅ Essentiel | Propre. |
@@ -152,16 +152,16 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Modal | Lignes | Rôle | Dead code notable |
 |---|---|---|---|
-| **SendModal** | 920 | Envoi de paiement XRPL. Onglets Direct/FX. Gère les payment requests. | 6 props mortes + `showFauxPayreq=false` (bloc entier inatteignable) |
-| **ReceiveModal** | 830 | QR code pour recevoir. Onglets Address/PaymentRequest. | 6 props mortes + 1 variable morte (`greenActionBtnBase`) |
-| **MoonPaySellModal** | 813 | Vente crypto via widget MoonPay iframe. | 2 props mortes + 2 variables mortes |
-| **MoonPayBuyModal** | 743 | Achat crypto via widget MoonPay iframe. | 2 props mortes + 2 variables mortes |
-| **SwapModal** | 691 | Conversion FX (EUR→GBP, etc.) avec preview du spread 1%. | **9 props mortes** + 1 variable morte |
+| **SendModal** | 883 | Envoi de paiement XRPL. Modes Direct/PayReq, support FX conditionnel. Gère les payment requests. | Propre |
+| **ReceiveModal** | 822 | QR code pour recevoir. Onglets Address/PaymentRequest. | Propre |
+| **MoonPaySellModal** | 806 | Vente crypto via widget MoonPay iframe. | Propre |
+| **MoonPayBuyModal** | 734 | Achat crypto via widget MoonPay iframe. | Propre |
+| **SwapModal** | 680 | Conversion FX (EUR→GBP, etc.) avec preview du spread 1%. | Propre |
 | **StatementModals** | 527 | Relevé mensuel par devise + relevé global. Fetch paginé. | Propre |
 | **AdjustModal** | 515 | Réallocation RLUSD entre lignes de devises. | 3 props mortes |
-| **PayreqModal** | 419 | Gestion des payment requests reçues. | 5 props mortes |
+| **PayreqModal** | 414 | Gestion des payment requests reçues. | Propre — `removePayreq` retirée (callback jamais câblée au JSX ; à ré-ajouter si bouton "supprimer payreq" implémenté) |
 | **ActivationModal** | 308 | Activation de wallet (envoi 10 XRP + trustline RLUSD). | 3 props mortes |
-| **InfoModal** | 293 | Informations du wallet (adresse, réserves, trustlines). | 4 props mortes |
+| **InfoModal** | 283 | Informations du wallet (adresse, réserves, trustlines). | Propre |
 | **CashModal** | 225 | Wrapper vers MoonPay Buy/Sell. | 3 props mortes + 1 variable morte (`cashNote`) |
 | **ActivationRequestModal** | 214 | Demande d'activation à un tiers. | 4 props mortes |
 | **RlusdSetupModal** | 165 | Installation de la trustline RLUSD. | Propre |
@@ -170,12 +170,12 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Hook | Lignes | Ce qu'il fait | Dead code ? |
 |---|---|---|---|
-| **useWalletModalProps** | 587 | Orchestre les props de TOUS les modals. Centralise open/close, données, callbacks. | 1 retour mort (`qrModalData`) |
-| **useSwapConversion** | 507 | Logique de conversion FX : calcul spread, appel API fx/rate, construction tx XRPL avec memos. | `getFxSource()` vestigial |
+| **useWalletModalProps** | 585 | Orchestre les props de TOUS les modals. Centralise open/close, données, callbacks. | Propre |
+| **useSwapConversion** | 497 | Logique de conversion FX : calcul spread, appel API fx/rate, construction tx XRPL avec memos. | Propre |
 | **useSendTransaction** | 498 | Logique d'envoi : paiement direct XRP/RLUSD, paiement FX (avec spread), détection MoonPay sell, memos. | Propre |
 | **useWalletNavigation** | 407 | Handlers pour naviguer entre les vues/modals. | 1 handler mort + code commenté "label required" |
-| **usePaymentRequestScanner** | 367 | Scanner QR pour lire des payment requests. | 2 states zombis |
-| **useWalletSendOrchestrator** | 296 | Orchestre le flux d'envoi : formulaire → scanner → sauvegarde → payreqs. | 2 retours morts |
+| **usePaymentRequestScanner** | 360 | Scanner QR pour lire des payment requests. | Propre |
+| **useWalletSendOrchestrator** | 294 | Orchestre le flux d'envoi : formulaire → scanner → sauvegarde → payreqs. | Propre |
 | **useWalletActivation** | 234 | Activation wallet + installation trustline RLUSD. | Propre |
 | **useWalletLabel** | 228 | Lecture/écriture du label wallet via API. Toast header. | **7 retours morts** + 1 state zombi |
 | **useWalletCurrencyLines** | 186 | Fetch currency lines + upsert. | 1 retour mort + 1 paramètre mort |
