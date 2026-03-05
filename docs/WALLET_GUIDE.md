@@ -178,7 +178,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **useWalletSendOrchestrator** | 294 | Orchestre le flux d'envoi : formulaire → scanner → sauvegarde → payreqs. | Propre |
 | **useWalletActivation** | 234 | Activation wallet + installation trustline RLUSD. | Propre |
 | **useWalletLabel** | 228 | Lecture/écriture du label wallet via API. Toast header. | **7 retours morts** + 1 state zombi |
-| **useWalletCurrencyLines** | 186 | Fetch currency lines + upsert. | 1 retour mort + 1 paramètre mort |
+| **useWalletCurrencyLines** | 126 | Fetch currency lines + upsert. | ✅ Nettoyé — retour mort `convertAllocation` supprimé (~60 lignes) + paramètre mort `signTransaction` supprimé (signature + appelant). Ne retourne que `lines`, `summary`, `loading`, `error`, `refresh`, `upsertCurrencyLine`. |
 | **useTokenDisplayLabels** | 172 | Calcule les labels d'affichage pour chaque token. | Propre |
 | **useWalletTokens** | 160 | Enrichit les tokens avec balances, calcule options de swap. | Propre |
 | **usePayreqStorage** | 140 | Persistence payment requests en localStorage. | 1 retour mort (`clearAllPayreqs`) — conservé volontairement, à câbler quand le bouton "vider toutes les payreqs" sera implémenté (voir C5). |
