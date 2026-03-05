@@ -207,7 +207,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | `useCurrencyStatementFormatters.js` | 281 | Formatage des montants, labels, icônes. | 1 paramètre mort |
 | `StatementMonthSelect.jsx` | 101 | Sélecteur de mois. | Propre |
 | `useStatementWalletLabel.js` | 53 | Label wallet pour les statements. | Propre |
-| `useStatementDocHash.js` | 29 | Hash SHA-256 du document pour l'intégrité. | 1 import mort (`useMemo`) |
+| `useStatementDocHash.js` | 29 | Hash SHA-256 du document pour l'intégrité. | ✅ Nettoyé — import mort `useMemo` supprimé. |
 
 ### 2.8 Utilitaires front (16 fichiers)
 
