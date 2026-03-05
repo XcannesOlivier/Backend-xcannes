@@ -213,22 +213,22 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
-| `xcannesMemoSchemas.js` | 555 | Schémas memos XCANNES. Validation. | `getXcannesMemoSchema` morte + doublon `'RLUSD'` dans Set |
+| `xcannesMemoSchemas.js` | 552 | Schémas memos XCANNES. Validation. | ✅ Nettoyé — `getXcannesMemoSchema` supprimée + doublon `'RLUSD'` dans Set corrigé. |
 | `xcannesWebSocket.js` | 495 | Singleton WebSocket client. Reconnexion auto, pub/sub. | Propre |
 | `xcannesApi.js` | 237 | Singleton API REST avec retry, timeout, cache LRU. | Propre |
 | `currencyDescriptions.js` | 214 | Descriptions textuelles des devises. | Propre |
-| `xrplMemo.js` | 170 | Construction memos XRPL (hex encode, validation). | **4 fonctions mortes** (~55 lignes) |
+| `xrplMemo.js` | 124 | Construction memos XRPL (hex encode, validation). | ✅ Nettoyé — 4 fonctions mortes supprimées (`decodeHexToUtf8`, `decodeHexToUtf8Detailed`, `decodeMemoFieldHex`, `isXcannesMemo`). -47 lignes. |
 | `statementExport.js` | 116 | Export CSV, impression, hash SHA-256. | Propre |
 | `relayChallenge.js` | 94 | Parse QR codes relay. Forward vers PWA. | Propre |
 | `qrImage.js` | 86 | Normalisation image QR (resize, canvas). | Propre |
-| `walletSpread.js` | 75 | Calcul spread FX (1% fixe), construction tx RLUSD. | 1 export mort |
-| `marketConstants.js` | 70 | Icônes crypto + données marché. | **84% mort** |
-| `runtimeConfig.js` | 68 | Résolution URLs API/WS (auto-detect protocole, port). | `isProd` mort |
-| `walletStatementCache.js` | 67 | Cache sessionStorage pour statements. | `clearStatementCache` morte |
+| `walletSpread.js` | 75 | Calcul spread FX (1% fixe), construction tx RLUSD. | ✅ Nettoyé — 2 exports morts dé-exportés (`XCANNES_SPREAD_WALLET_ADDRESS`, `normalizeXrplIouValue`) — restent internes. |
+| `marketConstants.js` | 9 | Icônes crypto. | ✅ Nettoyé — `POPULAR_PAIRS` + `CURRENCY_FLAGS` (doublon mort de `statementShared.js`) supprimées. -61 lignes. |
+| `runtimeConfig.js` | 68 | Résolution URLs API/WS (auto-detect protocole, port). | ✅ Nettoyé — `isProd` + `runtimeEnv` (mort par transitivité) supprimées. -2 lignes. |
+| `walletStatementCache.js` | 59 | Cache localStorage pour statements. | ✅ Nettoyé — `clearStatementCache` supprimée. -8 lignes. |
 | `useModalTransition.js` | 63 | Hook animation entrée/sortie modals. | Propre |
 | `lruCache.js` | 54 | LRU cache en mémoire. | Propre |
 | `bodyScrollLock.js` | 52 | Lock/unlock scroll body pour les modals. | Propre |
-| `xrpl.js` | 36 | Encode/decode codes devises XRPL. Issuers connus. | `pairToBackendFormat` morte |
+| `xrpl.js` | 35 | Encode/decode codes devises XRPL. Issuers connus. | ✅ Nettoyé — `pairToBackendFormat` supprimée. -1 ligne. |
 
 ### 2.9 Backend services + routes
 
@@ -437,13 +437,13 @@ xcannes-dex/
 
 1. **`xcannesMemoSchemas.js`** existe en **deux copies** : `utils/` (backend) et `Xcannes-/src/utils/` (frontend). Les builders memo sont exportés des deux côtés mais seul le front les utilise.
 2. **`STATEMENT_LAYOUTS`** est défini dans `statementShared.js` ET dans `GlobalStatement.jsx` avec des valeurs différentes.
-3. **`CURRENCY_FLAGS`** existe dans `marketConstants.js` (mort) et `statementShared.js` (vivant).
+3. ~~**`CURRENCY_FLAGS`** existe dans `marketConstants.js` (mort) et `statementShared.js` (vivant).~~ — ✅ Corrigé — copie morte supprimée de `marketConstants.js`.
 
 ### 5.3 Bugs possibles
 
 1. **`isFxConversion()`** dans `walletSpread.js` : La condition `return b !== "RLUSD" || q !== "RLUSD"` est toujours vraie à ce point (puisque les cas XRP et RLUSD sont déjà filtrés). La logique fonctionne correctement par accident grâce au guard précoce, mais l'expression finale est trompeuse.
 
-2. **Doublon `'RLUSD'`** dans l'initialisation du Set (`xcannesMemoSchemas.js` L24) : `new Set(['XRP', 'RLUSD', 'RLUSD'])` — sans impact fonctionnel (Set déduplique), mais montre un manque d'attention.
+2. ~~**Doublon `'RLUSD'`** dans l'initialisation du Set (`xcannesMemoSchemas.js` L24)~~ — ✅ Corrigé.
 
 3. **`walletStatement.js`** : La variable `kind` est calculée mais jamais lue — indique possiblement une condition manquante dans la logique de movement delta.
 
@@ -478,8 +478,8 @@ xcannes-dex/
 | A3 | Nettoyer `WalletDashboard.jsx` (import mort + 8 destructurations mortes) | Lisibilité |
 | A4 | Supprimer le bloc `{false && …}` dans `WalletSettingsDropdown` | Code mort |
 | A5 | Nettoyer `WalletDashboardFooter` (11 props mortes) | Code mort |
-| A6 | Supprimer les 4 fonctions mortes de `xrplMemo.js` | -55 lignes |
-| A7 | Nettoyer `marketConstants.js` (84% mort) | -59 lignes |
+| A6 | ✅ Fait — 4 fonctions mortes supprimées de `xrplMemo.js` | -47 lignes |
+| A7 | ✅ Fait — `POPULAR_PAIRS` + `CURRENCY_FLAGS` supprimées de `marketConstants.js` | -61 lignes |
 | A8 | Supprimer `handleExportCsv` des 2 Statements | -100 lignes |
 | A9 | Nettoyer les 16 retours morts de `useCurrencyStatementData` | Perf |
 
@@ -492,7 +492,7 @@ xcannes-dex/
 | B3 | Supprimer les 5 routes backend mortes ou les documenter | Clarté |
 | B4 | Découper `walletHelpers.js` (1081L) en modules thématiques | Maintien |
 | B5 | Supprimer les 3 props fantômes (`isPreviewMode`, `isWalletActivated`, `hasRlusdTrustline`) à la source dans `useWalletModalProps` | -40 props |
-| B6 | Réduire la visibilité des exports internes dans `walletSpread.js` | Clarté |
+| B6 | ✅ Fait — 2 exports internes dé-exportés dans `walletSpread.js` | Clarté |
 
 ### Phase C — Features à finaliser (1-2 semaines)
 
