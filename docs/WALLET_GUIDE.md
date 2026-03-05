@@ -189,7 +189,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **useRlusdPerUnitRates** | 104 | Fetch taux "1 EUR = X RLUSD" via API Fawaz. Cache par devise. | 1 retour mort (`loading`) |
 | **useDesktopInlineFlags** | 89 | Détermine quels modals afficher inline vs overlay sur desktop. | Propre |
 | **useWalletToast** | 85 | Système de toast/confirm (queue + timing). | Propre |
-| **useSavedAddresses** | 71 | CRUD adresses sauvegardées en localStorage. | 1 retour mort (`deleteAddress`) |
+| **useSavedAddresses** | 71 | CRUD adresses sauvegardées en localStorage. | 1 retour mort (`deleteAddress`) — conservé volontairement, à câbler quand le bouton "supprimer adresse" sera implémenté (voir C4). |
 | **useWalletMeta** | 66 | Rendu du meta-block wallet pour les modals. | Propre |
 | **useCurrencyLinesActions** | 54 | Handler pour upsert une currency line (POST → API). | Propre |
 | **useXrplConnectionIndicator** | 45 | Indicateur visuel connexion XRPL (point vert/orange/rouge). | Propre |
