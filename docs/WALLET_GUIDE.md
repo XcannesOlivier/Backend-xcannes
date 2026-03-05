@@ -126,11 +126,11 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Fichier | Lignes | Rôle | Nécessaire ? | Qualité |
 |---|---|---|---|---|
-| `WalletDashboard.jsx` | 722 | Hub central. Orchestre les 25 hooks, distribue les props à Header/Footer/TokenList/Modals. Gère le layout responsive. | ✅ Essentiel | Fonctionnel. 1 import mort (`xcannesApi`), 8 destructurations mortes de `useWalletLabel`. |
+| `WalletDashboard.jsx` | 698 | Hub central. Orchestre les 25 hooks, distribue les props à Header/Footer/TokenList/Modals. | ✅ Essentiel | ✅ Nettoyé — prop `variant` + système `layout` supprimés (layouts DEX morts). 1 import mort (`xcannesApi`), 8 destructurations mortes de `useWalletLabel`. |
 | `WalletConnectScreen.jsx` | 349 | Écran pré-connexion avec bouton QR "Connecter mon wallet". | ✅ Essentiel | Propre. |
 | `WalletConnectButton.jsx` | 142 | Bouton de connexion réutilisable sur d'autres pages. | ✅ Essentiel | Propre. |
 | `WalletRelayQRModal.jsx` | 198 | Modal QR global monté dans `_app.jsx`. Se déclenche quand `qrModalData` est non-null. | ✅ Essentiel | Propre. |
-| `walletDashboardConfig.js` | 208 | Constantes (tokens acceptés, ordre devises), helpers de formatage (symboles, drapeaux), layouts. | ✅ Essentiel | 1 paramètre mort (`isFullPage`). |
+| `walletDashboardConfig.js` | 155 | Constantes (tokens acceptés, ordre devises), helpers de formatage (symboles, drapeaux). | ✅ Essentiel | ✅ Nettoyé — 3 layouts morts (`dex-desktop`, `dex-mobile`, `default`) + `resolveWalletLayout()` supprimés. Ne reste que `WALLET_LAYOUT` (constante `full`). |
 
 ### 2.4 Sous-composants UI
 
@@ -138,15 +138,15 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 |---|---|---|---|
 | `QRScanner.jsx` | 638 | Scanner QR via caméra (html5-qrcode). Supporte scan fichier image. | Propre |
 | `WalletSetupDropdown.jsx` | 367 | Menu setup (trustlines, activation). | Propre |
-| `WalletDashboardHeader.jsx` | 308 | Header avec solde XRP/RLUSD, indicateur connexion XRPL, label wallet. | Propre |
+| `WalletDashboardHeader.jsx` | 304 | Header avec solde XRP/RLUSD, indicateur connexion XRPL, label wallet. | ✅ Nettoyé — prop `layout` supprimée, classes et branchement `showBrandTitle` inlinés. |
 | `WalletDashboardTokenRow.jsx` | 235 | Ligne de token (icône, solde, action). | 1 prop morte (`onInstallTrustline`) |
 | `WalletSettingsDropdown.jsx` | 232 | Menu settings. | **7 props mortes + 23 lignes `{false && …}`** |
-| `WalletDashboardFooter.jsx` | 183 | Footer avec actions wallet. | **11 props mortes** |
+| `WalletDashboardFooter.jsx` | 31 | Footer branding XCANNES. | ✅ Nettoyé — 11 props mortes + `showInfoButton` + lien "Open full wallet" + `withHardNavFallback` (94 lignes) supprimés. 170→31 lignes. |
 | `WalletToastOverlay.jsx` | 168 | Système de toasts + confirmations. | Propre |
-| `WalletDashboardActionRow.jsx` | 109 | Barre d'actions (Send/Receive/Swap/Cash). | Propre |
+| `WalletDashboardActionRow.jsx` | 119 | Barre d'actions (Send/Receive/Swap/Cash). | ✅ Nettoyé — prop `layout` supprimée, `actionRowClass` inliné. |
 | `WalletPendingPayreqs.jsx` | 107 | Badge + liste des payment requests en attente. | Propre |
 | `WalletDashboardSaveAddressPrompt.jsx` | 90 | Prompt pour sauvegarder une adresse après envoi. | Propre |
-| `WalletDashboardTokenList.jsx` | 61 | Liste scrollable de tokens. | Propre |
+| `WalletDashboardTokenList.jsx` | 60 | Liste scrollable de tokens. | ✅ Nettoyé — prop `layout` supprimée, `tokenListClass` inliné. |
 
 ### 2.5 Modals (13 fichiers, ~6 600 lignes)
 
@@ -157,7 +157,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **MoonPaySellModal** | 806 | Vente crypto via widget MoonPay iframe. | Propre |
 | **MoonPayBuyModal** | 734 | Achat crypto via widget MoonPay iframe. | Propre |
 | **SwapModal** | 680 | Conversion FX (EUR→GBP, etc.) avec preview du spread 1%. | Propre |
-| **StatementModals** | 527 | Relevé mensuel par devise + relevé global. Fetch paginé. | Propre |
+| **StatementModals** | 521 | Relevé mensuel par devise + relevé global. Fetch paginé. | ✅ Nettoyé — props `isFullPageView` + `statementVariant` supprimées (hardcodées). |
 | **AdjustModal** | 515 | Réallocation RLUSD entre lignes de devises. | 3 props mortes |
 | **PayreqModal** | 414 | Gestion des payment requests reçues. | Propre — `removePayreq` retirée (callback jamais câblée au JSX ; à ré-ajouter si bouton "supprimer payreq" implémenté) |
 | **ActivationModal** | 308 | Activation de wallet (envoi 10 XRP + trustline RLUSD). | 3 props mortes |
@@ -170,7 +170,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Hook | Lignes | Ce qu'il fait | Dead code ? |
 |---|---|---|---|
-| **useWalletModalProps** | 585 | Orchestre les props de TOUS les modals. Centralise open/close, données, callbacks. | Propre |
+| **useWalletModalProps** | 581 | Orchestre les props de TOUS les modals. Centralise open/close, données, callbacks. | ✅ Nettoyé — params `isFullPageView` + `statementVariant` supprimés (hardcodés `true` / `"full"`). |
 | **useSwapConversion** | 497 | Logique de conversion FX : calcul spread, appel API fx/rate, construction tx XRPL avec memos. | Propre |
 | **useSendTransaction** | 498 | Logique d'envoi : paiement direct XRP/RLUSD, paiement FX (avec spread), détection MoonPay sell, memos. | Propre |
 | **useWalletNavigation** | 407 | Handlers pour naviguer entre les vues/modals. | 1 handler mort + code commenté "label required" |
@@ -200,9 +200,9 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
-| `CurrencyStatement.jsx` | 992 | Relevé par devise. Transactions, soldes, export print. | ✅ Nettoyé — 3 props mortes supprimées (`noticeContextLabel`, `walletId`, `isFullPage`) + `handleExportCsv` mort supprimé (~56 lignes) + `currentDisplayPeriod` mort supprimé + 2 imports orphelins (`buildCsvString`, `downloadTextFile`). -66 lignes. |
-| `GlobalStatement.jsx` | 762 | Relevé tous comptes confondus. | ✅ Nettoyé — 5 props mortes supprimées (`isWalletActivated`, `hasRlusdTrustline`, `noticeContextLabel`, `walletId`, `isFullPage`) + `handleExportCsv` mort supprimé (~40 lignes) + `currentDisplayPeriod` mort supprimé + 2 imports orphelins (`buildCsvString`, `downloadTextFile`). -58 lignes. |
-| `statementShared.js` | 379 | Constantes et helpers partagés. | ✅ Nettoyé — export mort `buildMonthKeyUtc` dé-exporté (reste interne, utilisé par `buildDefaultMonthKeys` et `getMonthKeyFromTransaction`). |
+| `CurrencyStatement.jsx` | 992 | Relevé par devise. Transactions, soldes, export print. | ✅ Nettoyé — 3 props mortes supprimées + `handleExportCsv` mort supprimé + `currentDisplayPeriod` mort supprimé + 2 imports orphelins + 3 layouts morts supprimés de `STATEMENT_LAYOUTS` + `isMobileDate` simplifié + variant default changé en `"full"`. |
+| `GlobalStatement.jsx` | 745 | Relevé tous comptes confondus. | ✅ Nettoyé — 5 props mortes supprimées + `handleExportCsv` + `currentDisplayPeriod` + 2 imports orphelins + 3 layouts morts supprimés de `STATEMENT_LAYOUTS` interne + variant default changé en `"full"`. |
+| `statementShared.js` | 362 | Constantes et helpers partagés. | ✅ Nettoyé — `buildMonthKeyUtc` dé-exporté + 3 layouts morts supprimés de `STATEMENT_LAYOUTS` (`dex-desktop`, `dex-mobile`, `default`). |
 | `useCurrencyStatementData.js` | 267 | Fetch + transform données statement. | ✅ Nettoyé — 16 retours morts supprimés + bloc stats mort supprimé (~50 lignes). Ne retourne que 7 propriétés. |
 | `useCurrencyStatementFormatters.js` | 281 | Formatage des montants, labels, icônes. | ✅ Nettoyé — paramètre mort `normalizedCurrency` supprimé (hook + appelant). |
 | `StatementMonthSelect.jsx` | 101 | Sélecteur de mois. | Propre |
@@ -436,7 +436,7 @@ xcannes-dex/
 ### 5.2 Code dupliqué
 
 1. **`xcannesMemoSchemas.js`** existe en **deux copies** : `utils/` (backend) et `Xcannes-/src/utils/` (frontend). Les builders memo sont exportés des deux côtés mais seul le front les utilise.
-2. **`STATEMENT_LAYOUTS`** est défini dans `statementShared.js` ET dans `GlobalStatement.jsx` avec des valeurs différentes.
+2. **`STATEMENT_LAYOUTS`** est défini dans `statementShared.js` ET dans `GlobalStatement.jsx` avec des valeurs différentes (max-widths plus larges pour Global). ✅ Nettoyé — les 3 layouts morts (`dex-desktop`, `dex-mobile`, `default`) supprimés des deux copies. Ne restent que `full` + `inline-desktop`.
 3. ~~**`CURRENCY_FLAGS`** existe dans `marketConstants.js` (mort) et `statementShared.js` (vivant).~~ — ✅ Corrigé — copie morte supprimée de `marketConstants.js`.
 
 ### 5.3 Bugs possibles
@@ -477,7 +477,7 @@ xcannes-dex/
 | A2 | Nettoyer `useWalletLabel` (supprimer les 7 exports morts + state zombi) | Lisibilité + perf |
 | A3 | Nettoyer `WalletDashboard.jsx` (import mort + 8 destructurations mortes) | Lisibilité |
 | A4 | Supprimer le bloc `{false && …}` dans `WalletSettingsDropdown` | Code mort |
-| A5 | Nettoyer `WalletDashboardFooter` (11 props mortes) | Code mort |
+| A5 | ✅ Fait — Suppression complète du système de layouts DEX morts : 3 layouts (`dex-desktop`, `dex-mobile`, `default`) + `resolveWalletLayout()` + prop `variant` + `isFullPageView` + `showOpenFullWallet` + `withHardNavFallback` (94L) + `isFullPage`/`statementVariant` propagés dans 12 fichiers. | -250+ lignes |
 | A6 | ✅ Fait — 4 fonctions mortes supprimées de `xrplMemo.js` | -47 lignes |
 | A7 | ✅ Fait — `POPULAR_PAIRS` + `CURRENCY_FLAGS` supprimées de `marketConstants.js` | -61 lignes |
 | A8 | ✅ Fait — `handleExportCsv` supprimé de GlobalStatement (-58 lignes) et CurrencyStatement (-66 lignes). | -124 lignes |
