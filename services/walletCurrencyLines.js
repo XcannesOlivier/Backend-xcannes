@@ -1,14 +1,5 @@
 const { normalizeCurrencyCode, decodeXrplCurrencyHex } = require('../utils/currency');
 
-function currencyCodeToHex40(code) {
-  const normalized = normalizeCurrencyCode(code);
-  if (!normalized) return '';
-  return Buffer.from(normalized, 'ascii')
-    .toString('hex')
-    .toUpperCase()
-    .padEnd(40, '0');
-}
-
 function extractRlusdBalanceFromAccountLines(lines, { issuer, currencyCode = 'RLUSD' } = {}) {
   const issuerNormalized = String(issuer || '').trim().toLowerCase();
   const currencyNormalized = normalizeCurrencyCode(currencyCode);
@@ -63,7 +54,6 @@ function computeCurrencyLineSummary({ rlusdOnChain, currencyLines, feeRlusd = 0 
 }
 
 module.exports = {
-  currencyCodeToHex40,
   extractRlusdBalanceFromAccountLines,
   computeCurrencyLineSummary,
 };
