@@ -203,7 +203,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | `CurrencyStatement.jsx` | 1058 | Relevé par devise. Transactions, soldes, export print. | 4 props mortes + `handleExportCsv` mort + `currentDisplayPeriod` mort |
 | `GlobalStatement.jsx` | 819 | Relevé tous comptes confondus. | 5 props mortes + `handleExportCsv` mort + `currentDisplayPeriod` mort |
 | `statementShared.js` | 379 | Constantes et helpers partagés. | 1 export inutile |
-| `useCurrencyStatementData.js` | 317 | Fetch + transform données statement. | **16 retours morts** (dont 5 stats calculées pour rien) |
+| `useCurrencyStatementData.js` | 267 | Fetch + transform données statement. | ✅ Nettoyé — 16 retours morts supprimés + bloc stats mort supprimé (~50 lignes). Ne retourne que 7 propriétés. |
 | `useCurrencyStatementFormatters.js` | 281 | Formatage des montants, labels, icônes. | ✅ Nettoyé — paramètre mort `normalizedCurrency` supprimé (hook + appelant). |
 | `StatementMonthSelect.jsx` | 101 | Sélecteur de mois. | Propre |
 | `useStatementWalletLabel.js` | 53 | Label wallet pour les statements. | Propre |
@@ -481,7 +481,7 @@ xcannes-dex/
 | A6 | ✅ Fait — 4 fonctions mortes supprimées de `xrplMemo.js` | -47 lignes |
 | A7 | ✅ Fait — `POPULAR_PAIRS` + `CURRENCY_FLAGS` supprimées de `marketConstants.js` | -61 lignes |
 | A8 | Supprimer `handleExportCsv` des 2 Statements | -100 lignes |
-| A9 | Nettoyer les 16 retours morts de `useCurrencyStatementData` | Perf |
+| A9 | ✅ Fait — 16 retours morts supprimés de `useCurrencyStatementData` (24 → 7 propriétés) | -50 lignes |
 
 ### Phase B — Refactoring structurel (3-5 jours)
 
@@ -509,7 +509,7 @@ xcannes-dex/
 
 | # | Action | Impact |
 |---|---|---|
-| D1 | Supprimer les 5 calculs statistiques morts de `useCurrencyStatementData` | Perf |
+| D1 | ✅ Fait — 9 stats mortes supprimées de `useCurrencyStatementData` (bloc entier supprimé) | Perf |
 | D2 | Remplacer `getFxSource` vestigial par une constante `"FAWAZ"` | Clarté |
 | D3 | ✅ Fait — 32 exports nettoyés dans `walletHelpers.js` (19 restants) | Maintien |
 
