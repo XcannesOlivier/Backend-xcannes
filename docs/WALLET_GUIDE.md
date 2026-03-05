@@ -242,7 +242,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | `currencyLinesRoutes.js` | ~60 | Routes `GET/POST /wallet/currency-lines`. | Propre |
 | `xrplClient.js` | 389 | Client XRPL (connexion, requêtes, retry). | `disconnectXRPL` morte + `xrplRequest` mort |
 | `websocketEnhanced.js` | 499 | Serveur WebSocket (:3002). Channels, pub/sub, XRPL subscriptions. | ✅ Nettoyé — `broadcastToAll` supprimée (vestige d'avant le système de channels ciblés par adresse). |
-| `walletOnchainReplay.js` | 789 | Replay on-chain des transactions XRPL. | 2 fonctions mortes |
+| `walletOnchainReplay.js` | 778 | Replay on-chain des transactions XRPL. | ✅ Nettoyé — 2 fonctions mortes supprimées (`resolveXcannesMemoType`, `findXcannesMemoByType`) + 1 import orphelin (`inferXcannesMemoType`). |
 | `walletStatement.js` | 149 | Construction du relevé (movements, balances, mois). | 1 variable morte |
 | `walletCurrencyLines.js` | 69 | Extraction balance RLUSD + summary currency lines. | 1 export mort |
 | `xrplPayments.js` | 131 | Soumission de transactions signées au XRPL. | ✅ Nettoyé — ré-export `decodeXrplCurrencyHex` supprimé. `walletHelpers.js` importe désormais directement depuis `utils/currency`. |

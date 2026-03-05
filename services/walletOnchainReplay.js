@@ -1,7 +1,6 @@
 const {
   XCANNES_MEMO_TYPE,
   XCANNES_MEMO_FORMAT,
-  inferXcannesMemoType,
   validateXcannesMemoPayload,
 } = require('../utils/xcannesMemoSchemas');
 const { recordMemoMetric } = require('../utils/memoMetrics');
@@ -28,10 +27,6 @@ function decodeHexToUtf8(hex) {
 function decodeMemoFieldHex(value) {
   const decoded = decodeHexToUtf8(value);
   return decoded ? decoded.trim() : '';
-}
-
-function resolveXcannesMemoType(payload) {
-  return inferXcannesMemoType(payload);
 }
 
 function isXcannesMemo(memo, { allowMissingType = true } = {}) {
@@ -119,12 +114,6 @@ function extractXcannesMemoEntries(memos, options = {}) {
   }
 
   return entries;
-}
-
-function findXcannesMemoByType(memos, desiredType, options = {}) {
-  if (!desiredType) return null;
-  const entries = extractXcannesMemoEntries(memos, options);
-  return entries.find((entry) => entry.type === desiredType) || null;
 }
 
 const RLUSD_ROUND_FACTOR = 1e6;
