@@ -10,7 +10,6 @@ function movementDeltaForCurrency(movement, currencyCode) {
   const safeAmount = Number.isFinite(amount) ? amount : 0;
   if (safeAmount === 0) return 0;
 
-  const kind = normalizeCurrencyCode(movement?.kind);
   if (from === currency && to === currency) return 0;
   if (to === currency) return safeAmount;
   if (from === currency) return -safeAmount;
@@ -130,7 +129,6 @@ function buildCurrencyStatement({ currencyCode, currentBalanceRlusd, movements }
       const delta = Number.parseFloat(m?.deltaRlusd ?? 0);
       if (Number.isFinite(delta) && delta !== 0) return true;
       if (m?.includeInTransactions) return true;
-      const kind = normalizeCurrencyCode(m?.kind);
       return false;
     })
     .map(movementToTransaction)
