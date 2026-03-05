@@ -41,22 +41,22 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                    _app.jsx (Next.js)                       │
-│  ┌─────────────┐ ┌──────────────┐ ┌───────────────────┐   │
-│  │NativeWallet │ │PwaEmbedded   │ │ XcannesWS         │   │
-│  │Provider     │ │Provider      │ │ Provider           │   │
-│  └──────┬──────┘ └──────┬───────┘ └───────────────────┘   │
+│  ┌─────────────┐ ┌──────────────┐ ┌───────────────────┐     │
+│  │NativeWallet │ │PwaEmbedded   │ │ XcannesWS         │     │
+│  │Provider     │ │Provider      │ │ Provider          │     │
+│  └──────┬──────┘ └──────┬───────┘ └───────────────────┘     │
 │         └───────┬───────┘                                   │
 │         ┌───────┴───────┐                                   │
 │         │WalletProvider │  ← interface unifiée useWallet()  │
 │         │Switch         │                                   │
 │         └───────┬───────┘                                   │
-│                 ▼                                            │
+│                 ▼                                           │
 │       wallet.jsx (page)                                     │
 │         ├── WalletConnectScreen  (si pas connecté)          │
 │         └── WalletDashboard      (si connecté)              │
 │               ├── Header / Footer / ActionRow               │
-│               ├── TokenList + TokenRow                       │
-│               ├── DesktopModals / MobileModals               │
+│               ├── TokenList + TokenRow                      │
+│               ├── DesktopModals / MobileModals              │
 │               │     ├── SendModal                           │
 │               │     ├── ReceiveModal                        │
 │               │     ├── SwapModal                           │
@@ -69,14 +69,14 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
           │                          │
           ▼                          ▼
 ┌──────────────────┐     ┌─────────────────────┐
-│ Backend API :3001│     │ WebSocket :3002      │
-│  /wallet/*       │     │ Temps réel           │
-│  /wallet-relay/* │     │ (prix, transactions) │
+│ Backend API :3001│     │ WebSocket :3002     │
+│  /wallet/*       │     │ Temps réel          │
+│  /wallet-relay/* │     │ (prix, transactions)│
 │  /api/v1/fx/*    │     └─────────────────────┘
 │  /health         │
 │  /pairs          │     ┌─────────────────────┐
-└──────────────────┘     │ Market Data :3003    │
-          │              │ Orderbooks, trades   │
+└──────────────────┘     │ Market Data :3003   │
+          │              │ Orderbooks, trades  │
           ▼              └─────────────────────┘
 ┌──────────────────┐     ┌─────────────────────┐
 │ XRPL Mainnet     │     │ Fawaz Forex Feed    │
@@ -181,7 +181,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **useWalletCurrencyLines** | 186 | Fetch currency lines + upsert. | 1 retour mort + 1 paramètre mort |
 | **useTokenDisplayLabels** | 172 | Calcule les labels d'affichage pour chaque token. | Propre |
 | **useWalletTokens** | 160 | Enrichit les tokens avec balances, calcule options de swap. | Propre |
-| **usePayreqStorage** | 140 | Persistence payment requests en localStorage. | 1 retour mort (`clearAllPayreqs`) |
+| **usePayreqStorage** | 140 | Persistence payment requests en localStorage. | 1 retour mort (`clearAllPayreqs`) — conservé volontairement, à câbler quand le bouton "vider toutes les payreqs" sera implémenté (voir C5). |
 | **useUsdTotalLabel** | 134 | Calcule le total USD en agrégeant via taux FX. | ✅ Nettoyé — 3 retours morts supprimés (`totalUsd`, `totalUsdLabel`, `fallbackTotalLabel`). Variables internes conservées (utilisées pour calculer `totalLabel`). Ne retourne que `usdRates` + `totalLabel`. |
 | **useAugmentedCurrencyLines** | 131 | Enrichit currency lines avec allocations, détecte déficits. | Propre |
 | **useWalletSwapOrchestrator** | 128 | Orchestre le flux swap : formulaire → preview → conversion. | Propre |
