@@ -202,7 +202,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 |---|---|---|---|
 | `CurrencyStatement.jsx` | 1058 | Relevé par devise. Transactions, soldes, export print. | 4 props mortes + `handleExportCsv` mort + `currentDisplayPeriod` mort |
 | `GlobalStatement.jsx` | 819 | Relevé tous comptes confondus. | 5 props mortes + `handleExportCsv` mort + `currentDisplayPeriod` mort |
-| `statementShared.js` | 379 | Constantes et helpers partagés. | 1 export inutile |
+| `statementShared.js` | 379 | Constantes et helpers partagés. | ✅ Nettoyé — export mort `buildMonthKeyUtc` dé-exporté (reste interne, utilisé par `buildDefaultMonthKeys` et `getMonthKeyFromTransaction`). |
 | `useCurrencyStatementData.js` | 267 | Fetch + transform données statement. | ✅ Nettoyé — 16 retours morts supprimés + bloc stats mort supprimé (~50 lignes). Ne retourne que 7 propriétés. |
 | `useCurrencyStatementFormatters.js` | 281 | Formatage des montants, labels, icônes. | ✅ Nettoyé — paramètre mort `normalizedCurrency` supprimé (hook + appelant). |
 | `StatementMonthSelect.jsx` | 101 | Sélecteur de mois. | Propre |
