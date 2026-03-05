@@ -126,11 +126,11 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Fichier | Lignes | Rôle | Nécessaire ? | Qualité |
 |---|---|---|---|---|
-| `WalletDashboard.jsx` | 698 | Hub central. Orchestre les 25 hooks, distribue les props à Header/Footer/TokenList/Modals. | ✅ Essentiel | ✅ Nettoyé — prop `variant` + système `layout` supprimés (layouts DEX morts). 1 import mort (`xcannesApi`), 8 destructurations mortes de `useWalletLabel`. |
-| `WalletConnectScreen.jsx` | 349 | Écran pré-connexion avec bouton QR "Connecter mon wallet". | ✅ Essentiel | Propre. |
-| `WalletConnectButton.jsx` | 142 | Bouton de connexion réutilisable sur d'autres pages. | ✅ Essentiel | Propre. |
-| `WalletRelayQRModal.jsx` | 198 | Modal QR global monté dans `_app.jsx`. Se déclenche quand `qrModalData` est non-null. | ✅ Essentiel | Propre. |
-| `walletDashboardConfig.js` | 155 | Constantes (tokens acceptés, ordre devises), helpers de formatage (symboles, drapeaux). | ✅ Essentiel | ✅ Nettoyé — 3 layouts morts (`dex-desktop`, `dex-mobile`, `default`) + `resolveWalletLayout()` supprimés. Ne reste que `WALLET_LAYOUT` (constante `full`). |
+| `WalletDashboard.jsx` | 698 | Hub central. Orchestre les 25 hooks, distribue les props à Header/Footer/TokenList/Modals. | ✅ Essentiel | 1 import mort (`xcannesApi`), 8 destructurations mortes de `useWalletLabel`. |
+| `WalletConnectScreen.jsx` | 349 | Écran pré-connexion avec bouton QR "Connecter mon wallet". | ✅ Essentiel | Propre |
+| `WalletConnectButton.jsx` | 142 | Bouton de connexion réutilisable sur d'autres pages. | ✅ Essentiel | Propre |
+| `WalletRelayQRModal.jsx` | 198 | Modal QR global monté dans `_app.jsx`. Se déclenche quand `qrModalData` est non-null. | ✅ Essentiel | Propre |
+| `walletDashboardConfig.js` | 155 | Constantes (tokens acceptés, ordre devises), helpers de formatage (symboles, drapeaux). | ✅ Essentiel | Propre |
 
 ### 2.4 Sous-composants UI
 
@@ -138,15 +138,15 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 |---|---|---|---|
 | `QRScanner.jsx` | 638 | Scanner QR via caméra (html5-qrcode). Supporte scan fichier image. | Propre |
 | `WalletSetupDropdown.jsx` | 367 | Menu setup (trustlines, activation). | Propre |
-| `WalletDashboardHeader.jsx` | 304 | Header avec solde XRP/RLUSD, indicateur connexion XRPL, label wallet. | ✅ Nettoyé — prop `layout` supprimée, classes et branchement `showBrandTitle` inlinés. |
+| `WalletDashboardHeader.jsx` | 304 | Header avec solde XRP/RLUSD, indicateur connexion XRPL, label wallet. | Propre |
 | `WalletDashboardTokenRow.jsx` | 235 | Ligne de token (icône, solde, action). | 1 prop morte (`onInstallTrustline`) |
 | `WalletSettingsDropdown.jsx` | 232 | Menu settings. | **7 props mortes + 23 lignes `{false && …}`** |
-| `WalletDashboardFooter.jsx` | 31 | Footer branding XCANNES. | ✅ Nettoyé — 11 props mortes + `showInfoButton` + lien "Open full wallet" + `withHardNavFallback` (94 lignes) supprimés. 170→31 lignes. |
+| `WalletDashboardFooter.jsx` | 31 | Footer branding XCANNES. | Propre |
 | `WalletToastOverlay.jsx` | 168 | Système de toasts + confirmations. | Propre |
-| `WalletDashboardActionRow.jsx` | 119 | Barre d'actions (Send/Receive/Swap/Cash). | ✅ Nettoyé — prop `layout` supprimée, `actionRowClass` inliné. |
+| `WalletDashboardActionRow.jsx` | 119 | Barre d'actions (Send/Receive/Swap/Cash). | Propre |
 | `WalletPendingPayreqs.jsx` | 107 | Badge + liste des payment requests en attente. | Propre |
 | `WalletDashboardSaveAddressPrompt.jsx` | 90 | Prompt pour sauvegarder une adresse après envoi. | Propre |
-| `WalletDashboardTokenList.jsx` | 60 | Liste scrollable de tokens. | ✅ Nettoyé — prop `layout` supprimée, `tokenListClass` inliné. |
+| `WalletDashboardTokenList.jsx` | 60 | Liste scrollable de tokens. | Propre |
 
 ### 2.5 Modals (13 fichiers, ~6 600 lignes)
 
@@ -157,9 +157,9 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **MoonPaySellModal** | 806 | Vente crypto via widget MoonPay iframe. | Propre |
 | **MoonPayBuyModal** | 734 | Achat crypto via widget MoonPay iframe. | Propre |
 | **SwapModal** | 680 | Conversion FX (EUR→GBP, etc.) avec preview du spread 1%. | Propre |
-| **StatementModals** | 521 | Relevé mensuel par devise + relevé global. Fetch paginé. | ✅ Nettoyé — props `isFullPageView` + `statementVariant` supprimées (hardcodées). |
+| **StatementModals** | 521 | Relevé mensuel par devise + relevé global. Fetch paginé. | Propre |
 | **AdjustModal** | 515 | Réallocation RLUSD entre lignes de devises. | 3 props mortes |
-| **PayreqModal** | 414 | Gestion des payment requests reçues. | Propre — `removePayreq` retirée (callback jamais câblée au JSX ; à ré-ajouter si bouton "supprimer payreq" implémenté) |
+| **PayreqModal** | 414 | Gestion des payment requests reçues. | Propre |
 | **ActivationModal** | 308 | Activation de wallet (envoi 10 XRP + trustline RLUSD). | 3 props mortes |
 | **InfoModal** | 283 | Informations du wallet (adresse, réserves, trustlines). | Propre |
 | **CashModal** | 225 | Wrapper vers MoonPay Buy/Sell. | 3 props mortes + 1 variable morte (`cashNote`) |
@@ -170,7 +170,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Hook | Lignes | Ce qu'il fait | Dead code ? |
 |---|---|---|---|
-| **useWalletModalProps** | 581 | Orchestre les props de TOUS les modals. Centralise open/close, données, callbacks. | ✅ Nettoyé — params `isFullPageView` + `statementVariant` supprimés (hardcodés `true` / `"full"`). |
+| **useWalletModalProps** | 581 | Orchestre les props de TOUS les modals. Centralise open/close, données, callbacks. | Propre |
 | **useSwapConversion** | 497 | Logique de conversion FX : calcul spread, appel API fx/rate, construction tx XRPL avec memos. | Propre |
 | **useSendTransaction** | 498 | Logique d'envoi : paiement direct XRP/RLUSD, paiement FX (avec spread), détection MoonPay sell, memos. | Propre |
 | **useWalletNavigation** | 407 | Handlers pour naviguer entre les vues/modals. | 1 handler mort + code commenté "label required" |
@@ -178,18 +178,18 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **useWalletSendOrchestrator** | 294 | Orchestre le flux d'envoi : formulaire → scanner → sauvegarde → payreqs. | Propre |
 | **useWalletActivation** | 234 | Activation wallet + installation trustline RLUSD. | Propre |
 | **useWalletLabel** | 228 | Lecture/écriture du label wallet via API. Toast header. | **7 retours morts** + 1 state zombi |
-| **useWalletCurrencyLines** | 126 | Fetch currency lines + upsert. | ✅ Nettoyé — retour mort `convertAllocation` supprimé (~60 lignes) + paramètre mort `signTransaction` supprimé (signature + appelant). Ne retourne que `lines`, `summary`, `loading`, `error`, `refresh`, `upsertCurrencyLine`. |
+| **useWalletCurrencyLines** | 126 | Fetch currency lines + upsert. | Propre |
 | **useTokenDisplayLabels** | 172 | Calcule les labels d'affichage pour chaque token. | Propre |
 | **useWalletTokens** | 160 | Enrichit les tokens avec balances, calcule options de swap. | Propre |
-| **usePayreqStorage** | 140 | Persistence payment requests en localStorage. | 1 retour mort (`clearAllPayreqs`) — conservé volontairement, à câbler quand le bouton "vider toutes les payreqs" sera implémenté (voir C5). |
-| **useUsdTotalLabel** | 134 | Calcule le total USD en agrégeant via taux FX. | ✅ Nettoyé — 3 retours morts supprimés (`totalUsd`, `totalUsdLabel`, `fallbackTotalLabel`). Variables internes conservées (utilisées pour calculer `totalLabel`). Ne retourne que `usdRates` + `totalLabel`. |
+| **usePayreqStorage** | 140 | Persistence payment requests en localStorage. | 1 retour réservé (`clearAllPayreqs`) — à câbler quand le bouton sera implémenté (voir C5). |
+| **useUsdTotalLabel** | 134 | Calcule le total USD en agrégeant via taux FX. | Propre |
 | **useAugmentedCurrencyLines** | 131 | Enrichit currency lines avec allocations, détecte déficits. | Propre |
 | **useWalletSwapOrchestrator** | 128 | Orchestre le flux swap : formulaire → preview → conversion. | Propre |
 | **useWalletIncomingToast** | 116 | Polling `/wallet/statement` toutes les 12s pour détecter paiements entrants. | Propre |
-| **useRlusdPerUnitRates** | 104 | Fetch taux "1 EUR = X RLUSD" via API Fawaz. Cache par devise. | ✅ Nettoyé — retour mort `loading` supprimé (state interne conservé). |
+| **useRlusdPerUnitRates** | 104 | Fetch taux "1 EUR = X RLUSD" via API Fawaz. Cache par devise. | Propre |
 | **useDesktopInlineFlags** | 89 | Détermine quels modals afficher inline vs overlay sur desktop. | Propre |
 | **useWalletToast** | 85 | Système de toast/confirm (queue + timing). | Propre |
-| **useSavedAddresses** | 71 | CRUD adresses sauvegardées en localStorage. | 1 retour mort (`deleteAddress`) — conservé volontairement, à câbler quand le bouton "supprimer adresse" sera implémenté (voir C4). |
+| **useSavedAddresses** | 71 | CRUD adresses sauvegardées en localStorage. | 1 retour réservé (`deleteAddress`) — à câbler quand le bouton sera implémenté (voir C4). |
 | **useWalletMeta** | 66 | Rendu du meta-block wallet pour les modals. | Propre |
 | **useCurrencyLinesActions** | 54 | Handler pour upsert une currency line (POST → API). | Propre |
 | **useXrplConnectionIndicator** | 45 | Indicateur visuel connexion XRPL (point vert/orange/rouge). | Propre |
@@ -200,61 +200,61 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
-| `CurrencyStatement.jsx` | 992 | Relevé par devise. Transactions, soldes, export print. | ✅ Nettoyé — 3 props mortes supprimées + `handleExportCsv` mort supprimé + `currentDisplayPeriod` mort supprimé + 2 imports orphelins + 3 layouts morts supprimés de `STATEMENT_LAYOUTS` + `isMobileDate` simplifié + variant default changé en `"full"`. |
-| `GlobalStatement.jsx` | 745 | Relevé tous comptes confondus. | ✅ Nettoyé — 5 props mortes supprimées + `handleExportCsv` + `currentDisplayPeriod` + 2 imports orphelins + 3 layouts morts supprimés de `STATEMENT_LAYOUTS` interne + variant default changé en `"full"`. |
-| `statementShared.js` | 362 | Constantes et helpers partagés. | ✅ Nettoyé — `buildMonthKeyUtc` dé-exporté + 3 layouts morts supprimés de `STATEMENT_LAYOUTS` (`dex-desktop`, `dex-mobile`, `default`). |
-| `useCurrencyStatementData.js` | 267 | Fetch + transform données statement. | ✅ Nettoyé — 16 retours morts supprimés + bloc stats mort supprimé (~50 lignes). Ne retourne que 7 propriétés. |
-| `useCurrencyStatementFormatters.js` | 281 | Formatage des montants, labels, icônes. | ✅ Nettoyé — paramètre mort `normalizedCurrency` supprimé (hook + appelant). |
+| `CurrencyStatement.jsx` | 992 | Relevé par devise. Transactions, soldes, export print. | Propre |
+| `GlobalStatement.jsx` | 745 | Relevé tous comptes confondus. | Propre |
+| `statementShared.js` | 362 | Constantes et helpers partagés. | Propre |
+| `useCurrencyStatementData.js` | 267 | Fetch + transform données statement. | Propre |
+| `useCurrencyStatementFormatters.js` | 281 | Formatage des montants, labels, icônes. | Propre |
 | `StatementMonthSelect.jsx` | 101 | Sélecteur de mois. | Propre |
 | `useStatementWalletLabel.js` | 53 | Label wallet pour les statements. | Propre |
-| `useStatementDocHash.js` | 29 | Hash SHA-256 du document pour l'intégrité. | ✅ Nettoyé — import mort `useMemo` supprimé. |
+| `useStatementDocHash.js` | 29 | Hash SHA-256 du document pour l'intégrité. | Propre |
 
 ### 2.8 Utilitaires front (16 fichiers)
 
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
-| `xcannesMemoSchemas.js` | 552 | Schémas memos XCANNES. Validation. | ✅ Nettoyé — `getXcannesMemoSchema` supprimée + doublon `'RLUSD'` dans Set corrigé. |
+| `xcannesMemoSchemas.js` | 552 | Schémas memos XCANNES. Validation. | Propre |
 | `xcannesWebSocket.js` | 495 | Singleton WebSocket client. Reconnexion auto, pub/sub. | Propre |
 | `xcannesApi.js` | 237 | Singleton API REST avec retry, timeout, cache LRU. | Propre |
 | `currencyDescriptions.js` | 214 | Descriptions textuelles des devises. | Propre |
-| `xrplMemo.js` | 124 | Construction memos XRPL (hex encode, validation). | ✅ Nettoyé — 4 fonctions mortes supprimées (`decodeHexToUtf8`, `decodeHexToUtf8Detailed`, `decodeMemoFieldHex`, `isXcannesMemo`). -47 lignes. |
+| `xrplMemo.js` | 124 | Construction memos XRPL (hex encode, validation). | Propre |
 | `statementExport.js` | 116 | Export CSV, impression, hash SHA-256. | Propre |
 | `relayChallenge.js` | 94 | Parse QR codes relay. Forward vers PWA. | Propre |
 | `qrImage.js` | 86 | Normalisation image QR (resize, canvas). | Propre |
-| `walletSpread.js` | 75 | Calcul spread FX (1% fixe), construction tx RLUSD. | ✅ Nettoyé — 2 exports morts dé-exportés (`XCANNES_SPREAD_WALLET_ADDRESS`, `normalizeXrplIouValue`) — restent internes. |
-| `marketConstants.js` | 9 | Icônes crypto. | ✅ Nettoyé — `POPULAR_PAIRS` + `CURRENCY_FLAGS` (doublon mort de `statementShared.js`) supprimées. -61 lignes. |
-| `runtimeConfig.js` | 68 | Résolution URLs API/WS (auto-detect protocole, port). | ✅ Nettoyé — `isProd` + `runtimeEnv` (mort par transitivité) supprimées. -2 lignes. |
-| `walletStatementCache.js` | 59 | Cache localStorage pour statements. | ✅ Nettoyé — `clearStatementCache` supprimée. -8 lignes. |
+| `walletSpread.js` | 75 | Calcul spread FX (1% fixe), construction tx RLUSD. | Propre |
+| `marketConstants.js` | 9 | Icônes crypto. | Propre |
+| `runtimeConfig.js` | 68 | Résolution URLs API/WS (auto-detect protocole, port). | Propre |
+| `walletStatementCache.js` | 59 | Cache localStorage pour statements. | Propre |
 | `useModalTransition.js` | 63 | Hook animation entrée/sortie modals. | Propre |
 | `lruCache.js` | 54 | LRU cache en mémoire. | Propre |
 | `bodyScrollLock.js` | 52 | Lock/unlock scroll body pour les modals. | Propre |
-| `xrpl.js` | 35 | Encode/decode codes devises XRPL. Issuers connus. | ✅ Nettoyé — `pairToBackendFormat` supprimée. -1 ligne. |
+| `xrpl.js` | 35 | Encode/decode codes devises XRPL. Issuers connus. | Propre |
 
 ### 2.9 Backend services + routes
 
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
 | `apiServer.js` | 435 | Serveur Express principal (:3001). Monte routes wallet, relay, convert, currency-lines. | Propre |
-| `walletRoutes.js` | 191 | Routes `/wallet/*`. | ✅ Nettoyé — 5 routes mortes supprimées (`POST /session/connect`, `POST /session/disconnect`, `GET /memo-schemas`, `GET /onchain/replay`, `GET /xrpl/payments`) + 15 imports orphelins nettoyés. Ne reste que 3 routes vivantes : `/balance`, `/label`, `/statement`. |
-| `walletHelpers.js` | 1081 | Helpers partagés : payload builders, rate limiters, DB helpers. | ✅ Nettoyé — 9 fonctions mortes supprimées (`createSessionToken`, `hashSessionToken`, `matchSessionToken`, `normalizeSessionTokenValue`, `extractWalletAddressFromRequest`, `setWalletActiveState`, `fetchRlusdOnChainBalance`, `fetchAccountLinesStatus`, `hasTrustline`) + 2 constantes mortes (`MOONPAY_TAG_XRP`, `WALLET_SESSION_TTL_MS`) + 4 imports morts (`crypto`, `XCANNES_MEMO_TYPE/FORMAT/SCHEMAS`) + 32 exports réduits à 19. |
+| `walletRoutes.js` | 191 | Routes `/wallet/*` : `/balance`, `/label`, `/statement`. | Propre |
+| `walletHelpers.js` | 1081 | Helpers partagés : payload builders, rate limiters, DB helpers. 19 exports. | Propre |
 | `walletRelayRouter.js` | 473 | Routes relay QR : challenge CRUD, connect, submit/submit-blob. | Propre |
 | `convertRoutes.js` | ~50 | Route `POST /wallet/convert`. | Propre |
 | `currencyLinesRoutes.js` | ~60 | Routes `GET/POST /wallet/currency-lines`. | Propre |
-| `xrplClient.js` | 261 | Client XRPL (connexion, pool, requêtes par serveur, retry). | ✅ Nettoyé — `disconnectXRPL` + `xrplRequest` + toute l'infra de queuing orpheline supprimées (`executeRequestWithRateLimit`, `drainQueue`, `enqueueRequest`, 5 variables d'état, 3 constantes). Ne reste que `connectXRPL` + `xrplRequestOnServer` (pool). -129 lignes. |
-| `websocketEnhanced.js` | 499 | Serveur WebSocket (:3002). Channels, pub/sub, XRPL subscriptions. | ✅ Nettoyé — `broadcastToAll` supprimée (vestige d'avant le système de channels ciblés par adresse). |
-| `walletOnchainReplay.js` | 778 | Replay on-chain des transactions XRPL. | ✅ Nettoyé — 2 fonctions mortes supprimées (`resolveXcannesMemoType`, `findXcannesMemoByType`) + 1 import orphelin (`inferXcannesMemoType`). |
-| `walletStatement.js` | 147 | Construction du relevé (movements, balances, mois). | ✅ Nettoyé — 2 variables mortes `kind` supprimées (dans `movementDeltaForCurrency` et `buildCurrencyStatement`). |
-| `walletCurrencyLines.js` | 59 | Extraction balance RLUSD + summary currency lines. | ✅ Nettoyé — `currencyCodeToHex40` supprimée (0 consommateurs). Ne reste que `extractRlusdBalanceFromAccountLines` + `computeCurrencyLineSummary`. |
-| `xrplPayments.js` | 131 | Soumission de transactions signées au XRPL. | ✅ Nettoyé — ré-export `decodeXrplCurrencyHex` supprimé. `walletHelpers.js` importe désormais directement depuis `utils/currency`. |
+| `xrplClient.js` | 261 | Client XRPL : `connectXRPL` + `xrplRequestOnServer` (pool). | Propre |
+| `websocketEnhanced.js` | 499 | Serveur WebSocket (:3002). Channels, pub/sub, XRPL subscriptions. | Propre |
+| `walletOnchainReplay.js` | 778 | Replay on-chain des transactions XRPL. | Propre |
+| `walletStatement.js` | 147 | Construction du relevé (movements, balances, mois). | Propre |
+| `walletCurrencyLines.js` | 59 | Extraction balance RLUSD + summary currency lines. | Propre |
+| `xrplPayments.js` | 131 | Soumission de transactions signées au XRPL. | Propre |
 
 ### 2.10 Backend utils
 
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
-| `utils/xcannesMemoSchemas.js` | 553 | Copie backend des schémas memo. | ✅ Nettoyé — `buildMoonpayMemo` + `getXcannesMemoSchema` supprimées. **Réserve :** 5 builders (`buildWalletLabelMemo`, `buildCurrencyLineMemo`, `buildConversionMemo`, `buildPayreqMemo`, `buildAllocationAdjustMemo`) non importés par les services backend mais utilisés par `tests/xcannesMemoSchemas.test.js` — à conserver. |
-| `utils/cacheClient.js` | 151 | Client Redis (pub/sub, cache). | ✅ Nettoyé — `setJSON` + `getJSON` supprimées, ainsi que toute l'infra mémoire associée (`memoryStore`, `memoryExpiry`, cleanup, `DEFAULT_TTL_SECONDS`). Ne reste que `publish` + `createSubscriber`. |
+| `utils/xcannesMemoSchemas.js` | 553 | Copie backend des schémas memo. 5 builders utilisés par les tests. | Propre |
+| `utils/cacheClient.js` | 151 | Client Redis : `publish` + `createSubscriber`. | Propre |
 | `utils/mongoClient.js` | 180 | Client MongoDB singleton. | Propre |
-| `utils/xrplHelpers.js` | 19 | Validation adresse XRPL. | ✅ Nettoyé — `calculatePrice` + `parseAmount` supprimées. Ne reste que `isValidXrplAddress`. |
+| `utils/xrplHelpers.js` | 19 | Validation adresse XRPL (`isValidXrplAddress`). | Propre |
 | `utils/currency.js` | 40 | Décodage hex XRPL → code 3 lettres. | Propre |
 | `utils/memoMetrics.js` | 52 | Métriques memos (comptage, catégorisation). | Propre |
 | `utils/originPolicy.js` | 71 | CORS policy. | Propre |
@@ -422,38 +422,26 @@ xcannes-dex/
 
 ## 5. Problèmes et incohérences
 
-### 5.1 Code mort — Résumé global (~165 éléments)
+### 5.1 Code mort résiduel
 
-| Catégorie | Nombre |
+| Catégorie | Restant |
 |---|---|
-| Props mortes dans les composants/modals | **66** |
-| Valeurs retournées mortes dans les hooks | **36** |
-| Fonctions/variables internes mortes | **~25** |
-| Exports backend morts / inutiles | **~25** |
-| Routes backend sans consommateur | **5** |
+| Props mortes dans les composants/modals | **~30** |
+| Valeurs retournées mortes dans les hooks | **~10** |
 | Fichier potentiellement entièrement mort | **1** (XcannesWSContext) |
 
 ### 5.2 Code dupliqué
 
 1. **`xcannesMemoSchemas.js`** existe en **deux copies** : `utils/` (backend) et `Xcannes-/src/utils/` (frontend). Les builders memo sont exportés des deux côtés mais seul le front les utilise.
-2. **`STATEMENT_LAYOUTS`** est défini dans `statementShared.js` ET dans `GlobalStatement.jsx` avec des valeurs différentes (max-widths plus larges pour Global). ✅ Nettoyé — les 3 layouts morts (`dex-desktop`, `dex-mobile`, `default`) supprimés des deux copies. Ne restent que `full` + `inline-desktop`.
-3. ~~**`CURRENCY_FLAGS`** existe dans `marketConstants.js` (mort) et `statementShared.js` (vivant).~~ — ✅ Corrigé — copie morte supprimée de `marketConstants.js`.
+2. **`STATEMENT_LAYOUTS`** est défini dans `statementShared.js` ET dans `GlobalStatement.jsx` avec des valeurs différentes (max-widths plus larges pour Global). Contenu aligné (`full` + `inline-desktop`).
 
 ### 5.3 Bugs possibles
 
 1. **`isFxConversion()`** dans `walletSpread.js` : La condition `return b !== "RLUSD" || q !== "RLUSD"` est toujours vraie à ce point (puisque les cas XRP et RLUSD sont déjà filtrés). La logique fonctionne correctement par accident grâce au guard précoce, mais l'expression finale est trompeuse.
 
-2. ~~**Doublon `'RLUSD'`** dans l'initialisation du Set (`xcannesMemoSchemas.js` L24)~~ — ✅ Corrigé.
-
-3. **`walletStatement.js`** : La variable `kind` est calculée mais jamais lue — indique possiblement une condition manquante dans la logique de movement delta.
-
 ### 5.4 Fonctions incomplètes
 
 1. **Système "wallet label required"** — Commenté dans `useWalletNavigation` et `useWalletLabel`. Le code est prêt mais désactivé : *"Label requirement disabled — will be re-enabled later"*. Les 7 exports morts de `useWalletLabel` sont des vestiges de ce feature.
-
-2. **`handleExportCsv`** — Défini dans CurrencyStatement et GlobalStatement (~100 lignes de code) mais aucun bouton CSV dans le UI. Le feature a été retiré de l'interface mais pas du code.
-
-3. **Routes session** (`POST /session/connect` et `/session/disconnect`) — Le code backend existe avec gestion de tokens de session, mais le frontend ne les appelle jamais. Le système de sessions backend semble avoir été abandonné au profit de la gestion locale (localStorage + relay).
 
 ### 5.5 Problèmes de sécurité
 
@@ -469,49 +457,39 @@ xcannes-dex/
 
 ## 6. Plan pour finaliser le wallet
 
-### Phase A — Nettoyage immédiat (1-2 jours)
+### Phase A — Nettoyage immédiat
 
 | # | Action | Impact |
 |---|---|---|
-| A1 | Supprimer les ~66 props mortes dans les modals/composants | Lisibilité |
+| A1 | Supprimer les ~30 props mortes restantes dans les modals/composants | Lisibilité |
 | A2 | Nettoyer `useWalletLabel` (supprimer les 7 exports morts + state zombi) | Lisibilité + perf |
-| A3 | Nettoyer `WalletDashboard.jsx` (import mort + 8 destructurations mortes) | Lisibilité |
+| A3 | Nettoyer `WalletDashboard.jsx` (import mort `xcannesApi` + 8 destructurations mortes) | Lisibilité |
 | A4 | Supprimer le bloc `{false && …}` dans `WalletSettingsDropdown` | Code mort |
-| A5 | ✅ Fait — Suppression complète du système de layouts DEX morts : 3 layouts (`dex-desktop`, `dex-mobile`, `default`) + `resolveWalletLayout()` + prop `variant` + `isFullPageView` + `showOpenFullWallet` + `withHardNavFallback` (94L) + `isFullPage`/`statementVariant` propagés dans 12 fichiers. | -250+ lignes |
-| A6 | ✅ Fait — 4 fonctions mortes supprimées de `xrplMemo.js` | -47 lignes |
-| A7 | ✅ Fait — `POPULAR_PAIRS` + `CURRENCY_FLAGS` supprimées de `marketConstants.js` | -61 lignes |
-| A8 | ✅ Fait — `handleExportCsv` supprimé de GlobalStatement (-58 lignes) et CurrencyStatement (-66 lignes). | -124 lignes |
-| A9 | ✅ Fait — 16 retours morts supprimés de `useCurrencyStatementData` (24 → 7 propriétés) | -50 lignes |
 
-### Phase B — Refactoring structurel (3-5 jours)
+### Phase B — Refactoring structurel
 
 | # | Action | Impact |
 |---|---|---|
 | B1 | Décider du sort de `XcannesWSContext` — supprimer ou centraliser | Architecture |
 | B2 | Fusionner les 2 copies de `xcannesMemoSchemas.js` | Maintien |
-| B3 | Supprimer les 5 routes backend mortes ou les documenter | Clarté |
-| B4 | Découper `walletHelpers.js` (1081L) en modules thématiques | Maintien |
-| B5 | Supprimer les 3 props fantômes (`isPreviewMode`, `isWalletActivated`, `hasRlusdTrustline`) à la source dans `useWalletModalProps` | -40 props |
-| B6 | ✅ Fait — 2 exports internes dé-exportés dans `walletSpread.js` | Clarté |
+| B3 | Découper `walletHelpers.js` (1081L) en modules thématiques | Maintien |
+| B4 | Supprimer les 3 props fantômes (`isPreviewMode`, `isWalletActivated`, `hasRlusdTrustline`) à la source dans `useWalletModalProps` | -40 props |
 
-### Phase C — Features à finaliser (1-2 semaines)
+### Phase C — Features à finaliser
 
 | # | Action | Impact |
 |---|---|---|
-| C1 | Décider : activer le système "wallet label required" ou le supprimer définitivement | Feature complete |
-| C2 | Décider : rétablir le bouton export CSV dans les statements ou supprimer le code | Feature complete |
-| C3 | Décider : activer les routes session backend ou confirmer le mode stateless | Architecture |
-| C4 | Implémenter `deleteAddress` dans l'UI des adresses sauvegardées | UX |
-| C5 | Implémenter `clearAllPayreqs` dans l'UI | UX |
-| C6 | Ajouter le bouton Déconnecter dans `WalletSettingsDropdown` | UX |
+| C1 | Décider : activer le système "wallet label required" ou le supprimer définitivement | Feature |
+| C2 | Décider : rétablir le bouton export CSV dans les statements ou supprimer le code | Feature |
+| C3 | Implémenter `deleteAddress` dans l'UI des adresses sauvegardées | UX |
+| C4 | Implémenter `clearAllPayreqs` dans l'UI | UX |
+| C5 | Ajouter le bouton Déconnecter dans `WalletSettingsDropdown` | UX |
 
-### Phase D — Optimisations (continu)
+### Phase D — Optimisations
 
 | # | Action | Impact |
 |---|---|---|
-| D1 | ✅ Fait — 9 stats mortes supprimées de `useCurrencyStatementData` (bloc entier supprimé) | Perf |
-| D2 | Remplacer `getFxSource` vestigial par une constante `"FAWAZ"` | Clarté |
-| D3 | ✅ Fait — 32 exports nettoyés dans `walletHelpers.js` (19 restants) | Maintien |
+| D1 | Remplacer `getFxSource` vestigial par une constante `"FAWAZ"` | Clarté |
 
 ---
 
@@ -533,25 +511,25 @@ xcannes-dex/
 
 | Fichier | Proposition |
 |---|---|
-| `walletHelpers.js` (1081L) | → `walletReplayHelpers.js` (~400L), `walletStatementHelpers.js` (~300L), `walletConstants.js` (~100L), `walletRateLimiters.js` (~100L). Sessions supprimées — plus besoin de `walletSession.js`. |
+| `walletHelpers.js` (1081L) | → `walletReplayHelpers.js` (~400L), `walletStatementHelpers.js` (~300L), `walletConstants.js` (~100L), `walletRateLimiters.js` (~100L). |
 
 ### Props à retirer en masse (pattern transversal)
 
 Retirer `isPreviewMode`, `isWalletActivated`, `hasRlusdTrustline` du spread dans `useWalletModalProps.js` → supprime automatiquement ~40 props mortes dans les 10 modals en aval.
 
-### Structure propre proposée
+### Structure actuelle
 
 ```
 components/wallet/
-├── WalletDashboard.jsx          # Hub (nettoyé)
+├── WalletDashboard.jsx          # Hub
 ├── WalletConnectScreen.jsx      # OK
 ├── WalletConnectButton.jsx      # OK
 ├── WalletRelayQRModal.jsx       # OK
-├── walletDashboardConfig.js     # Nettoyer isFullPage
+├── walletDashboardConfig.js     # OK
 ├── hooks/                       # 25 hooks (nettoyer useWalletLabel)
-├── components/                  # 11 UI (nettoyer Footer, Settings)
+├── components/                  # 11 UI (nettoyer Settings)
 ├── modals/                      # 13 modals (retirer props mortes)
-├── statements/                  # 8 statements (retirer handleExportCsv)
+├── statements/                  # 8 statements — OK
 ├── desktop/                     # OK
 └── mobile/                      # OK
 ```
