@@ -200,7 +200,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
-| `CurrencyStatement.jsx` | 1058 | Relevé par devise. Transactions, soldes, export print. | 4 props mortes + `handleExportCsv` mort + `currentDisplayPeriod` mort |
+| `CurrencyStatement.jsx` | 992 | Relevé par devise. Transactions, soldes, export print. | ✅ Nettoyé — 3 props mortes supprimées (`noticeContextLabel`, `walletId`, `isFullPage`) + `handleExportCsv` mort supprimé (~56 lignes) + `currentDisplayPeriod` mort supprimé + 2 imports orphelins (`buildCsvString`, `downloadTextFile`). -66 lignes. |
 | `GlobalStatement.jsx` | 762 | Relevé tous comptes confondus. | ✅ Nettoyé — 5 props mortes supprimées (`isWalletActivated`, `hasRlusdTrustline`, `noticeContextLabel`, `walletId`, `isFullPage`) + `handleExportCsv` mort supprimé (~40 lignes) + `currentDisplayPeriod` mort supprimé + 2 imports orphelins (`buildCsvString`, `downloadTextFile`). -58 lignes. |
 | `statementShared.js` | 379 | Constantes et helpers partagés. | ✅ Nettoyé — export mort `buildMonthKeyUtc` dé-exporté (reste interne, utilisé par `buildDefaultMonthKeys` et `getMonthKeyFromTransaction`). |
 | `useCurrencyStatementData.js` | 267 | Fetch + transform données statement. | ✅ Nettoyé — 16 retours morts supprimés + bloc stats mort supprimé (~50 lignes). Ne retourne que 7 propriétés. |
@@ -480,7 +480,7 @@ xcannes-dex/
 | A5 | Nettoyer `WalletDashboardFooter` (11 props mortes) | Code mort |
 | A6 | ✅ Fait — 4 fonctions mortes supprimées de `xrplMemo.js` | -47 lignes |
 | A7 | ✅ Fait — `POPULAR_PAIRS` + `CURRENCY_FLAGS` supprimées de `marketConstants.js` | -61 lignes |
-| A8 | ✅ Fait (GlobalStatement) — `handleExportCsv` supprimé de GlobalStatement (~40 lignes). CurrencyStatement restant. | -58 lignes |
+| A8 | ✅ Fait — `handleExportCsv` supprimé de GlobalStatement (-58 lignes) et CurrencyStatement (-66 lignes). | -124 lignes |
 | A9 | ✅ Fait — 16 retours morts supprimés de `useCurrencyStatementData` (24 → 7 propriétés) | -50 lignes |
 
 ### Phase B — Refactoring structurel (3-5 jours)
