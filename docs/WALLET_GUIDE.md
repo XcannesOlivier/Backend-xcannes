@@ -182,7 +182,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **useTokenDisplayLabels** | 172 | Calcule les labels d'affichage pour chaque token. | Propre |
 | **useWalletTokens** | 160 | Enrichit les tokens avec balances, calcule options de swap. | Propre |
 | **usePayreqStorage** | 140 | Persistence payment requests en localStorage. | 1 retour mort (`clearAllPayreqs`) |
-| **useUsdTotalLabel** | 134 | Calcule le total USD en agrégeant via taux FX. | 3 retours morts |
+| **useUsdTotalLabel** | 134 | Calcule le total USD en agrégeant via taux FX. | ✅ Nettoyé — 3 retours morts supprimés (`totalUsd`, `totalUsdLabel`, `fallbackTotalLabel`). Variables internes conservées (utilisées pour calculer `totalLabel`). Ne retourne que `usdRates` + `totalLabel`. |
 | **useAugmentedCurrencyLines** | 131 | Enrichit currency lines avec allocations, détecte déficits. | Propre |
 | **useWalletSwapOrchestrator** | 128 | Orchestre le flux swap : formulaire → preview → conversion. | Propre |
 | **useWalletIncomingToast** | 116 | Polling `/wallet/statement` toutes les 12s pour détecter paiements entrants. | Propre |
