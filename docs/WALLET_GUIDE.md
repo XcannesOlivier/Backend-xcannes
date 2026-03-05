@@ -235,26 +235,26 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
 | `apiServer.js` | 435 | Serveur Express principal (:3001). Monte routes wallet, relay, convert, currency-lines. | Propre |
-| `walletRoutes.js` | 474 | Routes `/wallet/*`. | **5 routes mortes** |
-| `walletHelpers.js` | 1231 | Helpers massifs : sessions, auth, payload builders, rate limiters. | 2 fonctions mortes + 14 exports inutiles |
+| `walletRoutes.js` | 191 | Routes `/wallet/*`. | ✅ Nettoyé — 5 routes mortes supprimées (`POST /session/connect`, `POST /session/disconnect`, `GET /memo-schemas`, `GET /onchain/replay`, `GET /xrpl/payments`) + 15 imports orphelins nettoyés. Ne reste que 3 routes vivantes : `/balance`, `/label`, `/statement`. |
+| `walletHelpers.js` | 1081 | Helpers partagés : payload builders, rate limiters, DB helpers. | ✅ Nettoyé — 9 fonctions mortes supprimées (`createSessionToken`, `hashSessionToken`, `matchSessionToken`, `normalizeSessionTokenValue`, `extractWalletAddressFromRequest`, `setWalletActiveState`, `fetchRlusdOnChainBalance`, `fetchAccountLinesStatus`, `hasTrustline`) + 2 constantes mortes (`MOONPAY_TAG_XRP`, `WALLET_SESSION_TTL_MS`) + 4 imports morts (`crypto`, `XCANNES_MEMO_TYPE/FORMAT/SCHEMAS`) + 32 exports réduits à 19. |
 | `walletRelayRouter.js` | 473 | Routes relay QR : challenge CRUD, connect, submit/submit-blob. | Propre |
 | `convertRoutes.js` | ~50 | Route `POST /wallet/convert`. | Propre |
 | `currencyLinesRoutes.js` | ~60 | Routes `GET/POST /wallet/currency-lines`. | Propre |
 | `xrplClient.js` | 389 | Client XRPL (connexion, requêtes, retry). | `disconnectXRPL` morte + `xrplRequest` mort |
-| `websocketEnhanced.js` | 512 | Serveur WebSocket (:3002). Channels, pub/sub, XRPL subscriptions. | `broadcastToAll` morte |
+| `websocketEnhanced.js` | 499 | Serveur WebSocket (:3002). Channels, pub/sub, XRPL subscriptions. | ✅ Nettoyé — `broadcastToAll` supprimée (vestige d'avant le système de channels ciblés par adresse). |
 | `walletOnchainReplay.js` | 789 | Replay on-chain des transactions XRPL. | 2 fonctions mortes |
 | `walletStatement.js` | 149 | Construction du relevé (movements, balances, mois). | 1 variable morte |
 | `walletCurrencyLines.js` | 69 | Extraction balance RLUSD + summary currency lines. | 1 export mort |
-| `xrplPayments.js` | 132 | Soumission de transactions signées au XRPL. | Ré-export inutile |
+| `xrplPayments.js` | 131 | Soumission de transactions signées au XRPL. | ✅ Nettoyé — ré-export `decodeXrplCurrencyHex` supprimé. `walletHelpers.js` importe désormais directement depuis `utils/currency`. |
 
 ### 2.10 Backend utils
 
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
-| `utils/xcannesMemoSchemas.js` | 561 | Copie backend des schémas memo. | `buildMoonpayMemo` + `getXcannesMemoSchema` mortes + 5 builders jamais importés côté backend |
-| `utils/cacheClient.js` | 266 | Client Redis (pub/sub, cache). | `setJSON` + `getJSON` morts |
+| `utils/xcannesMemoSchemas.js` | 553 | Copie backend des schémas memo. | ✅ Nettoyé — `buildMoonpayMemo` + `getXcannesMemoSchema` supprimées. **Réserve :** 5 builders (`buildWalletLabelMemo`, `buildCurrencyLineMemo`, `buildConversionMemo`, `buildPayreqMemo`, `buildAllocationAdjustMemo`) non importés par les services backend mais utilisés par `tests/xcannesMemoSchemas.test.js` — à conserver. |
+| `utils/cacheClient.js` | 151 | Client Redis (pub/sub, cache). | ✅ Nettoyé — `setJSON` + `getJSON` supprimées, ainsi que toute l'infra mémoire associée (`memoryStore`, `memoryExpiry`, cleanup, `DEFAULT_TTL_SECONDS`). Ne reste que `publish` + `createSubscriber`. |
 | `utils/mongoClient.js` | 180 | Client MongoDB singleton. | Propre |
-| `utils/xrplHelpers.js` | 56 | Validation adresse XRPL + helpers. | `calculatePrice` + `parseAmount` mortes |
+| `utils/xrplHelpers.js` | 19 | Validation adresse XRPL. | ✅ Nettoyé — `calculatePrice` + `parseAmount` supprimées. Ne reste que `isValidXrplAddress`. |
 | `utils/currency.js` | 40 | Décodage hex XRPL → code 3 lettres. | Propre |
 | `utils/memoMetrics.js` | 52 | Métriques memos (comptage, catégorisation). | Propre |
 | `utils/originPolicy.js` | 71 | CORS policy. | Propre |
@@ -291,7 +291,7 @@ xcannes-dex/
 │   ├── walletStatement.js        # Construction relevés
 │   ├── routes/
 │   │   ├── walletRoutes.js       # Routes /wallet/*
-│   │   ├── walletHelpers.js      # Helpers partagés (1231 lignes)
+│   │   ├── walletHelpers.js      # Helpers partagés (1081 lignes)
 │   │   ├── convertRoutes.js      # Route /wallet/convert
 │   │   └── currencyLinesRoutes.js# Routes /wallet/currency-lines
 │   └── walletRelay/
@@ -490,7 +490,7 @@ xcannes-dex/
 | B1 | Décider du sort de `XcannesWSContext` — supprimer ou centraliser | Architecture |
 | B2 | Fusionner les 2 copies de `xcannesMemoSchemas.js` | Maintien |
 | B3 | Supprimer les 5 routes backend mortes ou les documenter | Clarté |
-| B4 | Découper `walletHelpers.js` (1231L) en modules thématiques | Maintien |
+| B4 | Découper `walletHelpers.js` (1081L) en modules thématiques | Maintien |
 | B5 | Supprimer les 3 props fantômes (`isPreviewMode`, `isWalletActivated`, `hasRlusdTrustline`) à la source dans `useWalletModalProps` | -40 props |
 | B6 | Réduire la visibilité des exports internes dans `walletSpread.js` | Clarté |
 
@@ -511,7 +511,7 @@ xcannes-dex/
 |---|---|---|
 | D1 | Supprimer les 5 calculs statistiques morts de `useCurrencyStatementData` | Perf |
 | D2 | Remplacer `getFxSource` vestigial par une constante `"FAWAZ"` | Clarté |
-| D3 | Nettoyer les 14 exports inutiles de `walletHelpers.js` backend | Maintien |
+| D3 | ✅ Fait — 32 exports nettoyés dans `walletHelpers.js` (19 restants) | Maintien |
 
 ---
 
@@ -533,7 +533,7 @@ xcannes-dex/
 
 | Fichier | Proposition |
 |---|---|
-| `walletHelpers.js` (1231L) | → `walletSession.js` (~200L), `walletReplayHelpers.js` (~400L), `walletStatementHelpers.js` (~300L), `walletConstants.js` (~100L), `walletRateLimiters.js` (~100L) |
+| `walletHelpers.js` (1081L) | → `walletReplayHelpers.js` (~400L), `walletStatementHelpers.js` (~300L), `walletConstants.js` (~100L), `walletRateLimiters.js` (~100L). Sessions supprimées — plus besoin de `walletSession.js`. |
 
 ### Props à retirer en masse (pattern transversal)
 

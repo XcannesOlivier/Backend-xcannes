@@ -81,10 +81,6 @@ function parseRequiredNumber(value, { min = null, minExclusive = false } = {}) {
   return result;
 }
 
-function getXcannesMemoSchema(type) {
-  return XCANNES_MEMO_SCHEMAS[type] ? { type, ...XCANNES_MEMO_SCHEMAS[type] } : null;
-}
-
 function inferXcannesMemoType(payload) {
   if (!isPlainObject(payload)) return null;
   const schemaRaw = normalizeString(payload.schema);
@@ -541,10 +537,6 @@ function buildPayreqMemo(data) {
 
 function buildAllocationAdjustMemo(data) {
   return createXcannesMemoPayload('allocation_adjust', data);
-}
-
-function buildMoonpayMemo(data) {
-  return createXcannesMemoPayload('moonpay', data);
 }
 
 module.exports = {

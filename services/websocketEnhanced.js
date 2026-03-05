@@ -69,19 +69,6 @@ let walletStreamAttached = false;
 const walletSubscriptions = new Map(); // Map<address, count>
 const walletSubscribedAccounts = new Set(); // Set<address>
 
-function broadcastToAll(payload) {
-  const message = JSON.stringify(payload);
-  wss.clients.forEach((ws) => {
-    if (ws.readyState === WebSocket.OPEN) {
-      try {
-        ws.send(message);
-      } catch (err) {
-        console.warn(`⚠️ Impossible d'envoyer la diffusion globale: ${err.message}`);
-      }
-    }
-  });
-}
-
 function xrplDateToIso(dateValue) {
   const XRPL_EPOCH_OFFSET_SECONDS = 946684800;
   const seconds = Number.parseInt(dateValue, 10);

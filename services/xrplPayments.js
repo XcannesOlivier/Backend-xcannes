@@ -125,7 +125,6 @@ function shouldTrackPayment(payment, { rlusdIssuer } = {}) {
 }
 
 module.exports = {
-  decodeXrplCurrencyHex,
   xrplDateToJsDate,
   parsePaymentForAddress,
   shouldTrackPayment,

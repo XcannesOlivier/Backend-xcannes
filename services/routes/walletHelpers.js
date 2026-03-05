@@ -3,23 +3,15 @@
  * used by walletRoutes, convertRoutes and currencyLinesRoutes.
  */
 
-const crypto = require('crypto');
-
 const { xrplRequestOnServer } = require('../xrplClient');
 const {
-  decodeXrplCurrencyHex,
   xrplDateToJsDate,
   parsePaymentForAddress,
   shouldTrackPayment,
 } = require('../xrplPayments');
-const {
-  XCANNES_MEMO_TYPE,
-  XCANNES_MEMO_FORMAT,
-  XCANNES_MEMO_SCHEMAS,
-} = require('../../utils/xcannesMemoSchemas');
 const { mongoClient } = require('../../utils/mongoClient');
 const { isValidXrplAddress } = require('../../utils/xrplHelpers');
-const { normalizeCurrencyCode } = require('../../utils/currency');
+const { normalizeCurrencyCode, decodeXrplCurrencyHex } = require('../../utils/currency');
 const {
   extractRlusdBalanceFromAccountLines,
   computeCurrencyLineSummary,
@@ -52,11 +44,7 @@ function resolveTtlEnv(name, fallback) {
 
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
-const MOONPAY_TAG_XRP_RAW = process.env.MOONPAY_TAG_XRP || process.env.MOONPAY_TAG;
 const MOONPAY_TAG_RLUSD_RAW = process.env.MOONPAY_TAG_RLUSD;
-const MOONPAY_TAG_XRP = Number.isFinite(Number.parseInt(MOONPAY_TAG_XRP_RAW, 10))
-  ? Number.parseInt(MOONPAY_TAG_XRP_RAW, 10)
-  : 589;
 const MOONPAY_TAG_RLUSD = Number.isFinite(Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10))
   ? Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10)
   : 590;
@@ -67,7 +55,6 @@ const DEFAULT_RLUSD_ISSUER =
   'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 const RLUSD_ISSUER = process.env.RLUSD_ISSUER || DEFAULT_RLUSD_ISSUER;
 
-const WALLET_SESSION_TTL_MS = resolveTtlEnv('WALLET_SESSION_TTL_MS', 60 * 60 * 1000);
 const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
 const WALLET_ADDRESSES_INACTIVE_TTL_MS = resolveTtlEnv(
   'WALLET_ADDRESSES_INACTIVE_TTL_MS',
@@ -148,34 +135,6 @@ const rateLimiters = {
   }),
 };
 
-// ─── Session token helpers ───────────────────────────────────────────────────
-
-function createSessionToken() {
-  return crypto.randomBytes(32).toString('hex');
-}
-
-function hashSessionToken(token) {
-  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
-}
-
-function matchSessionToken(token, storedHash) {
-  if (!token || !storedHash) return false;
-  const computed = hashSessionToken(token);
-  if (computed.length !== storedHash.length) return false;
-  try {
-    return crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(storedHash));
-  } catch {
-    return false;
-  }
-}
-
-function normalizeSessionTokenValue(value) {
-  if (Array.isArray(value)) {
-    return value.length > 0 ? value[0] : null;
-  }
-  return value;
-}
-
 // ─── Wallet owner check ─────────────────────────────────────────────────────
 
 async function requireWalletOwner({ req, res, address }) {
@@ -225,84 +184,9 @@ async function touchWalletAddress(walletDb, address) {
   }
 }
 
-function extractWalletAddressFromRequest(req) {
-  const candidate =
-    normalizeSessionTokenValue(req?.body?.address) ||
-    normalizeSessionTokenValue(req?.query?.address) ||
-    normalizeSessionTokenValue(req?.params?.address) ||
-    normalizeSessionTokenValue(req?.body?.walletAddress) ||
-    normalizeSessionTokenValue(req?.query?.walletAddress);
-  const trimmed = String(candidate || '').trim();
-  return trimmed ? trimmed : null;
-}
-
 async function touchWalletAddressIfAuthenticated(req, walletDb, address) {
   await touchWalletAddress(walletDb, address);
   return true;
-}
-
-async function setWalletActiveState(walletDb, address, isActive, options = {}) {
-  if (!walletDb || !address) return;
-  const now = new Date();
-  const patch = {
-    address,
-    isActive: Boolean(isActive),
-    lastSeenAt: now,
-    ...(isActive ? { lastConnectedAt: now } : { lastDisconnectedAt: now }),
-  };
-  const update = { $set: patch, $setOnInsert: { createdAt: now } };
-  if (options.sessionTokenHash) {
-    update.$set.sessionTokenHash = options.sessionTokenHash;
-    update.$set.sessionTokenCreatedAt = options.sessionTokenCreatedAt || now;
-  }
-  if (options.clearSessionToken) {
-    update.$unset = { sessionTokenHash: '', sessionTokenCreatedAt: '' };
-  }
-  await walletDb.collection(WALLET_ADDRESSES_COLLECTION).updateOne({ address }, update, { upsert: true });
-}
-
-async function fetchRlusdOnChainBalance(address) {
-  const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
-    command: 'account_lines',
-    account: address,
-    ledger_index: 'validated',
-  });
-  const lines = accountLines?.result?.lines || [];
-  return extractRlusdBalanceFromAccountLines(lines, {
-    issuer: RLUSD_ISSUER,
-    currencyCode: 'RLUSD',
-  });
-}
-
-async function fetchAccountLinesStatus(address) {
-  try {
-    const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
-      command: 'account_lines',
-      account: address,
-      ledger_index: 'validated',
-    });
-    return { activated: true, lines: accountLines?.result?.lines || [] };
-  } catch (error) {
-    if (error?.data?.error === 'actNotFound') {
-      return { activated: false, lines: [] };
-    }
-    throw error;
-  }
-}
-
-function hasTrustline(lines, { issuer, currencyCode }) {
-  const issuerNormalized = String(issuer || '').trim().toLowerCase();
-  const currencyNormalized = normalizeCurrencyCode(currencyCode);
-  if (!currencyNormalized) return false;
-  const entries = Array.isArray(lines) ? lines : [];
-  for (const line of entries) {
-    const lineIssuer = String(line?.account || '').trim().toLowerCase();
-    if (issuerNormalized && lineIssuer !== issuerNormalized) continue;
-    const lineCurrency = decodeXrplCurrencyHex(line?.currency);
-    if (!lineCurrency || lineCurrency !== currencyNormalized) continue;
-    return true;
-  }
-  return false;
 }
 
 // ─── XRPL transaction parsing helpers ────────────────────────────────────────
@@ -1166,51 +1050,24 @@ function enforceOnchainInvariant(payload, res, { action } = {}) {
 module.exports = {
   // Constants
   XRPL_NETWORK,
-  RLUSD_ISSUER,
-  MOONPAY_TAG_XRP,
-  MOONPAY_TAG_RLUSD,
-  WALLET_SESSION_TTL_MS,
-  WALLET_ADDRESSES_COLLECTION,
   WALLET_ADDRESSES_CLEANUP_INTERVAL_MS,
   WALLET_HISTORY_MONTHS,
-  WALLET_REPLAY_FULL_MAX_PAGES,
-  WALLET_REPLAY_FULL_MAX_LIMIT,
 
   // Rate limiters
   rateLimiters,
-
-  // Session helpers
-  createSessionToken,
-  hashSessionToken,
-  matchSessionToken,
-  normalizeSessionTokenValue,
 
   // Wallet owner
   requireWalletOwner,
 
   // DB helpers
   cleanupInactiveWalletAddresses,
-  touchWalletAddress,
-  extractWalletAddressFromRequest,
   touchWalletAddressIfAuthenticated,
-  setWalletActiveState,
-  fetchRlusdOnChainBalance,
-  fetchAccountLinesStatus,
-  hasTrustline,
 
   // Parsing / replay
-  parseXrplMarkerParam,
   computeDateMonthsAgo,
-  formatReplayDate,
-  buildMonthKeyUtc,
-  buildStatementMonths,
   parseBooleanParam,
-  buildReplayMeta,
   collectRlusdMemoTransactions,
   collectRlusdMemoTransactionsFull,
-  hasXcannesMemo,
-  parseTrustlineEvent,
-  collectExternalCurrencyMovements,
   buildOnchainReplayPayload,
   buildOnchainCurrencyLinesPayload,
   enforceOnchainInvariant,
@@ -1220,12 +1077,5 @@ module.exports = {
   isValidXrplAddress,
   normalizeCurrencyCode,
   mongoClient,
-  parsePaymentForAddress,
-  shouldTrackPayment,
-  decodeXrplCurrencyHex,
-  xrplDateToJsDate,
   replayWalletTransactions,
-  XCANNES_MEMO_TYPE,
-  XCANNES_MEMO_FORMAT,
-  XCANNES_MEMO_SCHEMAS,
 };
