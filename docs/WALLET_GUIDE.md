@@ -31,7 +31,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 4. **Envoi / Réception** — Paiements XRPL avec support QR, payment requests (payreqs), et adresses sauvegardées.
 5. **Swap / Conversion** — Conversions FX simulées entre devises (via un spread fixe de 1%).
 6. **Lignes de devises** — Allocation de RLUSD en devises fiat virtuelles (EUR, GBP...) avec taux Fawaz Forex.
-7. **Activation wallet** — Réserve de 10 XRP pour activer un nouveau wallet XRPL + trustline RLUSD.
+7. **Activation wallet** — Réserve de 1 XRP pour activer un nouveau wallet XRPL + trustline RLUSD (option bundle 1.40 XRP).
 8. **Relevés (Statements)** — Historique mensuel par devise, avec export print/CSV.
 9. **MoonPay Buy/Sell** — Achat/vente de crypto via le widget MoonPay.
 10. **Auto-lock sécuritaire** — Déconnexion auto quand l'onglet est caché ou après 5 min d'inactivité.
@@ -41,10 +41,10 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                    _app.jsx (Next.js)                       │
-│  ┌─────────────┐ ┌──────────────┐ ┌───────────────────┐     │
-│  │NativeWallet │ │PwaEmbedded   │ │ XcannesWS         │     │
-│  │Provider     │ │Provider      │ │ Provider          │     │
-│  └──────┬──────┘ └──────┬───────┘ └───────────────────┘     │
+│  ┌─────────────┐ ┌──────────────┐                           │
+│  │NativeWallet │ │PwaEmbedded   │  + wsClient.connect()     │
+│  │Provider     │ │Provider      │    (useEffect au boot)    │
+│  └──────┬──────┘ └──────┬───────┘                           │
 │         └───────┬───────┘                                   │
 │         ┌───────┴───────┐                                   │
 │         │WalletProvider │  ← interface unifiée useWallet()  │
@@ -118,9 +118,10 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | Fichier | Lignes | Rôle | Nécessaire ? | Qualité |
 |---|---|---|---|---|
 | `Xcannes-/src/context/WalletContext.js` | 138 | Interface unifiée `useWallet()`. Switch automatique entre native et pwa. Mémoïze les valeurs pour éviter les re-renders. | ✅ Essentiel | Bien écrit. 3 exports morts (`activeProvider`, `switchProvider`, `providers`). |
-| `Xcannes-/src/context/NativeWalletContext.js` | 552 | Provider pour le mode relay (desktop QR → mobile signe). Gère connect, disconnect, signTransaction via HTTP polling sur `/wallet-relay/*`. Balance via `/wallet/balance`. Multi-wallet via localStorage. | ✅ Essentiel | Bien écrit. 1 fonction morte `generateQRDataUrl`. |
+| `Xcannes-/src/context/NativeWalletContext.js` | 546 | Provider pour le mode relay (desktop QR → mobile signe). Gère connect, disconnect, signTransaction via HTTP polling sur `/wallet-relay/*`. Balance via `/wallet/balance`. Multi-wallet via sessionStorage. | ✅ Essentiel | Bien écrit. Propre. ~~1 fonction morte `generateQRDataUrl`~~ — ✅ Supprimée. |
 | `Xcannes-/src/context/PwaEmbeddedContext.js` | 469 | Provider pour le mode PWA iframe. Communication par `postMessage` avec le parent. Même interface que NativeWallet. | ✅ Essentiel | Propre. |
-| `Xcannes-/src/context/XcannesWSContext.js` | 75 | Provider WebSocket. Connecte le singleton `wsClient` au mount. | ⚠️ Questionnable | Le hook `useXcannesWS()` a **0 consommateurs**. Les contextes wallet importent `wsClient` directement. Le provider sert uniquement à initialiser la connexion WS au boot. |
+
+> ~~`XcannesWSContext.js`~~ — **Supprimé.** Le provider WebSocket (75L, 0 consommateurs) a été remplacé par un simple `useEffect` dans `_app.jsx` qui appelle `wsClient.connect()` au boot. Les wallet contexts importaient déjà `wsClient` directement.
 
 ### 2.3 Composants principaux
 
@@ -139,8 +140,8 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | `QRScanner.jsx` | 638 | Scanner QR via caméra (html5-qrcode). Supporte scan fichier image. | Propre |
 | `WalletSetupDropdown.jsx` | 367 | Menu setup (trustlines, activation). | Propre |
 | `WalletDashboardHeader.jsx` | 304 | Header avec solde XRP/RLUSD, indicateur connexion XRPL, label wallet. | Propre |
-| `WalletDashboardTokenRow.jsx` | 235 | Ligne de token (icône, solde, action). | 1 prop morte (`onInstallTrustline`) |
-| `WalletSettingsDropdown.jsx` | 232 | Menu settings. | **7 props mortes + 23 lignes `{false && …}`** |
+| `WalletDashboardTokenRow.jsx` | 235 | Ligne de token (icône, solde, action). | ~~1 prop morte (`onInstallTrustline`)~~ — ✅ Supprimée |
+| `WalletSettingsDropdown.jsx` | 197 | Menu settings. | ~~7 props mortes + 24 lignes `{false && …}`~~ — ✅ Supprimées (A4 fait) |
 | `WalletDashboardFooter.jsx` | 31 | Footer branding XCANNES. | Propre |
 | `WalletToastOverlay.jsx` | 168 | Système de toasts + confirmations. | Propre |
 | `WalletDashboardActionRow.jsx` | 119 | Barre d'actions (Send/Receive/Swap/Cash). | Propre |
@@ -160,9 +161,9 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **StatementModals** | 521 | Relevé mensuel par devise + relevé global. Fetch paginé. | Propre |
 | **AdjustModal** | 515 | Réallocation RLUSD entre lignes de devises. | 3 props mortes |
 | **PayreqModal** | 414 | Gestion des payment requests reçues. | Propre |
-| **ActivationModal** | 308 | Activation de wallet (envoi 10 XRP + trustline RLUSD). | 3 props mortes |
+| **ActivationModal** | 305 | Activation de wallet (envoi 1 XRP + trustline RLUSD, option bundle 1.40 XRP). | ~~3 props mortes~~ — ✅ Supprimées |
 | **InfoModal** | 283 | Informations du wallet (adresse, réserves, trustlines). | Propre |
-| **CashModal** | 225 | Wrapper vers MoonPay Buy/Sell. | 3 props mortes + 1 variable morte (`cashNote`) |
+| **CashModal** | 212 | Wrapper vers MoonPay Buy/Sell. | ~~3 props mortes + 1 variable morte (`cashNote`)~~ — ✅ Supprimées |
 | **ActivationRequestModal** | 214 | Demande d'activation à un tiers. | 4 props mortes |
 | **RlusdSetupModal** | 165 | Installation de la trustline RLUSD. | Propre |
 
@@ -313,7 +314,7 @@ xcannes-dex/
 │   │   ├── pages/
 │   │   │   ├── wallet.jsx        # Page wallet
 │   │   │   └── api/moonpay/      # API routes MoonPay
-│   │   ├── context/              # 4 contextes React
+│   │   ├── context/              # 3 contextes React
 │   │   ├── components/wallet/    # 50+ composants wallet
 │   │   │   ├── hooks/            # 25 hooks spécialisés
 │   │   │   ├── components/       # 11 sous-composants
@@ -408,9 +409,9 @@ xcannes-dex/
 
 #### Activation
 
-1. Un wallet XRPL vide a besoin de 10 XRP de réserve
+1. Un wallet XRPL vide a besoin de 1 XRP de réserve (option bundle à 1.40 XRP incluant la trustline RLUSD)
 2. L'ActivationModal propose 3 options : MoonPay, envoi depuis un autre wallet, demande à un tiers
-3. Une fois 10 XRP reçus, la trustline RLUSD est automatiquement installée
+3. Une fois le montant reçu, la trustline RLUSD est automatiquement installée
 
 #### Relevés
 
@@ -428,7 +429,7 @@ xcannes-dex/
 |---|---|
 | Props mortes dans les composants/modals | **~30** |
 | Valeurs retournées mortes dans les hooks | **~10** |
-| Fichier potentiellement entièrement mort | **1** (XcannesWSContext) |
+| ~~Fichier potentiellement entièrement mort~~ | ~~**1** (XcannesWSContext)~~ — ✅ Supprimé |
 
 ### 5.2 Code dupliqué
 
@@ -464,13 +465,13 @@ xcannes-dex/
 | A1 | Supprimer les ~30 props mortes restantes dans les modals/composants | Lisibilité |
 | A2 | Nettoyer `useWalletLabel` (supprimer les 7 exports morts + state zombi) | Lisibilité + perf |
 | A3 | Nettoyer `WalletDashboard.jsx` (import mort `xcannesApi` + 8 destructurations mortes) | Lisibilité |
-| A4 | Supprimer le bloc `{false && …}` dans `WalletSettingsDropdown` | Code mort |
+| ~~A4~~ | ~~Supprimer le bloc `{false && …}` dans `WalletSettingsDropdown`~~ | ✅ Fait — 7 props mortes + 24 lignes `{false && …}` supprimées |
 
 ### Phase B — Refactoring structurel
 
 | # | Action | Impact |
 |---|---|---|
-| B1 | Décider du sort de `XcannesWSContext` — supprimer ou centraliser | Architecture |
+| ~~B1~~ | ~~Décider du sort de `XcannesWSContext` — supprimer ou centraliser~~ | ✅ Fait — supprimé, remplacé par `wsClient.connect()` dans `_app.jsx` |
 | B2 | Fusionner les 2 copies de `xcannesMemoSchemas.js` | Maintien |
 | B3 | Découper `walletHelpers.js` (1081L) en modules thématiques | Maintien |
 | B4 | Supprimer les 3 props fantômes (`isPreviewMode`, `isWalletActivated`, `hasRlusdTrustline`) à la source dans `useWalletModalProps` | -40 props |
@@ -495,11 +496,11 @@ xcannes-dex/
 
 ## 7. Nettoyage du code
 
-### Fichiers à supprimer
+### Fichiers supprimés
 
-| Fichier | Raison |
-|---|---|
-| `XcannesWSContext.js` | 0 consommateurs (à confirmer le rôle d'init WS) |
+| Fichier | Raison | Statut |
+|---|---|---|
+| `XcannesWSContext.js` | 0 consommateurs. Remplacé par `wsClient.connect()` dans `_app.jsx`. | ✅ Supprimé |
 
 ### Fichiers à fusionner
 
