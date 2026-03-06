@@ -121,13 +121,11 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | `Xcannes-/src/context/NativeWalletContext.js` | 546 | Provider pour le mode relay (desktop QR → mobile signe). Gère connect, disconnect, signTransaction via HTTP polling sur `/wallet-relay/*`. Balance via `/wallet/balance`. Multi-wallet via sessionStorage. | ✅ Essentiel | Bien écrit. Propre. |
 | `Xcannes-/src/context/PwaEmbeddedContext.js` | 469 | Provider pour le mode PWA iframe. Communication par `postMessage` avec le parent. Même interface que NativeWallet. | ✅ Essentiel | Propre. |
 
-> ~~`XcannesWSContext.js`~~ — **Supprimé.** Le provider WebSocket (75L, 0 consommateurs) a été remplacé par un simple `useEffect` dans `_app.jsx` qui appelle `wsClient.connect()` au boot. Les wallet contexts importaient déjà `wsClient` directement.
-
 ### 2.3 Composants principaux
 
 | Fichier | Lignes | Rôle | Nécessaire ? | Qualité |
 |---|---|---|---|---|
-| `WalletDashboard.jsx` | 698 | Hub central. Orchestre les 25 hooks, distribue les props à Header/Footer/TokenList/Modals. | ✅ Essentiel | 1 import mort (`xcannesApi`), 8 destructurations mortes de `useWalletLabel`. |
+| `WalletDashboard.jsx` | 684 | Hub central. Orchestre les 25 hooks, distribue les props à Header/Footer/TokenList/Modals. | ✅ Essentiel | Propre |
 | `WalletConnectScreen.jsx` | 349 | Écran pré-connexion avec bouton QR "Connecter mon wallet". | ✅ Essentiel | Propre |
 | `WalletConnectButton.jsx` | 142 | Bouton de connexion réutilisable sur d'autres pages. | ✅ Essentiel | Propre |
 | `WalletRelayQRModal.jsx` | 198 | Modal QR global monté dans `_app.jsx`. Se déclenche quand `qrModalData` est non-null. | ✅ Essentiel | Propre |
@@ -174,11 +172,11 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **useWalletModalProps** | 581 | Orchestre les props de TOUS les modals. Centralise open/close, données, callbacks. | Propre |
 | **useSwapConversion** | 497 | Logique de conversion FX : calcul spread, appel API fx/rate, construction tx XRPL avec memos. | Propre |
 | **useSendTransaction** | 498 | Logique d'envoi : paiement direct XRP/RLUSD, paiement FX (avec spread), détection MoonPay sell, memos. | Propre |
-| **useWalletNavigation** | 407 | Handlers pour naviguer entre les vues/modals. | 1 handler mort + code commenté "label required" |
+| **useWalletNavigation** | 396 | Handlers pour naviguer entre les vues/modals. | Code commenté "label required" (feature désactivé, lié à C1) |
 | **usePaymentRequestScanner** | 360 | Scanner QR pour lire des payment requests. | Propre |
 | **useWalletSendOrchestrator** | 294 | Orchestre le flux d'envoi : formulaire → scanner → sauvegarde → payreqs. | Propre |
 | **useWalletActivation** | 234 | Activation wallet + installation trustline RLUSD. | Propre |
-| **useWalletLabel** | 228 | Lecture/écriture du label wallet via API. Toast header. | **7 retours morts** + 1 state zombi |
+| **useWalletLabel** | 228 | Lecture/écriture du label wallet via API. Toast header. | **7 retours morts** + 1 state zombi (consommateurs nettoyés dans Dashboard) |
 | **useWalletCurrencyLines** | 126 | Fetch currency lines + upsert. | Propre |
 | **useTokenDisplayLabels** | 172 | Calcule les labels d'affichage pour chaque token. | Propre |
 | **useWalletTokens** | 160 | Enrichit les tokens avec balances, calcule options de swap. | Propre |
@@ -463,7 +461,7 @@ xcannes-dex/
 |---|---|---|
 | A1 | Supprimer les ~30 props mortes restantes dans les modals/composants | Lisibilité |
 | A2 | Nettoyer `useWalletLabel` (supprimer les 7 exports morts + state zombi) | Lisibilité + perf |
-| A3 | Nettoyer `WalletDashboard.jsx` (import mort `xcannesApi` + 8 destructurations mortes) | Lisibilité |
+| A3 | ~~Nettoyer `WalletDashboard.jsx` (import mort `xcannesApi` + 8 destructurations mortes)~~ ✅ Fait | Lisibilité |
 
 ### Phase B — Refactoring structurel
 
