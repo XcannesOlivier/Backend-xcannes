@@ -585,7 +585,7 @@ components/wallet/
 
 | # | Tâche | Fichiers | Effort |
 |---|-------|----------|--------|
-| **H1** | Remplacer les **18 `alert()`** par `toast.error()` | `useSwapConversion.js`, `useCurrencyLinesActions.js`, `usePaymentRequestScanner.js` | ~30 min |
+| ~~**H1**~~ | ~~Remplacer les **36 `alert()`** par `toast.error/warn/success()` + harmoniser messages EN~~ | ✅ Fait (6 mars 2026) — 8 fichiers modifiés, toast wired dans useWalletModalProps | — |
 | ~~**H2**~~ | ~~Supprimer le code mort dans **useWalletLabel.js**~~ | ✅ Fait (6 mars 2026) | — |
 | ~~**H3**~~ | ~~Supprimer la variable morte `loading`~~ | ✅ Fait (6 mars 2026) | — |
 | ~~**H4**~~ | ~~Supprimer le paramètre mort `hasOnChainRlusd`~~ | ✅ Fait (6 mars 2026) | — |
@@ -595,9 +595,9 @@ components/wallet/
 
 | # | Tâche | Fichiers | Effort |
 |---|-------|----------|--------|
-| **M1** | Découper **walletHelpers.js** (1082L) en modules : `walletReplayHelpers.js`, `walletStatementHelpers.js`, `walletConstants.js`, `walletRateLimiters.js` | `services/routes/walletHelpers.js` | ~2h |
+| ~~**M1**~~ | ~~Découper **walletHelpers.js** (1082L → 91L hub + 4 modules)~~ | ✅ Fait (6 mars 2026) — `walletConstants.js` (68L), `walletRateLimiters.js` (77L), `walletDbHelpers.js` (70L), `walletReplayHelpers.js` (~800L) | — |
 | ~~**M2**~~ | ~~Créer helper `normalizeCode(val)`~~ | ❌ Abandonné (6 mars 2026) — pattern idiomatique, risque > gain | — |
-| **M3** | Créer helper `isPositiveNumber(val)` pour les **25 occurrences** de `Number.isFinite(x) && x > 0` | Nouveau `utils/numberHelpers.js` | ~30 min |
+| ~~**M3**~~ | ~~Créer helper `isPositiveNumber(val)`~~ | ❌ Abandonné (6 mars 2026) — seulement 9 occurrences (pas 25), pattern idiomatique | — |
 | ~~**M4**~~ | ~~Extraire hook `useIsDesktop(breakpoint)` pour le pattern media query (3 modals)~~ | ✅ Fait (6 mars 2026) | — |
 | ~~**M5**~~ | ~~Supprimer l'export `challenges` du relay router~~ | ✅ Fait (6 mars 2026) | — |
 | ~~**M6**~~ | ~~Nettoyer les 3 exports morts dans **WalletContext**~~ | ✅ Fait (6 mars 2026) | — |
@@ -606,8 +606,8 @@ components/wallet/
 
 | # | Tâche | Fichiers | Effort |
 |---|-------|----------|--------|
-| **L1** | Traduire les messages hardcodés français/anglais dans les hooks | `useSwapConversion.js`, `useCurrencyLinesActions.js` | ~45 min |
-| **L2** | Traduire les textes hardcodés dans **WalletRelayQRModal** | `WalletRelayQRModal.jsx#L115-L116` | ~15 min |
+| ~~**L1**~~ | ~~Traduire les messages hardcodés français/anglais dans les hooks~~ | ✅ Fait (6 mars 2026) — fusionné avec H1 | — |
+| ~~**L2**~~ | ~~Traduire les textes hardcodés dans **WalletRelayQRModal**~~ | ✅ Fait (6 mars 2026) — 5 clés i18n ajoutées (wallet_relay_*) | — |
 
 ### 🔵 Décisions à Prendre (Features)
 
@@ -621,13 +621,10 @@ components/wallet/
 
 | Priorité | Tâches | Temps estimé |
 |----------|--------|--------------|
-| 🔴 Haute | H1 | ~30 min |
-| 🟠 Moyenne | M1, M3 | ~2h 30min |
-| 🟡 Basse | L1-L2 | ~1h |
-| **Total** | **5 tâches restantes** | **~4h** |
+| **Total** | **0 tâche restante** | **—** |
 
-> ✅ **Complétés (6 mars 2026)** : H2, H3, H4, H5, M4, M5, M6, D1, C1  
-> ❌ **Abandonné** : M2 (pattern idiomatique, risque élevé pour gain minimal)
+> ✅ **Complétés (6 mars 2026)** : H1, H2, H3, H4, H5, L1, L2, M1, M4, M5, M6, D1, C1  
+> ❌ **Abandonnés** : M2, M3 (patterns idiomatiques, risque > gain)
 
 ---
 
