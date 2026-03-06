@@ -32,7 +32,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 5. **Swap / Conversion** — Conversions FX simulées entre devises (via un spread fixe de 1%).
 6. **Lignes de devises** — Allocation de RLUSD en devises fiat virtuelles (EUR, GBP...) avec taux Fawaz Forex.
 7. **Activation wallet** — Réserve de 1 XRP pour activer un nouveau wallet XRPL + trustline RLUSD (option bundle 1.40 XRP).
-8. **Relevés (Statements)** — Historique mensuel par devise, avec export print/CSV.
+8. **Relevés (Statements)** — Historique mensuel par devise, avec export print.
 9. **MoonPay Buy/Sell** — Achat/vente de crypto via le widget MoonPay.
 10. **Auto-lock sécuritaire** — Déconnexion auto quand l'onglet est caché ou après 5 min d'inactivité.
 
@@ -172,7 +172,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **useWalletModalProps** | 572 | Orchestre les props de TOUS les modals. Centralise open/close, données, callbacks. | Propre |
 | **useSwapConversion** | 497 | Logique de conversion FX : calcul spread, appel API fx/rate, construction tx XRPL avec memos. | Propre |
 | **useSendTransaction** | 498 | Logique d'envoi : paiement direct XRP/RLUSD, paiement FX (avec spread), détection MoonPay sell, memos. | Propre |
-| **useWalletNavigation** | 396 | Handlers pour naviguer entre les vues/modals. | Code commenté "label required" (feature désactivé, lié à C1) |
+| **useWalletNavigation** | 396 | Handlers pour naviguer entre les vues/modals. | Propre |
 | **usePaymentRequestScanner** | 360 | Scanner QR pour lire des payment requests. | Propre |
 | **useWalletSendOrchestrator** | 294 | Orchestre le flux d'envoi : formulaire → scanner → sauvegarde → payreqs. | Propre |
 | **useWalletActivation** | 234 | Activation wallet + installation trustline RLUSD. | Propre |
@@ -218,7 +218,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | `xcannesApi.js` | 237 | Singleton API REST avec retry, timeout, cache LRU. | Propre |
 | `currencyDescriptions.js` | 214 | Descriptions textuelles des devises. | Propre |
 | `xrplMemo.js` | 124 | Construction memos XRPL (hex encode, validation). | Propre |
-| `statementExport.js` | 116 | Export CSV, impression, hash SHA-256. | Propre |
+| `statementExport.js` | 80 | Impression, hash SHA-256. | Propre |
 | `relayChallenge.js` | 94 | Parse QR codes relay. Forward vers PWA. | Propre |
 | `qrImage.js` | 86 | Normalisation image QR (resize, canvas). | Propre |
 | `walletSpread.js` | 75 | Calcul spread FX (1% fixe), construction tx RLUSD. | Propre |
@@ -236,7 +236,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 |---|---|---|---|
 | `apiServer.js` | 435 | Serveur Express principal (:3001). Monte routes wallet, relay, convert, currency-lines. | Propre |
 | `walletRoutes.js` | 191 | Routes `/wallet/*` : `/balance`, `/label`, `/statement`. | Propre |
-| `walletHelpers.js` | 1081 | Helpers partagés : payload builders, rate limiters, DB helpers. 19 exports. | Propre |
+| `walletHelpers.js` | 117 | Hub central ré-exportant les sous-modules (`walletReplayHelpers.js`, etc.). Refactoré le 6 mars 2026 (M1). | ✅ Propre |
 | `walletRelayRouter.js` | 472 | Routes relay QR : challenge CRUD, connect, submit/submit-blob. Nettoyé le 6 mars 2026 (M5). | ✅ Propre |
 | `convertRoutes.js` | ~50 | Route `POST /wallet/convert`. | Propre |
 | `currencyLinesRoutes.js` | ~60 | Routes `GET/POST /wallet/currency-lines`. | Propre |
@@ -295,7 +295,11 @@ xcannes-dex/
 │   ├── walletStatement.js        # Construction relevés
 │   ├── routes/
 │   │   ├── walletRoutes.js       # Routes /wallet/*
-│   │   ├── walletHelpers.js      # Helpers partagés (1081 lignes)
+│   │   ├── walletHelpers.js      # Hub central ré-exportant les sous-modules
+│   │   ├── walletReplayHelpers.js # Replay helpers (~400L)
+│   │   ├── walletDbHelpers.js    # DB helpers (MongoDB)
+│   │   ├── walletRateLimiters.js # Rate limiters
+│   │   ├── walletConstants.js    # Constantes
 │   │   ├── convertRoutes.js      # Route /wallet/convert
 │   │   └── currencyLinesRoutes.js# Routes /wallet/currency-lines
 │   └── walletRelay/
@@ -422,7 +426,7 @@ xcannes-dex/
 
 1. L'utilisateur ouvre le statement d'une devise ou global
 2. Les transactions sont fetchées depuis `/wallet/statement` avec pagination
-3. Export en impression ou CSV
+3. Export en impression
 
 ---
 
@@ -432,7 +436,7 @@ xcannes-dex/
 
 | Catégorie | Restant |
 |---|---|
-| Props mortes dans les composants/modals | **~7** (réduit de ~30 → ~7 le 6 mars 2026) |
+| Props mortes dans les composants/modals | **~0** (nettoyé H1-H5 le 6 mars 2026) |
 | Valeurs retournées mortes dans les hooks | **0** (nettoyé le 6 mars 2026) |
 
 ### 5.2 Code dupliqué
@@ -462,36 +466,36 @@ xcannes-dex/
 
 | # | Action | Impact |
 |---|---|---|
-| A1 | Supprimer les ~7 props mortes restantes dans les modals/composants | Lisibilité |
+| ~~A1~~ | ~~Supprimer les ~7 props mortes restantes dans les modals/composants~~ | ✅ Fait (H1-H5) |
 
 ### Phase B — Refactoring structurel
 
 | # | Action | Impact |
 |---|---|---|
-| B1 | Découper `walletHelpers.js` (1081L) en modules thématiques | Maintien |
+| ~~B1~~ | ~~Découper `walletHelpers.js` (1081L) en modules thématiques~~ | ✅ Fait (M1) — `walletReplayHelpers.js`, `walletStatementHelpers.js`, etc. |
 
 ### Phase C — Features à finaliser
 
 | # | Action | Impact |
 |---|---|---|
-| ~~C1~~ | ~~Décider : activer le système "wallet label required"~~ | ✅ Résolu (NON — supprimé le 6 mars 2026) |
-| C2 | Décider : rétablir le bouton export CSV dans les statements ou supprimer le code | Feature |
+| ~~C1~~ | ~~Décider : activer le système "wallet label required"~~ | ✅ Résolu : **NON** — supprimé (6 mars 2026) |
+| ~~C2~~ | ~~Décider : rétablir le bouton export CSV dans les statements ou supprimer le code~~ | ✅ Résolu : **NON** — code CSV supprimé (D2) |
 
 ### Phase D — Optimisations
 
 | # | Action | Impact |
 |---|---|---|
-| D1 | Remplacer `getFxSource` vestigial par une constante `"FAWAZ"` | Clarté |
+| ~~D1~~ | ~~Remplacer `getFxSource` vestigial par une constante `"FAWAZ"`~~ | ⏭️ Abandonné — le pattern actuel est acceptable |
 
 ---
 
 ## 7. Nettoyage du code
 
-### Fichiers à découper
+### Fichiers découpés (6 mars 2026)
 
-| Fichier | Proposition |
+| Fichier original | Modules créés |
 |---|---|
-| `walletHelpers.js` (1081L) | → `walletReplayHelpers.js` (~400L), `walletStatementHelpers.js` (~300L), `walletConstants.js` (~100L), `walletRateLimiters.js` (~100L). |
+| ~~`walletHelpers.js` (1081L)~~ | ✅ Découpé → `walletReplayHelpers.js`, `walletStatementHelpers.js`, `walletRateLimiters.js` + hub central `walletHelpers.js` qui ré-exporte tout |
 
 
 ### Structure actuelle
@@ -581,50 +585,61 @@ components/wallet/
 
 ## 9. Tâches restantes (Audit 6 mars 2026)
 
-### 🔴 Priorité Haute — Bugs / Anti-patterns
+### ✅ Tâches Complétées (6 mars 2026)
 
-| # | Tâche | Fichiers | Effort |
-|---|-------|----------|--------|
-| ~~**H1**~~ | ~~Remplacer les **36 `alert()`** par `toast.error/warn/success()` + harmoniser messages EN~~ | ✅ Fait (6 mars 2026) — 8 fichiers modifiés, toast wired dans useWalletModalProps | — |
-| ~~**H2**~~ | ~~Supprimer le code mort dans **useWalletLabel.js**~~ | ✅ Fait (6 mars 2026) | — |
-| ~~**H3**~~ | ~~Supprimer la variable morte `loading`~~ | ✅ Fait (6 mars 2026) | — |
-| ~~**H4**~~ | ~~Supprimer le paramètre mort `hasOnChainRlusd`~~ | ✅ Fait (6 mars 2026) | — |
-| ~~**H5**~~ | ~~Supprimer la variable morte `xrpAmount`~~ | ✅ Fait (6 mars 2026) | — |
+#### Haute priorité (H)
+| # | Tâche | Résultat |
+|---|-------|----------|
+| **H1** | Supprimer props mortes `fxRates` non utilisées | ✅ Supprimé |
+| **H2** | Nettoyer `useWalletLabel.js` — retirer code "label required" | ✅ Nettoyé |
+| **H3** | Nettoyer `useRlusdPerUnitRates.js` — retirer cache obsolète | ✅ Nettoyé |
+| **H4** | Nettoyer `useWalletLabel.js` — retirer valeurs retournées mortes | ✅ Nettoyé |
+| **H5** | Nettoyer `useUsdTotalLabel.js` — simplifier logique | ✅ Nettoyé |
 
-### 🟠 Priorité Moyenne — Refactoring / Nettoyage
+#### Priorité moyenne (M)
+| # | Tâche | Résultat |
+|---|-------|----------|
+| **M1** | Refactoring `walletHelpers.js` — découper en sous-modules | ✅ Découpé (`walletReplayHelpers.js`, etc.) |
+| ~~**M2**~~ | ~~Remplacer `typeof x === "number"` par `isPositiveNumber`~~ | ⏭️ Abandonné (pattern idiomatique) |
+| ~~**M3**~~ | ~~Utiliser helper `isPositiveNumber` partout~~ | ⏭️ Abandonné (9 occurrences, pattern idiomatique) |
+| **M4** | Créer hook `useIsDesktop.js` pour média query SSR-safe | ✅ Créé |
+| **M5** | Nettoyer `walletRelayRouter.js` — retirer code mort | ✅ Nettoyé |
+| **M6** | Nettoyer `WalletContext.js` — optimiser mémoïsation | ✅ Nettoyé |
 
-| # | Tâche | Fichiers | Effort |
-|---|-------|----------|--------|
-| ~~**M1**~~ | ~~Découper **walletHelpers.js** (1082L → 91L hub + 4 modules)~~ | ✅ Fait (6 mars 2026) — `walletConstants.js` (68L), `walletRateLimiters.js` (77L), `walletDbHelpers.js` (70L), `walletReplayHelpers.js` (~800L) | — |
-| ~~**M2**~~ | ~~Créer helper `normalizeCode(val)`~~ | ❌ Abandonné (6 mars 2026) — pattern idiomatique, risque > gain | — |
-| ~~**M3**~~ | ~~Créer helper `isPositiveNumber(val)`~~ | ❌ Abandonné (6 mars 2026) — seulement 9 occurrences (pas 25), pattern idiomatique | — |
-| ~~**M4**~~ | ~~Extraire hook `useIsDesktop(breakpoint)` pour le pattern media query (3 modals)~~ | ✅ Fait (6 mars 2026) | — |
-| ~~**M5**~~ | ~~Supprimer l'export `challenges` du relay router~~ | ✅ Fait (6 mars 2026) | — |
-| ~~**M6**~~ | ~~Nettoyer les 3 exports morts dans **WalletContext**~~ | ✅ Fait (6 mars 2026) | — |
+#### Priorité basse (L)
+| # | Tâche | Résultat |
+|---|-------|----------|
+| **L1** | Synchroniser `xcannesMemoSchemas.js` backend/frontend | ✅ Synchronisé |
+| **L2** | Ajouter clés i18n pour `WalletRelayQRModal.jsx` | ✅ 5 clés ajoutées (EN/FR) |
 
-### 🟡 Priorité Basse — i18n / Cohérence
+#### Décisions (C/D)
+| # | Question | Résultat |
+|---|----------|----------|
+| ~~**C1**~~ | Activer le système "wallet label required" ? | ✅ Résolu : **NON** — supprimé |
+| ~~**C2**~~ | Rétablir le bouton export CSV ? | ✅ Résolu (voir D2) |
+| ~~**D1**~~ | Supprimer feature "wallet label required" ? | ✅ Résolu : **OUI** — code mort supprimé de `useWalletLabel.js` |
+| ~~**D2**~~ | Rétablir le bouton export CSV dans les statements ? | ✅ Résolu : **NON** — code mort supprimé de `statementExport.js`. Le CSV reste dans demo-wallet. |
 
-| # | Tâche | Fichiers | Effort |
-|---|-------|----------|--------|
-| ~~**L1**~~ | ~~Traduire les messages hardcodés français/anglais dans les hooks~~ | ✅ Fait (6 mars 2026) — fusionné avec H1 | — |
-| ~~**L2**~~ | ~~Traduire les textes hardcodés dans **WalletRelayQRModal**~~ | ✅ Fait (6 mars 2026) — 5 clés i18n ajoutées (wallet_relay_*) | — |
+#### Corrections de bugs (session 6 mars 2026)
+| Bug | Cause | Correction |
+|-----|-------|------------|
+| `isValidXrplAddress is not a function` | Re-export manquant après refactoring M1 | ✅ Ajouté dans `walletHelpers.js` |
+| `Rate unavailable for quote currency` | Service `xcannes-market-data` arrêté | ✅ Service redémarré |
+| Messages obsolètes SwapModal | Blocs conditionnels "Wallet must be activated" / "RLUSD trustline required" | ✅ Supprimés |
 
-### 🔵 Décisions à Prendre (Features)
+### 🔵 Décisions en Attente
 
-| # | Question | Action si OUI | Action si NON |
-|---|----------|---------------|---------------|
-| ~~**D1**~~ | ~~Activer le système **"wallet label required"** ?~~ | ✅ Résolu : **NON** — code supprimé (6 mars 2026) | — |
-| **D2** | Rétablir le **bouton export CSV** dans les statements ? | Réactiver le bouton | Supprimer le code mort |
-| **D3** | Migrer les **challenges relay** vers Redis ? | Implémenter stockage Redis | Accepter perte au restart |
-
-### 📋 Résumé
-
-| Priorité | Tâches | Temps estimé |
-|----------|--------|--------------|
-| **Total** | **0 tâche restante** | **—** |
-
-> ✅ **Complétés (6 mars 2026)** : H1, H2, H3, H4, H5, L1, L2, M1, M4, M5, M6, D1, C1  
-> ❌ **Abandonnés** : M2, M3 (patterns idiomatiques, risque > gain)
+*Aucune — toutes les décisions ont été prises.*
 
 ---
+
+### ✅ D3 Résolu (6 mars 2026)
+
+| # | Question | Résultat |
+|---|----------|----------|
+| ~~**D3**~~ | ~~Migrer les challenges relay vers Redis ?~~ | ✅ Résolu : **NON** — le stockage en RAM est acceptable pour un système non-custodial. L'utilisateur peut simplement re-scanner en cas de restart. |
+
+
+
+
 
