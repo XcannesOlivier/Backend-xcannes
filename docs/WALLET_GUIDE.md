@@ -117,7 +117,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 | Fichier | Lignes | Rôle | Nécessaire ? | Qualité |
 |---|---|---|---|---|
-| `Xcannes-/src/context/WalletContext.js` | 138 | Interface unifiée `useWallet()`. Switch automatique entre native et pwa. Mémoïze les valeurs pour éviter les re-renders. | ✅ Essentiel | Bien écrit. 3 exports morts (`activeProvider`, `switchProvider`, `providers`). |
+| `Xcannes-/src/context/WalletContext.js` | 118 | Interface unifiée `useWallet()`. Switch automatique entre native et pwa. Mémoïze les valeurs pour éviter les re-renders. Nettoyé le 6 mars 2026 (M6). | ✅ Essentiel | ✅ Propre |
 | `Xcannes-/src/context/NativeWalletContext.js` | 544 | Provider pour le mode relay (desktop QR → mobile signe). Gère connect, disconnect, signTransaction via HTTP polling sur `/wallet-relay/*`. Balance via `/wallet/balance`. Multi-wallet via sessionStorage. | ✅ Essentiel | Bien écrit. Propre. |
 | `Xcannes-/src/context/PwaEmbeddedContext.js` | 469 | Provider pour le mode PWA iframe. Communication par `postMessage` avec le parent. Même interface que NativeWallet. | ✅ Essentiel | Propre. |
 
@@ -165,7 +165,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **ActivationRequestModal** | 210 | Demande d'activation à un tiers. | Propre |
 | **RlusdSetupModal** | 165 | Installation de la trustline RLUSD. | Propre |
 
-### 2.6 Hooks wallet (25 fichiers, ~4 850 lignes)
+### 2.6 Hooks wallet (26 fichiers, ~4 900 lignes)
 
 | Hook | Lignes | Ce qu'il fait | Dead code ? |
 |---|---|---|---|
@@ -176,16 +176,16 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **usePaymentRequestScanner** | 360 | Scanner QR pour lire des payment requests. | Propre |
 | **useWalletSendOrchestrator** | 294 | Orchestre le flux d'envoi : formulaire → scanner → sauvegarde → payreqs. | Propre |
 | **useWalletActivation** | 234 | Activation wallet + installation trustline RLUSD. | Propre |
-| **useWalletLabel** | 224 | Lecture/écriture du label wallet via API. Toast header. |  Propre |
+| **useWalletLabel** | 85 | Lecture du label wallet via API. Toast header. Nettoyé le 6 mars 2026 (H2+H4). | ✅ Propre |
 | **useWalletCurrencyLines** | 127 | Fetch currency lines + upsert. | Propre |
 | **useTokenDisplayLabels** | 172 | Calcule les labels d'affichage pour chaque token. | Propre |
 | **useWalletTokens** | 160 | Enrichit les tokens avec balances, calcule options de swap. | Propre |
 | **usePayreqStorage** | 129 | Persistence payment requests en localStorage. |  Propre |
-| **useUsdTotalLabel** | 131 | Calcule le total USD en agrégeant via taux FX. | Propre |
+| **useUsdTotalLabel** | 126 | Calcule le total USD en agrégeant via taux FX. Nettoyé le 6 mars 2026 (H5). | ✅ Propre |
 | **useAugmentedCurrencyLines** | 131 | Enrichit currency lines avec allocations, détecte déficits. | Propre |
 | **useWalletSwapOrchestrator** | 128 | Orchestre le flux swap : formulaire → preview → conversion. | Propre |
 | **useWalletIncomingToast** | 116 | Polling `/wallet/statement` toutes les 12s pour détecter paiements entrants. | Propre |
-| **useRlusdPerUnitRates** | 104 | Fetch taux "1 EUR = X RLUSD" via API Fawaz. Cache par devise. | Propre |
+| **useRlusdPerUnitRates** | 99 | Fetch taux "1 EUR = X RLUSD" via API Fawaz. Cache par devise. Nettoyé le 6 mars 2026 (H3). | ✅ Propre |
 | **useDesktopInlineFlags** | 89 | Détermine quels modals afficher inline vs overlay sur desktop. | Propre |
 | **useWalletToast** | 85 | Système de toast/confirm (queue + timing). | Propre |
 | **useSavedAddresses** | 60 | CRUD adresses sauvegardées en localStorage. | Propre  |
@@ -194,6 +194,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **useXrplConnectionIndicator** | 45 | Indicateur visuel connexion XRPL (point vert/orange/rouge). | Propre |
 | **useSendForm** | 34 | États du formulaire d'envoi. | Propre |
 | **useCurrencyLinesForm** | 22 | États du formulaire de currency line. | Propre |
+| **useIsDesktop** | 44 | Media query responsive (min-width: 768px). SSR-safe. Créé le 6 mars 2026 (M4). | ✅ Propre |
 
 ### 2.7 Statements (8 fichiers)
 
@@ -236,7 +237,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | `apiServer.js` | 435 | Serveur Express principal (:3001). Monte routes wallet, relay, convert, currency-lines. | Propre |
 | `walletRoutes.js` | 191 | Routes `/wallet/*` : `/balance`, `/label`, `/statement`. | Propre |
 | `walletHelpers.js` | 1081 | Helpers partagés : payload builders, rate limiters, DB helpers. 19 exports. | Propre |
-| `walletRelayRouter.js` | 473 | Routes relay QR : challenge CRUD, connect, submit/submit-blob. | Propre |
+| `walletRelayRouter.js` | 472 | Routes relay QR : challenge CRUD, connect, submit/submit-blob. Nettoyé le 6 mars 2026 (M5). | ✅ Propre |
 | `convertRoutes.js` | ~50 | Route `POST /wallet/convert`. | Propre |
 | `currencyLinesRoutes.js` | ~60 | Routes `GET/POST /wallet/currency-lines`. | Propre |
 | `xrplClient.js` | 261 | Client XRPL : `connectXRPL` + `xrplRequestOnServer` (pool). | Propre |
@@ -320,7 +321,7 @@ xcannes-dex/
 │   │   │   └── api/moonpay/      # API routes MoonPay
 │   │   ├── context/              # 3 contextes React
 │   │   ├── components/wallet/    # 50+ composants wallet
-│   │   │   ├── hooks/            # 25 hooks spécialisés
+│   │   │   ├── hooks/            # 26 hooks spécialisés
 │   │   │   ├── components/       # 11 sous-composants
 │   │   │   ├── modals/           # 13 modals
 │   │   │   ├── statements/       # 8 fichiers statements
@@ -431,7 +432,7 @@ xcannes-dex/
 
 | Catégorie | Restant |
 |---|---|
-| Props mortes dans les composants/modals | **~10** (réduit de ~30 → ~10 le 6 mars 2026) |
+| Props mortes dans les composants/modals | **~7** (réduit de ~30 → ~7 le 6 mars 2026) |
 | Valeurs retournées mortes dans les hooks | **0** (nettoyé le 6 mars 2026) |
 
 ### 5.2 Code dupliqué
@@ -441,7 +442,7 @@ xcannes-dex/
 
 ### 5.3 Fonctions incomplètes
 
-1. **Système "wallet label required"** — Commenté dans `useWalletNavigation` et `useWalletLabel`. Le code est prêt mais désactivé : *"Label requirement disabled — will be re-enabled later"*.
+~~1. **Système "wallet label required"**~~ — ✅ **Supprimé** (6 mars 2026). Décision D1 : NON, cette fonctionnalité n'est pas nécessaire. Code mort retiré de `useWalletLabel.js`.
 
 ### 5.4 Problèmes de sécurité
 
@@ -461,7 +462,7 @@ xcannes-dex/
 
 | # | Action | Impact |
 |---|---|---|
-| A1 | Supprimer les ~10 props mortes restantes dans les modals/composants (WalletContext: 3 exports morts) | Lisibilité |
+| A1 | Supprimer les ~7 props mortes restantes dans les modals/composants | Lisibilité |
 
 ### Phase B — Refactoring structurel
 
@@ -473,7 +474,7 @@ xcannes-dex/
 
 | # | Action | Impact |
 |---|---|---|
-| C1 | Décider : activer le système "wallet label required" ou le supprimer définitivement | Feature |
+| ~~C1~~ | ~~Décider : activer le système "wallet label required"~~ | ✅ Résolu (NON — supprimé le 6 mars 2026) |
 | C2 | Décider : rétablir le bouton export CSV dans les statements ou supprimer le code | Feature |
 
 ### Phase D — Optimisations
@@ -502,7 +503,7 @@ components/wallet/
 ├── WalletConnectButton.jsx      # OK
 ├── WalletRelayQRModal.jsx       # OK
 ├── walletDashboardConfig.js     # OK
-├── hooks/                       # 25 hooks 
+├── hooks/                       # 26 hooks 
 ├── components/                  # 11 UI
 ├── modals/                      # 13 modals
 ├── statements/                  # 8 statements
@@ -585,34 +586,34 @@ components/wallet/
 | # | Tâche | Fichiers | Effort |
 |---|-------|----------|--------|
 | **H1** | Remplacer les **18 `alert()`** par `toast.error()` | `useSwapConversion.js`, `useCurrencyLinesActions.js`, `usePaymentRequestScanner.js` | ~30 min |
-| **H2** | Supprimer le code mort dans **useWalletLabel.js** : `isEditingWalletLabel`, `isWalletLabelLoading`, `defaultCurrency`, `openWalletLabelEditor`, `saveWalletLabel`, `cancelWalletLabel` | `useWalletLabel.js` | ~15 min |
-| **H3** | Supprimer la variable morte `loading` | `useRlusdPerUnitRates.js#L46` | ~2 min |
-| **H4** | Supprimer le paramètre mort `hasOnChainRlusd` | `useWalletLabel.js#L12` | ~2 min |
-| **H5** | Supprimer la variable morte `xrpAmount` | `useUsdTotalLabel.js#L7` | ~2 min |
+| ~~**H2**~~ | ~~Supprimer le code mort dans **useWalletLabel.js**~~ | ✅ Fait (6 mars 2026) | — |
+| ~~**H3**~~ | ~~Supprimer la variable morte `loading`~~ | ✅ Fait (6 mars 2026) | — |
+| ~~**H4**~~ | ~~Supprimer le paramètre mort `hasOnChainRlusd`~~ | ✅ Fait (6 mars 2026) | — |
+| ~~**H5**~~ | ~~Supprimer la variable morte `xrpAmount`~~ | ✅ Fait (6 mars 2026) | — |
 
 ### 🟠 Priorité Moyenne — Refactoring / Nettoyage
 
 | # | Tâche | Fichiers | Effort |
 |---|-------|----------|--------|
 | **M1** | Découper **walletHelpers.js** (1082L) en modules : `walletReplayHelpers.js`, `walletStatementHelpers.js`, `walletConstants.js`, `walletRateLimiters.js` | `services/routes/walletHelpers.js` | ~2h |
-| **M2** | Créer helper `normalizeCode(val)` pour les **79 occurrences** de `String(x \|\| "").toUpperCase()` | Nouveau `utils/stringHelpers.js` | ~1h |
+| ~~**M2**~~ | ~~Créer helper `normalizeCode(val)`~~ | ❌ Abandonné (6 mars 2026) — pattern idiomatique, risque > gain | — |
 | **M3** | Créer helper `isPositiveNumber(val)` pour les **25 occurrences** de `Number.isFinite(x) && x > 0` | Nouveau `utils/numberHelpers.js` | ~30 min |
-| **M4** | Extraire hook `useIsDesktop(breakpoint)` pour le pattern media query répété (5+ fichiers) | Nouveau `hooks/useIsDesktop.js` | ~30 min |
-| **M5** | Supprimer l'export `challenges` du relay router (exposé "For testing") | `walletRelayRouter.js#L473` | ~2 min |
-| **M6** | Nettoyer les 3 exports morts dans **WalletContext** : `activeProvider`, `switchProvider`, `providers` | `WalletContext.js` | ~5 min |
+| ~~**M4**~~ | ~~Extraire hook `useIsDesktop(breakpoint)` pour le pattern media query (3 modals)~~ | ✅ Fait (6 mars 2026) | — |
+| ~~**M5**~~ | ~~Supprimer l'export `challenges` du relay router~~ | ✅ Fait (6 mars 2026) | — |
+| ~~**M6**~~ | ~~Nettoyer les 3 exports morts dans **WalletContext**~~ | ✅ Fait (6 mars 2026) | — |
 
 ### 🟡 Priorité Basse — i18n / Cohérence
 
 | # | Tâche | Fichiers | Effort |
 |---|-------|----------|--------|
-| **L1** | Traduire les messages hardcodés français/anglais dans les hooks | `useSwapConversion.js`, `useCurrencyLinesActions.js`, `useWalletLabel.js` | ~1h |
+| **L1** | Traduire les messages hardcodés français/anglais dans les hooks | `useSwapConversion.js`, `useCurrencyLinesActions.js` | ~45 min |
 | **L2** | Traduire les textes hardcodés dans **WalletRelayQRModal** | `WalletRelayQRModal.jsx#L115-L116` | ~15 min |
 
 ### 🔵 Décisions à Prendre (Features)
 
 | # | Question | Action si OUI | Action si NON |
 |---|----------|---------------|---------------|
-| **D1** | Activer le système **"wallet label required"** ? | Décommenter dans `useWalletNavigation` et `useWalletLabel` | Supprimer le code commenté |
+| ~~**D1**~~ | ~~Activer le système **"wallet label required"** ?~~ | ✅ Résolu : **NON** — code supprimé (6 mars 2026) | — |
 | **D2** | Rétablir le **bouton export CSV** dans les statements ? | Réactiver le bouton | Supprimer le code mort |
 | **D3** | Migrer les **challenges relay** vers Redis ? | Implémenter stockage Redis | Accepter perte au restart |
 
@@ -620,10 +621,13 @@ components/wallet/
 
 | Priorité | Tâches | Temps estimé |
 |----------|--------|--------------|
-| 🔴 Haute | H1-H5 | ~50 min |
-| 🟠 Moyenne | M1-M6 | ~4h 10min |
-| 🟡 Basse | L1-L2 | ~1h 15min |
-| **Total** | **13 tâches** | **~6h** |
+| 🔴 Haute | H1 | ~30 min |
+| 🟠 Moyenne | M1, M3 | ~2h 30min |
+| 🟡 Basse | L1-L2 | ~1h |
+| **Total** | **5 tâches restantes** | **~4h** |
+
+> ✅ **Complétés (6 mars 2026)** : H2, H3, H4, H5, M4, M5, M6, D1, C1  
+> ❌ **Abandonné** : M2 (pattern idiomatique, risque élevé pour gain minimal)
 
 ---
 

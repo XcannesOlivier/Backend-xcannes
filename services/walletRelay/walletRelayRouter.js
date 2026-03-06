@@ -470,4 +470,3 @@ function getRelayOrigin(req) {
 module.exports = router;
 module.exports.setWebSocketNotifier = setWebSocketNotifier;
 module.exports.setXrplSubmitter = setXrplSubmitter;
-module.exports.challenges = challenges; // For testing
