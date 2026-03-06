@@ -539,6 +539,10 @@ function buildAllocationAdjustMemo(data) {
   return createXcannesMemoPayload('allocation_adjust', data);
 }
 
+function buildMoonpayMemo(data) {
+  return createXcannesMemoPayload('moonpay', data);
+}
+
 module.exports = {
   XCANNES_MEMO_TYPE,
   XCANNES_MEMO_FORMAT,
@@ -550,4 +554,5 @@ module.exports = {
   buildConversionMemo,
   buildPayreqMemo,
   buildAllocationAdjustMemo,
+  buildMoonpayMemo,
 };
