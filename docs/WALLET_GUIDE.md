@@ -430,25 +430,9 @@ xcannes-dex/
 
 ---
 
-## 5. Problèmes et incohérences
 
-### 5.1 Code mort résiduel
 
-| Catégorie | Restant |
-|---|---|
-| Props mortes dans les composants/modals | **~0** (nettoyé H1-H5 le 6 mars 2026) |
-| Valeurs retournées mortes dans les hooks | **0** (nettoyé le 6 mars 2026) |
-
-### 5.2 Code dupliqué
-
-1. ~~**`xcannesMemoSchemas.js`**~~ ✅ **Synchronisé** (6 mars 2026) : Les exports backend/frontend sont maintenant identiques.
-2. **`STATEMENT_LAYOUTS`** est défini dans `statementShared.js` ET dans `GlobalStatement.jsx` avec des valeurs différentes (max-widths plus larges pour Global). Contenu aligné (`full` + `inline-desktop`).
-
-### 5.3 Fonctions incomplètes
-
-~~1. **Système "wallet label required"**~~ — ✅ **Supprimé** (6 mars 2026). Décision D1 : NON, cette fonctionnalité n'est pas nécessaire. Code mort retiré de `useWalletLabel.js`.
-
-### 5.4 Problèmes de sécurité
+### 5 sécurité
 
 1. **Pas de risque sur les clés privées** — bien conçu. Le seed ne quitte jamais le mobile/PWA. Seuls des tx_blob signés transitent.
 
@@ -460,42 +444,9 @@ xcannes-dex/
 
 ---
 
-## 6. Plan pour finaliser le wallet
 
-### Phase A — Nettoyage immédiat
 
-| # | Action | Impact |
-|---|---|---|
-| ~~A1~~ | ~~Supprimer les ~7 props mortes restantes dans les modals/composants~~ | ✅ Fait (H1-H5) |
 
-### Phase B — Refactoring structurel
-
-| # | Action | Impact |
-|---|---|---|
-| ~~B1~~ | ~~Découper `walletHelpers.js` (1081L) en modules thématiques~~ | ✅ Fait (M1) — `walletReplayHelpers.js`, `walletStatementHelpers.js`, etc. |
-
-### Phase C — Features à finaliser
-
-| # | Action | Impact |
-|---|---|---|
-| ~~C1~~ | ~~Décider : activer le système "wallet label required"~~ | ✅ Résolu : **NON** — supprimé (6 mars 2026) |
-| ~~C2~~ | ~~Décider : rétablir le bouton export CSV dans les statements ou supprimer le code~~ | ✅ Résolu : **NON** — code CSV supprimé (D2) |
-
-### Phase D — Optimisations
-
-| # | Action | Impact |
-|---|---|---|
-| ~~D1~~ | ~~Remplacer `getFxSource` vestigial par une constante `"FAWAZ"`~~ | ⏭️ Abandonné — le pattern actuel est acceptable |
-
----
-
-## 7. Nettoyage du code
-
-### Fichiers découpés (6 mars 2026)
-
-| Fichier original | Modules créés |
-|---|---|
-| ~~`walletHelpers.js` (1081L)~~ | ✅ Découpé → `walletReplayHelpers.js`, `walletStatementHelpers.js`, `walletRateLimiters.js` + hub central `walletHelpers.js` qui ré-exporte tout |
 
 
 ### Structure actuelle
