@@ -571,10 +571,59 @@ components/wallet/
 
 ### Comment sécuriser le wallet
 
-- **Auto-lock** : le wallet se déconnecte automatiquement si vous changez d'onglet ou après 5 min d'inactivité
+- **Auto-lock** : le wallet se déconnecté automatiquement si vous changez d'onglet ou après 5 min d'inactivité
 - **Aucune clé privée en ligne** : votre seed est stocké uniquement sur votre téléphone, protégé par Face ID ou PIN
 - **Le serveur ne peut RIEN signer** : il ne fait que relayer des transactions déjà signées par votre téléphone
 - **Sessions éphémères** : chaque connexion crée un challenge unique avec une durée de vie limitée
+
+---
+
+## 9. Tâches restantes (Audit 6 mars 2026)
+
+### 🔴 Priorité Haute — Bugs / Anti-patterns
+
+| # | Tâche | Fichiers | Effort |
+|---|-------|----------|--------|
+| **H1** | Remplacer les **18 `alert()`** par `toast.error()` | `useSwapConversion.js`, `useCurrencyLinesActions.js`, `usePaymentRequestScanner.js` | ~30 min |
+| **H2** | Supprimer le code mort dans **useWalletLabel.js** : `isEditingWalletLabel`, `isWalletLabelLoading`, `defaultCurrency`, `openWalletLabelEditor`, `saveWalletLabel`, `cancelWalletLabel` | `useWalletLabel.js` | ~15 min |
+| **H3** | Supprimer la variable morte `loading` | `useRlusdPerUnitRates.js#L46` | ~2 min |
+| **H4** | Supprimer le paramètre mort `hasOnChainRlusd` | `useWalletLabel.js#L12` | ~2 min |
+| **H5** | Supprimer la variable morte `xrpAmount` | `useUsdTotalLabel.js#L7` | ~2 min |
+
+### 🟠 Priorité Moyenne — Refactoring / Nettoyage
+
+| # | Tâche | Fichiers | Effort |
+|---|-------|----------|--------|
+| **M1** | Découper **walletHelpers.js** (1082L) en modules : `walletReplayHelpers.js`, `walletStatementHelpers.js`, `walletConstants.js`, `walletRateLimiters.js` | `services/routes/walletHelpers.js` | ~2h |
+| **M2** | Créer helper `normalizeCode(val)` pour les **79 occurrences** de `String(x \|\| "").toUpperCase()` | Nouveau `utils/stringHelpers.js` | ~1h |
+| **M3** | Créer helper `isPositiveNumber(val)` pour les **25 occurrences** de `Number.isFinite(x) && x > 0` | Nouveau `utils/numberHelpers.js` | ~30 min |
+| **M4** | Extraire hook `useIsDesktop(breakpoint)` pour le pattern media query répété (5+ fichiers) | Nouveau `hooks/useIsDesktop.js` | ~30 min |
+| **M5** | Supprimer l'export `challenges` du relay router (exposé "For testing") | `walletRelayRouter.js#L473` | ~2 min |
+| **M6** | Nettoyer les 3 exports morts dans **WalletContext** : `activeProvider`, `switchProvider`, `providers` | `WalletContext.js` | ~5 min |
+
+### 🟡 Priorité Basse — i18n / Cohérence
+
+| # | Tâche | Fichiers | Effort |
+|---|-------|----------|--------|
+| **L1** | Traduire les messages hardcodés français/anglais dans les hooks | `useSwapConversion.js`, `useCurrencyLinesActions.js`, `useWalletLabel.js` | ~1h |
+| **L2** | Traduire les textes hardcodés dans **WalletRelayQRModal** | `WalletRelayQRModal.jsx#L115-L116` | ~15 min |
+
+### 🔵 Décisions à Prendre (Features)
+
+| # | Question | Action si OUI | Action si NON |
+|---|----------|---------------|---------------|
+| **D1** | Activer le système **"wallet label required"** ? | Décommenter dans `useWalletNavigation` et `useWalletLabel` | Supprimer le code commenté |
+| **D2** | Rétablir le **bouton export CSV** dans les statements ? | Réactiver le bouton | Supprimer le code mort |
+| **D3** | Migrer les **challenges relay** vers Redis ? | Implémenter stockage Redis | Accepter perte au restart |
+
+### 📋 Résumé
+
+| Priorité | Tâches | Temps estimé |
+|----------|--------|--------------|
+| 🔴 Haute | H1-H5 | ~50 min |
+| 🟠 Moyenne | M1-M6 | ~4h 10min |
+| 🟡 Basse | L1-L2 | ~1h 15min |
+| **Total** | **13 tâches** | **~6h** |
 
 ---
 
