@@ -161,10 +161,10 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **StatementModals** | 521 | Relevé mensuel par devise + relevé global. Fetch paginé. | Propre |
 | **AdjustModal** | 515 | Réallocation RLUSD entre lignes de devises. | 3 props mortes |
 | **PayreqModal** | 414 | Gestion des payment requests reçues. | Propre |
-| **ActivationModal** | 305 | Activation de wallet (envoi 1 XRP + trustline RLUSD, option bundle 1.40 XRP). | ~~3 props mortes~~ — ✅ Supprimées |
+| **ActivationModal** | 305 | Activation de wallet (envoi 1 XRP + trustline RLUSD, option bundle 1.40 XRP). | Propre |
 | **InfoModal** | 283 | Informations du wallet (adresse, réserves, trustlines). | Propre |
 | **CashModal** | 212 | Wrapper vers MoonPay Buy/Sell. | Propre |
-| **ActivationRequestModal** | 214 | Demande d'activation à un tiers. | 4 props mortes |
+| **ActivationRequestModal** | 207 | Demande d'activation à un tiers. | Propre |
 | **RlusdSetupModal** | 165 | Installation de la trustline RLUSD. | Propre |
 
 ### 2.6 Hooks wallet (25 fichiers, ~4 850 lignes)
