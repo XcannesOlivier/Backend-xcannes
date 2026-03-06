@@ -583,61 +583,17 @@ components/wallet/
 
 ---
 
-## 9. Tâches restantes (Audit 6 mars 2026)
 
-### ✅ Tâches Complétées (6 mars 2026)
 
-#### Haute priorité (H)
-| # | Tâche | Résultat |
-|---|-------|----------|
-| **H1** | Supprimer props mortes `fxRates` non utilisées | ✅ Supprimé |
-| **H2** | Nettoyer `useWalletLabel.js` — retirer code "label required" | ✅ Nettoyé |
-| **H3** | Nettoyer `useRlusdPerUnitRates.js` — retirer cache obsolète | ✅ Nettoyé |
-| **H4** | Nettoyer `useWalletLabel.js` — retirer valeurs retournées mortes | ✅ Nettoyé |
-| **H5** | Nettoyer `useUsdTotalLabel.js` — simplifier logique | ✅ Nettoyé |
 
-#### Priorité moyenne (M)
-| # | Tâche | Résultat |
-|---|-------|----------|
-| **M1** | Refactoring `walletHelpers.js` — découper en sous-modules | ✅ Découpé (`walletReplayHelpers.js`, etc.) |
-| ~~**M2**~~ | ~~Remplacer `typeof x === "number"` par `isPositiveNumber`~~ | ⏭️ Abandonné (pattern idiomatique) |
-| ~~**M3**~~ | ~~Utiliser helper `isPositiveNumber` partout~~ | ⏭️ Abandonné (9 occurrences, pattern idiomatique) |
-| **M4** | Créer hook `useIsDesktop.js` pour média query SSR-safe | ✅ Créé |
-| **M5** | Nettoyer `walletRelayRouter.js` — retirer code mort | ✅ Nettoyé |
-| **M6** | Nettoyer `WalletContext.js` — optimiser mémoïsation | ✅ Nettoyé |
 
-#### Priorité basse (L)
-| # | Tâche | Résultat |
-|---|-------|----------|
-| **L1** | Synchroniser `xcannesMemoSchemas.js` backend/frontend | ✅ Synchronisé |
-| **L2** | Ajouter clés i18n pour `WalletRelayQRModal.jsx` | ✅ 5 clés ajoutées (EN/FR) |
 
-#### Décisions (C/D)
-| # | Question | Résultat |
-|---|----------|----------|
-| ~~**C1**~~ | Activer le système "wallet label required" ? | ✅ Résolu : **NON** — supprimé |
-| ~~**C2**~~ | Rétablir le bouton export CSV ? | ✅ Résolu (voir D2) |
-| ~~**D1**~~ | Supprimer feature "wallet label required" ? | ✅ Résolu : **OUI** — code mort supprimé de `useWalletLabel.js` |
-| ~~**D2**~~ | Rétablir le bouton export CSV dans les statements ? | ✅ Résolu : **NON** — code mort supprimé de `statementExport.js`. Le CSV reste dans demo-wallet. |
 
-#### Corrections de bugs (session 6 mars 2026)
-| Bug | Cause | Correction |
-|-----|-------|------------|
-| `isValidXrplAddress is not a function` | Re-export manquant après refactoring M1 | ✅ Ajouté dans `walletHelpers.js` |
-| `Rate unavailable for quote currency` | Service `xcannes-market-data` arrêté | ✅ Service redémarré |
-| Messages obsolètes SwapModal | Blocs conditionnels "Wallet must be activated" / "RLUSD trustline required" | ✅ Supprimés |
 
-### 🔵 Décisions en Attente
 
-*Aucune — toutes les décisions ont été prises.*
 
----
 
-### ✅ D3 Résolu (6 mars 2026)
 
-| # | Question | Résultat |
-|---|----------|----------|
-| ~~**D3**~~ | ~~Migrer les challenges relay vers Redis ?~~ | ✅ Résolu : **NON** — le stockage en RAM est acceptable pour un système non-custodial. L'utilisateur peut simplement re-scanner en cas de restart. |
 
 
 
