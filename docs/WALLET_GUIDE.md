@@ -194,7 +194,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | **useXrplConnectionIndicator** | 45 | Indicateur visuel connexion XRPL (point vert/orange/rouge). | Propre |
 | **useSendForm** | 34 | États du formulaire d'envoi. | Propre |
 | **useCurrencyLinesForm** | 22 | États du formulaire de currency line. | Propre |
-| ~~**useIsDesktop**~~ | ~~44~~ | ~~Media query responsive (min-width: 768px). SSR-safe.~~ Supprimé le 7 mars 2026 — dead code (§9.1.1). | ❌ Supprimé |
+| **useIsDesktop** | 44 | Media query responsive (min-width: 768px). SSR-safe. Utilisé par ReceiveModal + SwapModal. | ✅ Propre |
 
 ### 2.7 Statements (8 fichiers)
 
@@ -541,8 +541,8 @@ components/wallet/
 
 ### 9.1 Code mort
 
-#### 9.1.1 — ~~Hook `useIsDesktop` jamais importé~~ ✅ RÉSOLU
-~~`Xcannes-/src/components/wallet/hooks/useIsDesktop.js`~~ — **Supprimé le 7 mars 2026**. Le hook ne pouvait pas remplacer le code inline de `WalletDashboard.jsx` (qui inclut un guard `showDesktopStatementPanel` + reset de ref). Fichier supprimé comme dead code.
+#### 9.1.1 — ~~Hook `useIsDesktop` jamais importé~~ ❌ ERREUR D'AUDIT
+`Xcannes-/src/components/wallet/hooks/useIsDesktop.js` — **Faux positif**. Le hook est importé par `WalletDashboardReceiveModal.jsx` et `WalletDashboardSwapModal.jsx` (import relatif `../hooks/useIsDesktop`). Le grep initial n'avait pas capté ces imports. Fichier supprimé par erreur le 7 mars 2026, recréé immédiatement. **Le hook est actif et nécessaire.**
 
 #### 9.1.2 — 7 re-exports morts dans `walletHelpers.js`
 `services/routes/walletHelpers.js` re-exporte des symboles que **personne n'importe via ce module** :
@@ -645,7 +645,7 @@ Le tableau `baseTokens` (RLUSD filtré) n'est **jamais ajouté** à `displayToke
 
 | # | Type | Sévérité | Fichier | Description |
 |---|---|---|---|---|
-| 1 | ~~**Mort**~~ | ~~Faible~~ | ~~`useIsDesktop.js`~~ | ✅ Supprimé le 7 mars 2026 |
+| 1 | ~~**Mort**~~ | ~~Faible~~ | ~~`useIsDesktop.js`~~ | ❌ Faux positif — utilisé par ReceiveModal + SwapModal |
 | 2 | **Mort** | Faible | `walletHelpers.js` | 7 re-exports inutilisés |
 | 3 | **Mort** | Faible | `walletDashboardConfig.js` | Entrées TOKEN_ICONS inatteignables |
 | 4 | **Dupliqué** | Haute | `walletDashboardConfig` ↔ `demoWalletDashboardConfig` | ~120 lignes copiées |
