@@ -307,7 +307,7 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify({
     type: 'connected',
     message: 'WebSocket Enhanced XCANNES DEX',
-    availableChannels: ['wallet'],
+    availableChannels: ['wallet', 'wallet-relay'],
     timestamp: Date.now()
   }));
 
@@ -359,6 +359,33 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
+        // wallet-relay channel: subscribe to challenge status updates
+        if (channel === 'wallet-relay') {
+          if (!rawPair) {
+            ws.send(JSON.stringify({ type: 'error', message: 'Paramètre challengeId requis' }));
+            return;
+          }
+          const challengeId = rawPair;
+          const channelKey = `wallet-relay:${challengeId}`;
+          if (clientInfo.subscriptions.has(channelKey)) {
+            ws.send(JSON.stringify({
+              type: 'subscribed',
+              channel: 'wallet-relay',
+              pair: challengeId,
+              message: 'Déjà abonné au challenge'
+            }));
+            return;
+          }
+          clientInfo.subscriptions.add(channelKey);
+          ws.send(JSON.stringify({
+            type: 'subscribed',
+            channel: 'wallet-relay',
+            pair: challengeId,
+            message: 'Abonné au challenge relay'
+          }));
+          return;
+        }
+
         ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
       } else if (data.type === 'unsubscribe') {
         const channel = data.channel;
@@ -380,6 +407,17 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'unsubscribed', channel: 'wallet', pair: address }));
           return;
         }
+
+        if (channel === 'wallet-relay') {
+          const channelKey = `wallet-relay:${rawPair}`;
+          const clientInfoSub = clients.get(ws);
+          if (clientInfoSub?.subscriptions.has(channelKey)) {
+            clientInfoSub.subscriptions.delete(channelKey);
+          }
+          ws.send(JSON.stringify({ type: 'unsubscribed', channel: 'wallet-relay', pair: rawPair }));
+          return;
+        }
+
         ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
       } else if (data.type === 'ping') {
         ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
