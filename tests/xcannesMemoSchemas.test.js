@@ -191,6 +191,17 @@ test('payreq memo accepts allocatedRlusdAfter anchor', () => {
   assert.equal(result.payload.allocatedRlusdAfter, 90);
 });
 
+test('buildWalletLabelMemo includes defaultCurrency when provided', () => {
+  const withCurrency = buildWalletLabelMemo({ label: 'John', defaultCurrency: 'eur' });
+  assert.equal(withCurrency.xcannes, 'wallet_label');
+  assert.equal(withCurrency.label, 'John');
+  assert.equal(withCurrency.defaultCurrency, 'EUR');
+
+  const withoutCurrency = buildWalletLabelMemo({ label: 'Jane' });
+  assert.equal(withoutCurrency.label, 'Jane');
+  assert.equal(withoutCurrency.defaultCurrency, undefined);
+});
+
 test('builders return normalized payloads', () => {
   const label = buildWalletLabelMemo({ label: 'Test' });
   assert.equal(label.schema, 'xcannes-wallet-label-v1');

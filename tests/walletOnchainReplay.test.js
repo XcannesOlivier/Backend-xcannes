@@ -95,6 +95,26 @@ test('replayWalletTransactions keeps the latest wallet label', () => {
   assert.equal(state.walletLabel, 'SECOND');
 });
 
+test('replayWalletTransactions preserves defaultCurrency from wallet_label memo', () => {
+  const txs = [
+    {
+      txHash: 'DC1',
+      ledgerIndex: 10,
+      memos: buildMemo({
+        xcannes: 'wallet_label',
+        schema: 'xcannes-wallet-label-v1',
+        v: 1,
+        label: 'Alice',
+        defaultCurrency: 'EUR',
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  assert.equal(state.walletLabel, 'Alice');
+  assert.equal(state.defaultCurrency, 'EUR');
+});
+
 test('replayWalletTransactions applies currency_line activate', () => {
   const txs = [
     {

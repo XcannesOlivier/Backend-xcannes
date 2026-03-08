@@ -27,11 +27,11 @@ XCANNES est un **wallet XRPL non-custodial** avec conversion FX intégrée. Il p
 
 1. **Connexion wallet via QR relay** — Le desktop affiche un QR code, le mobile (PWA ou app native) le scanne, signe localement. Aucune clé privée ne transite par le serveur.
 2. **Mode PWA embarqué** — Le wallet est aussi une PWA qui tourne dans un iframe. La communication se fait par `postMessage` au lieu du relay QR.
-3. **Balance & tokens** — Affichage XRP + RLUSD + lignes de devises allouées.
+3. **Balance & tokens** — RLUSD est remappé en USD (jamais affiché directement). Ordre d'affichage : USD (pool non alloué) → lignes de devises (EUR, GBP…) → XRP en dernier (infrastructure discrète). Le solde total du header exclut volontairement le XRP.
 4. **Envoi / Réception** — Paiements XRPL avec support QR, payment requests (payreqs), et adresses sauvegardées.
 5. **Swap / Conversion** — Conversions FX simulées entre devises (via un spread fixe de 1%).
 6. **Lignes de devises** — Allocation de RLUSD en devises fiat virtuelles (EUR, GBP...) avec taux Fawaz Forex.
-7. **Activation wallet** — Réserve de 1 XRP pour activer un nouveau wallet XRPL + trustline RLUSD (option bundle 1.40 XRP).
+7. **Activation wallet** — Réserve de 1 XRP pour activer un nouveau wallet XRPL. Géré uniquement par le `WalletSetupDropdown` dans le header.
 8. **Relevés (Statements)** — Historique mensuel par devise, avec export print.
 9. **MoonPay Buy/Sell** — Achat/vente de crypto via le widget MoonPay.
 10. **Auto-lock sécuritaire** — Déconnexion auto quand l'onglet est caché ou après 5 min d'inactivité.
@@ -63,7 +63,7 @@ XCANNES est un **wallet XRPL non-custodial** avec conversion FX intégrée. Il p
 │               │     ├── CashModal (MoonPay)                 │
 │               │     ├── AdjustModal                         │
 │               │     ├── StatementModals                     │
-│               │     └── ... (13 modals au total)            │
+│               │     └── ... (12 modals au total)            │
 │               └── 25 hooks spécialisés                      │
 └─────────────────────────────────────────────────────────────┘
           │                          │
@@ -136,8 +136,8 @@ XCANNES est un **wallet XRPL non-custodial** avec conversion FX intégrée. Il p
 | Fichier | Lignes | Rôle | Dead code ? |
 |---|---|---|---|
 | `QRScanner.jsx` | 638 | Scanner QR via caméra (html5-qrcode). Supporte scan fichier image. | Propre |
-| `WalletSetupDropdown.jsx` | 367 | Menu setup (trustlines, activation). | Propre |
-| `WalletDashboardHeader.jsx` | 296 | Header avec solde XRP/RLUSD, indicateur connexion XRPL, label wallet. | Propre |
+| `WalletSetupDropdown.jsx` | 367 | Dropdown 2 étapes dans le header : Step 1 (XRP reserve) → Step 2 (nom + devise + TrustSet RLUSD). Seul point d'entrée pour l'activation. | Propre |
+| `WalletDashboardHeader.jsx` | 296 | Header avec solde total USD (XRP exclu), indicateur connexion XRPL, label wallet. | Propre |
 | `WalletDashboardTokenRow.jsx` | 234 | Ligne de token (icône, solde, action). | Propre |
 | `WalletSettingsDropdown.jsx` | 197 | Menu settings. | Propre |
 | `WalletDashboardFooter.jsx` | 31 | Footer branding XCANNES. | Propre |
@@ -147,7 +147,7 @@ XCANNES est un **wallet XRPL non-custodial** avec conversion FX intégrée. Il p
 | `WalletDashboardSaveAddressPrompt.jsx` | 90 | Prompt pour sauvegarder une adresse après envoi. | Propre |
 | `WalletDashboardTokenList.jsx` | 60 | Liste scrollable de tokens. | Propre |
 
-### 2.5 Modals (13 fichiers, ~6 600 lignes)
+### 2.5 Modals (12 fichiers, ~6 400 lignes)
 
 | Modal | Lignes | Rôle | Dead code notable |
 |---|---|---|---|
@@ -159,11 +159,10 @@ XCANNES est un **wallet XRPL non-custodial** avec conversion FX intégrée. Il p
 | **StatementModals** | 521 | Relevé mensuel par devise + relevé global. Fetch paginé. | Propre |
 | **AdjustModal** | 514 | Réallocation RLUSD entre lignes de devises. |  Propre  |
 | **PayreqModal** | 414 | Gestion des payment requests reçues. | Propre |
-| **ActivationModal** | 305 | Activation de wallet (envoi 1 XRP + trustline RLUSD, option bundle 1.40 XRP). | Propre |
+| **ActivationModal** | ~240 | Activation de wallet (envoi 1 XRP, 3 options : tiers, self-send, MoonPay). | Propre |
 | **InfoModal** | 283 | Informations du wallet (adresse, réserves, trustlines). | Propre |
 | **CashModal** | 212 | Wrapper vers MoonPay Buy/Sell. | Propre |
 | **ActivationRequestModal** | 210 | Demande d'activation à un tiers. | Propre |
-| **RlusdSetupModal** | 165 | Installation de la trustline RLUSD. | Propre |
 
 ### 2.6 Hooks wallet (26 fichiers, ~4 900 lignes)
 
@@ -247,7 +246,6 @@ XCANNES est un **wallet XRPL non-custodial** avec conversion FX intégrée. Il p
 | `walletStatement.js` | 147 | Construction du relevé (movements, balances, mois). | Propre |
 | `walletCurrencyLines.js` | 59 | Extraction balance RLUSD + summary currency lines. | Propre |
 | `xrplPayments.js` | 131 | Soumission de transactions signées au XRPL. | Propre |
-| `marketDataHelpers.js` | ~~supprimé~~ | ~~Helpers paires de trading~~ — vestige DEX retiré le 8 mars 2026. | ~~Dead code~~ |
 
 ### 2.10 Backend utils
 
@@ -261,7 +259,6 @@ XCANNES est un **wallet XRPL non-custodial** avec conversion FX intégrée. Il p
 | `utils/memoMetrics.js` | 52 | Métriques memos (comptage, catégorisation). | Propre |
 | `utils/originPolicy.js` | 71 | CORS policy. | Propre |
 | `utils/fawazExcludedCurrencies.js` | 20 | Liste des devises retirées/exclues du feed Fawaz Forex. | Propre |
-| `utils/marketHelpers.js` | ~~supprimé~~ | ~~Normalisation timestamps + détection données périmées~~ — dead code retiré le 8 mars 2026 (jamais importé). | ~~Dead code~~ |
 
 ### 2.11 API routes Next.js (MoonPay)
 
@@ -326,7 +323,7 @@ xcannes-dex/
 │   │   ├── components/wallet/    # 50+ composants wallet
 │   │   │   ├── hooks/            # 26 hooks spécialisés
 │   │   │   ├── components/       # 11 sous-composants
-│   │   │   ├── modals/           # 13 modals
+│   │   │   ├── modals/           # 12 modals
 │   │   │   ├── statements/       # 8 fichiers statements
 │   │   │   ├── desktop/          # Wrapper desktop
 │   │   │   └── mobile/           # Wrapper mobile
@@ -417,9 +414,11 @@ xcannes-dex/
 
 #### Activation
 
-1. Un wallet XRPL vide a besoin de 1 XRP de réserve (option bundle à 1.40 XRP incluant la trustline RLUSD)
-2. L'ActivationModal propose 3 options : MoonPay, envoi depuis un autre wallet, demande à un tiers
-3. Une fois le montant reçu, la trustline RLUSD est automatiquement installée
+1. Le `WalletSetupDropdown` (sous le solde dans le header) guide l'utilisateur en 2 étapes :
+   - **Step 1** — Obtenir ≥ 1 XRP (3 options : tiers, self-send, MoonPay)
+   - **Step 2** — Choisir un nom de wallet + devise préférée → valider déclenche le TrustSet RLUSD avec memo `wallet_label`
+2. Le dropdown disparaît automatiquement une fois les 2 étapes complétées
+3. Aucun message d'activation n'apparaît dans les lignes de devises (TokenRow)
 
 #### Relevés
 
@@ -459,7 +458,7 @@ components/wallet/
 ├── walletDashboardConfig.js     # OK
 ├── hooks/                       # 26 hooks 
 ├── components/                  # 11 UI
-├── modals/                      # 13 modals
+├── modals/                      # 12 modals
 ├── statements/                  # 8 statements
 ├── desktop/                     # OK
 └── mobile/                      # OK

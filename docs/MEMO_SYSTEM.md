@@ -26,8 +26,8 @@ Déclenché lors de l'activation initiale ou du renommage du wallet.
 
 - **Transaction** : self-payment de 1 drop XRP (ou TrustSet RLUSD)
 - **Coût** : quasi nul (frais réseau XRPL uniquement)
-- **Sur TrustSet RLUSD** : lors de l'activation initiale via `WalletRlusdSetupModal`, le `wallet_label` est attaché directement au memo de la transaction TrustSet. Cela permet au système de détecter le nom du wallet dès l'activation de la trustline, sans transaction supplémentaire.
-- **Fichiers** : `useWalletLabel.js`, `WalletDashboard.jsx`, `WalletRlusdSetupModal.jsx`
+- **Sur TrustSet RLUSD** : lors de l'activation initiale via le `WalletSetupDropdown` (Step 2), le `wallet_label` est attaché directement au memo de la transaction TrustSet. Cela permet au système de détecter le nom du wallet dès l'activation de la trustline, sans transaction supplémentaire.
+- **Fichiers** : `useWalletLabel.js`, `WalletDashboard.jsx`, `WalletSetupDropdown.jsx`
 
 ### 2. `currency_line` — Activation d'une devise (legacy)
 
