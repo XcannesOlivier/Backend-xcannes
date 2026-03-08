@@ -1,7 +1,7 @@
 {
   "name": "xcannes-dex",
   "version": "1.0.0",
-  "description": "Services XRPL pour XCANNES - Capture orderbooks et trades en temps réel",
+  "description": "Services XRPL pour XCANNES — Wallet non-custodial avec conversion FX",
   "main": "ecosystem.config.js",
   "engines": {
     "node": ">=18"

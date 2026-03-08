@@ -3,8 +3,6 @@
  * for wallet routes.
  */
 
-const settings = require('../../config/settings.json');
-
 // ─── Environment helpers ─────────────────────────────────────────────────────
 
 function resolveIntEnv(name, fallback) {
@@ -30,11 +28,7 @@ const MOONPAY_TAG_RLUSD = Number.isFinite(Number.parseInt(MOONPAY_TAG_RLUSD_RAW,
   ? Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10)
   : 590;
 
-const DEFAULT_RLUSD_ISSUER =
-  (settings.pairs || []).find((p) => p.base === 'RLUSD' && (p.issuer || p.baseIssuer))?.issuer ||
-  (settings.pairs || []).find((p) => p.base === 'RLUSD' && (p.issuer || p.baseIssuer))?.baseIssuer ||
-  'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
-const RLUSD_ISSUER = process.env.RLUSD_ISSUER || DEFAULT_RLUSD_ISSUER;
+const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 
 const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
 const WALLET_ADDRESSES_INACTIVE_TTL_MS = resolveTtlEnv(

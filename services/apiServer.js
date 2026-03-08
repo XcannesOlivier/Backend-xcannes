@@ -13,7 +13,6 @@ const {
   isOriginAllowed: isOriginAllowedByPolicy,
   DEFAULT_LOCAL_DEV_ORIGINS,
 } = require('../utils/originPolicy');
-const settings = require('../config/settings.json');
 
 // ─── Wallet route modules ────────────────────────────────────────────────────
 const walletRoutes = require('./routes/walletRoutes');
@@ -376,19 +375,7 @@ app.get('/health', async (_req, res) => {
     timestamp: new Date().toISOString(),
     services: {
       xrpl: 'connected',
-      pairs: settings.pairs.length,
     },
-  });
-});
-
-app.get('/pairs', async (_req, res) => {
-  res.json({
-    pairs: settings.pairs.map(p => ({
-      base: p.base,
-      counter: p.counter,
-      issuer: p.issuer,
-      counterIssuer: p.counterIssuer,
-    })),
   });
 });
 
@@ -417,7 +404,6 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`✅ API Server lancé sur http://0.0.0.0:${PORT}`);
   console.log(`📡 Routes disponibles :`);
   console.log(`   GET /health`);
-  console.log(`   GET /pairs`);
   console.log(`   GET /wallet/balance?address=rXXXX`);
   console.log(`   POST /wallet-relay/challenge`);
   console.log(`   GET /wallet-relay/status/:id`);

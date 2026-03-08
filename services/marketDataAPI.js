@@ -440,12 +440,11 @@ const server = createMarketDataServer();
 
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`✅ Market Data API lancée sur http://0.0.0.0:${PORT}`);
+    console.log(`✅ Market Data API (FX Fawaz) lancée sur http://0.0.0.0:${PORT}`);
     console.log(`📡 Endpoints disponibles :`);
-    console.log(`   GET /api/v1/markets`);
-    console.log(`   GET /api/v1/markets/all`);
-    console.log(`   GET /api/v1/ticker?pair=RLUSD_XRP`);
-    console.log(`📦 Endpoints MongoDB (nouveaux) :`);
+    console.log(`   GET /api/v1/fx/currencies`);
+    console.log(`   GET /api/v1/fx/rate?base=EUR&quote=USD`);
+    console.log(`   GET /api/v1/fx/eod?base=EUR&quote=USD&days=365`);
   });
 
   process.on('SIGINT', () => {

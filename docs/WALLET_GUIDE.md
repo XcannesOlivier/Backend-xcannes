@@ -21,7 +21,7 @@
 
 ### Objectif
 
-XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized Exchange). Il permet de gérer des actifs sur le ledger XRP — principalement du **XRP natif** et du **RLUSD** (stablecoin Ripple) — tout en offrant un système de **lignes de devises** (currency lines) qui permet de voir et manipuler ses RLUSD comme des devises fiat (EUR, GBP, JPY, etc.) grâce à un mécanisme d'allocation interne.
+XCANNES est un **wallet XRPL non-custodial** avec conversion FX intégrée. Il permet de gérer des actifs sur le ledger XRP — principalement du **XRP natif** et du **RLUSD** (stablecoin Ripple) — tout en offrant un système de **lignes de devises** (currency lines) qui permet de voir et manipuler ses RLUSD comme des devises fiat (EUR, GBP, JPY, etc.) grâce à un mécanisme d'allocation interne.
 
 ### Fonctionnalités principales
 
@@ -74,10 +74,10 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 │  /wallet-relay/* │     │ (prix, transactions)│
 │  /api/v1/fx/*    │     └─────────────────────┘
 │  /health         │
-│  /pairs          │     ┌─────────────────────┐
-└──────────────────┘     │ Market Data :3003   │
-          │              │ Orderbooks, trades  │
-          ▼              └─────────────────────┘
+└──────────────────┘     ┌─────────────────────┐
+          │              │ FX Data API :3003   │
+          ▼              │ Taux Fawaz Forex    │
+┌──────────────────┐     └─────────────────────┘
 ┌──────────────────┐     ┌─────────────────────┐
 │ XRPL Mainnet     │     │ Fawaz Forex Feed    │
 │ (xrpl npm)       │     │ Taux de change EOD  │
@@ -247,7 +247,7 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 | `walletStatement.js` | 147 | Construction du relevé (movements, balances, mois). | Propre |
 | `walletCurrencyLines.js` | 59 | Extraction balance RLUSD + summary currency lines. | Propre |
 | `xrplPayments.js` | 131 | Soumission de transactions signées au XRPL. | Propre |
-| `marketDataHelpers.js` | 50 | Helpers pour résoudre les paires de trading (`findPair`, `resolveSymbol`). | Propre |
+| `marketDataHelpers.js` | ~~supprimé~~ | ~~Helpers paires de trading~~ — vestige DEX retiré le 8 mars 2026. | ~~Dead code~~ |
 
 ### 2.10 Backend utils
 
@@ -280,14 +280,14 @@ XCANNES est un **wallet XRPL non-custodial** intégré à un DEX (Decentralized 
 
 ```
 xcannes-dex/
-├── config/settings.json          # Paires de trading et config
+├── config/settings.json          # Configuration générale + issuer RLUSD
 ├── ecosystem.config.js           # PM2 — 6 services en production
 │
 ├── services/                     # Backend Node.js/Express
 │   ├── apiServer.js              # Serveur principal :3001
 │   ├── websocketEnhanced.js      # WebSocket :3002
-│   ├── marketDataAPI.js          # Market Data :3003
-│   ├── marketDataHelpers.js      # Helpers paires de trading
+│   ├── marketDataAPI.js          # FX Data API :3003 (taux Fawaz)
+│   ├── marketDataHelpers.js      # ⛔ Supprimé (vestige DEX)
 │   ├── fawazForexFeed.js         # Feed taux Forex
 │   ├── xrplClient.js             # Client XRPL
 │   ├── xrplPayments.js           # Soumission transactions
@@ -345,7 +345,7 @@ xcannes-dex/
 |---|---|---|---|
 | `xcannes-api` | 3001 | `services/apiServer.js` | Serveur REST principal |
 | `xcannes-websocket` | 3002 | `services/websocketEnhanced.js` | WebSocket temps réel |
-| `xcannes-market-data` | 3003 | `services/marketDataAPI.js` | Données de marché |
+| `xcannes-market-data` | 3003 | `services/marketDataAPI.js` | API taux de change FX (Fawaz) |
 | `xcannes-fawaz-forex` | — | `services/fawazForexFeed.js` | Taux de change Fawaz |
 | `moonpay-service` | 3010 | `moonpay-service/server.js` | Intégration MoonPay |
 | `xcannes-frontend` | 2500 | `Xcannes-/npm start` | Frontend Next.js |
@@ -534,131 +534,6 @@ components/wallet/
 - **Sessions éphémères** : chaque connexion crée un challenge unique avec une durée de vie limitée
 
 ---
-
-## 9. Audit Wallet — Code mort, dupliqué et illogique
-
-> Audit réalisé le 7 mars 2026 — ~7 100 lignes analysées dans 24 fichiers (frontend + backend).
-
-### 9.1 Code mort
-
-#### 9.1.1 — ~~Hook `useIsDesktop` jamais importé~~ ❌ ERREUR D'AUDIT
-`Xcannes-/src/components/wallet/hooks/useIsDesktop.js` — **Faux positif**. Le hook est importé par `WalletDashboardReceiveModal.jsx` et `WalletDashboardSwapModal.jsx` (import relatif `../hooks/useIsDesktop`). Le grep initial n'avait pas capté ces imports. Fichier supprimé par erreur le 7 mars 2026, recréé immédiatement. **Le hook est actif et nécessaire.**
-
-#### 9.1.2 — 7 re-exports morts dans `walletHelpers.js`
-`services/routes/walletHelpers.js` re-exporte des symboles que **personne n'importe via ce module** :
-
-| Re-export mort | Raison |
-|---|---|
-| `resolveIntEnv` | Importé directement depuis `walletConstants` par les consommateurs |
-| `resolveTtlEnv` | Utilisé seulement en interne dans `walletConstants` |
-| `WALLET_ADDRESSES_COLLECTION` | Importé directement depuis `walletConstants` |
-| `WALLET_ADDRESSES_INACTIVE_TTL_MS` | Idem |
-| `createRateLimiter` | Utilisé seulement dans `walletRateLimiters.js` |
-| `buildStatementMonths` | Utilisé seulement dans `walletReplayHelpers.js` |
-| `collectExternalCurrencyMovements` | Idem |
-
-#### 9.1.3 — `TOKEN_ICONS` : entrées inatteignables
-Dans `walletDashboardConfig.js`, les entrées `BTC`, `ETH`, `USDT`, `USDC` de `TOKEN_ICONS` ne seront **jamais atteintes** car `WALLET_ACCEPTED_TOKENS` ne contient que `"RLUSD"` et le filtre `isAcceptedOnChainToken` exclut tout autre token.
-
----
-
-### 9.2 Code dupliqué
-
-#### 9.2.1 — **CRITIQUE** : `walletDashboardConfig.js` ≈ `demoWalletDashboardConfig.js`
-Ces deux fichiers sont des **copies quasi-identiques** (~128 vs ~155 lignes) :
-
-| Élément dupliqué | Wallet réel | Démo |
-|---|---|---|
-| `CURRENCY_FLAG_OVERRIDES` | ✅ identique | ✅ identique |
-| `USD_STABLECOINS` | ✅ identique | ✅ identique |
-| `CURRENCY_LINE_ORDER` | ✅ identique (nommé différemment) | ✅ identique |
-| `CURRENCY_SYMBOL_OVERRIDES` | ✅ identique | ✅ identique |
-| `getDisplayCurrencyCode()` | ✅ identique | ✅ identique |
-| `getCurrencySymbol()` | ✅ identique | ✅ identique (exportée dans demo, privée dans wallet) |
-| `formatAmountWithSymbol()` | ✅ identique | ✅ identique |
-| `countryCodeToFlag()` | ✅ identique | ✅ identique |
-| `getCurrencyFlag()` | ✅ identique | ✅ identique |
-
-**Solution** : Extraire un module partagé `walletConfigShared.js` et importer dans les deux.
-
-#### 9.2.2 — **CRITIQUE** : `walletSpread.js` ≈ `demoWalletSpread.js`
-`Xcannes-/src/utils/walletSpread.js` et `demo-wallet/utils/demoWalletSpread.js` partagent `computeSpreadQuote` et `isFxConversion` copiés-collés, **avec une divergence dangereuse** (voir §9.3.1).
-
-#### 9.2.3 — ~~Détection mobile : 3 implémentations~~ ✅ RÉSOLU
-Factorisé le 7 mars 2026 :
-- Créé `utils/deviceDetect.js` avec `isMobileDevice()` (source unique)
-- `NativeWalletContext.js` → importe depuis `deviceDetect.js` (inline supprimé)
-- `WalletConnectScreen.jsx` → `useIsMobile()` délègue à `isMobileDevice()` (dupliqué supprimé)
-- `useIsDesktop.js` → supprimé (dead code, voir §9.1.1)
-
-#### 9.2.4 — `normalizeCurrencyCode` : 2 versions incompatibles
-| Fichier | Comportement |
-|---|---|
-| `utils/currency.js` | `trim().toUpperCase()` — pas de décodage hex |
-| `walletHelpers.js` | Détecte les codes hex 40 chars et les décode |
-
-Le frontend utilise la version simple, le backend la version hex-aware. Un code hex passé côté frontend ne sera **pas décodé**.
-
----
-
-### 9.3 Code illogique / incohérent
-
-#### 9.3.1 — **BUG** : `isFxConversion` divergente dans la démo
-Dans `walletSpread.js` (réel) :
-```js
-if (b === "XRP" || b === "RLUSD" || q === "XRP" || q === "RLUSD") return false;
-```
-Dans `demoWalletSpread.js` (démo) : **cette ligne est absente**. Résultat : la démo applique un spread FX de 1% sur des conversions `XRP→RLUSD` qui ne devraient **pas** être considérées FX.
-
-#### 9.3.2 — `touchWalletAddressIfAuthenticated` : nom trompeur
-`walletDbHelpers.js` :
-```js
-async function touchWalletAddressIfAuthenticated(req, walletDb, address) {
-  await touchWalletAddress(walletDb, address);  // req jamais utilisé
-  return true;                                   // toujours true
-}
-```
-Le paramètre `req` est accepté mais **ignoré**. Aucune vérification d'authentification. Le nom donne une **fausse impression de sécurité**.
-
-#### 9.3.3 — `requireWalletOwner` ne vérifie pas la propriété
-`walletDbHelpers.js` vérifie seulement que l'adresse commence par `r` et fait 25+ chars. **Aucune preuve de propriété** (signature, session, token). Le nom de la fonction est mensonger.
-
-#### 9.3.4 — `eslint-disable` multiples dans `NativeWalletContext.js`
-3 `eslint-disable-next-line react-hooks/exhaustive-deps` sur `connect` et `signTransaction`. Les dépendances sont stables, mais le pattern cache un risque de stale closure si le code évolue.
-
-#### 9.3.5 — Scroll lock conditionnel complexe et fragile
-`WalletDashboard.jsx` — La logique `shouldLockBodyScroll` enchaîne 8 conditions booléennes avec des exceptions imbriquées. Toute nouvelle modale devra y ajouter manuellement son cas.
-
-#### 9.3.6 — `displayTokens` inclut uniquement XRP manuellement
-`WalletDashboard.jsx` :
-```js
-const displayTokens = useMemo(
-  () => [{ key: "XRP", currency: "XRP", issuer: "Native", value: xrpAmount }],
-  [xrpAmount],
-);
-```
-Le tableau `baseTokens` (RLUSD filtré) n'est **jamais ajouté** à `displayTokens`. Si un autre token est ajouté à `WALLET_ACCEPTED_TOKENS`, il ne sera pas affiché.
-
----
-
-### 9.4 Tableau récapitulatif
-
-| # | Type | Sévérité | Fichier | Description |
-|---|---|---|---|---|
-| 1 | ~~**Mort**~~ | ~~Faible~~ | ~~`useIsDesktop.js`~~ | ❌ Faux positif — utilisé par ReceiveModal + SwapModal |
-| 2 | **Mort** | Faible | `walletHelpers.js` | 7 re-exports inutilisés |
-| 3 | **Mort** | Faible | `walletDashboardConfig.js` | Entrées TOKEN_ICONS inatteignables |
-| 4 | **Dupliqué** | Haute | `walletDashboardConfig` ↔ `demoWalletDashboardConfig` | ~120 lignes copiées |
-| 5 | **Dupliqué** | Haute | `walletSpread` ↔ `demoWalletSpread` | Spread calculé en double + divergence |
-| 6 | ~~**Dupliqué**~~ | ~~Moyenne~~ | ~~`isMobileDevice` ↔ `useIsMobile`~~ | ✅ Factorisé dans `deviceDetect.js` le 7 mars 2026 |
-| 7 | **Dupliqué** | Haute | `normalizeCurrencyCode` ×2 | Versions incompatibles frontend/backend |
-| 8 | **Bug** | **Haute** | `demoWalletSpread.js` | FX spread appliqué sur XRP/RLUSD |
-| 9 | **Illogique** | Moyenne | `touchWalletAddressIfAuthenticated` | Nom mensonger, pas d'auth |
-| 10 | **Illogique** | Moyenne | `requireWalletOwner` | Pas de vérification de propriété |
-| 11 | **Illogique** | Faible | `WalletDashboard.jsx` | `displayTokens` hardcodé XRP seul |
-| 12 | **Illogique** | Faible | `WalletDashboard.jsx` | Scroll lock à 8 conditions |
-
-
 
 
 
