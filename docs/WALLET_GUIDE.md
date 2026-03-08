@@ -261,7 +261,7 @@ XCANNES est un **wallet XRPL non-custodial** avec conversion FX intégrée. Il p
 | `utils/memoMetrics.js` | 52 | Métriques memos (comptage, catégorisation). | Propre |
 | `utils/originPolicy.js` | 71 | CORS policy. | Propre |
 | `utils/fawazExcludedCurrencies.js` | 20 | Liste des devises retirées/exclues du feed Fawaz Forex. | Propre |
-| `utils/marketHelpers.js` | 41 | Normalisation timestamps + détection données périmées (`buildStaleMeta`). | Propre |
+| `utils/marketHelpers.js` | ~~supprimé~~ | ~~Normalisation timestamps + détection données périmées~~ — dead code retiré le 8 mars 2026 (jamais importé). | ~~Dead code~~ |
 
 ### 2.11 API routes Next.js (MoonPay)
 
@@ -287,7 +287,6 @@ xcannes-dex/
 │   ├── apiServer.js              # Serveur principal :3001
 │   ├── websocketEnhanced.js      # WebSocket :3002
 │   ├── marketDataAPI.js          # FX Data API :3003 (taux Fawaz)
-│   ├── marketDataHelpers.js      # ⛔ Supprimé (vestige DEX)
 │   ├── fawazForexFeed.js         # Feed taux Forex
 │   ├── xrplClient.js             # Client XRPL
 │   ├── xrplPayments.js           # Soumission transactions
@@ -314,8 +313,7 @@ xcannes-dex/
 │   ├── xcannesMemoSchemas.js     # Schémas memo (copie backend)
 │   ├── memoMetrics.js            # Métriques memos
 │   ├── originPolicy.js           # CORS
-│   ├── fawazExcludedCurrencies.js # Devises exclues du feed Fawaz
-│   └── marketHelpers.js          # Helpers timestamps/stale
+│   └── fawazExcludedCurrencies.js # Devises exclues du feed Fawaz
 │
 ├── moonpay-service/              # Service MoonPay dédié :3010
 │
@@ -491,7 +489,7 @@ components/wallet/
    ```
    - API backend sur le port 3001
    - WebSocket sur le port 3002
-   - Market Data sur le port 3003
+   - FX Data API (taux Fawaz) sur le port 3003
    - Fawaz Forex (taux de change)
    - MoonPay sur le port 3010
    - Frontend Next.js sur le port 2500

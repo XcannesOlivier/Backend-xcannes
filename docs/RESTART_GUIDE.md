@@ -49,21 +49,20 @@ A faire apres:
 
 ---
 
-## 5) Redemarrer Market Data API
+## 5) Redemarrer FX Data API (taux Fawaz)
 
 ```bash
 pm2 restart xcannes-market-data --update-env
 ```
 
 A faire apres:
-- mise a jour du service market data
+- mise a jour du service FX data (taux de change Fawaz)
 
 ---
 
-## 6) Redemarrer feeds ticker/Forex
+## 6) Redemarrer le feed Fawaz Forex
 
 ```bash
-pm2 restart xcannes-ticker --update-env
 pm2 restart xcannes-fawaz-forex --update-env
 ```
 

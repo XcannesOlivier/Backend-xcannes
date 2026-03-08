@@ -448,9 +448,9 @@ if (require.main === module) {
   });
 
   process.on('SIGINT', () => {
-    console.log('\n🛑 Arrêt de Market Data API...');
+    console.log('\n🛑 Arrêt de FX Data API...');
     server.close(() => {
-      console.log('✅ Market Data API arrêtée');
+      console.log('✅ FX Data API arrêtée');
       process.exit(0);
     });
   });

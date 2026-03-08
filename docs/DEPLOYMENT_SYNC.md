@@ -16,7 +16,7 @@ Composants principaux et ports:
 - Frontend Next.js: `Xcannes-` (port 2500 en prod PM2)
 - API principale (Express): `services/apiServer.js` (port 3001)
 - WebSocket temps reel: `services/websocketEnhanced.js` (port 3002)
-- Market data API: `services/marketDataAPI.js` (port 3003)
+- FX Data API (taux Fawaz): `services/marketDataAPI.js` (port 3003)
 - Moonpay service: `moonpay-service/server.js` (port 3010)
 
 Orchestration serveur:
@@ -24,7 +24,7 @@ Orchestration serveur:
 
 Flux principal:
 - Frontend -> API REST: `/api/v1/*` sur le backend (port 3001)
-- Backend API -> Market Data API: proxy interne vers `MARKET_DATA_BASE_URL` (port 3003)
+- Backend API -> FX Data API: proxy interne vers `MARKET_DATA_BASE_URL` / `FX_DATA_BASE_URL` (port 3003)
 - Frontend -> WebSocket: direct sur le backend (port 3002)
 - Frontend (Next.js API routes) -> Moonpay service (port 3010)
 - Frontend -> Memo schemas: `GET /wallet/memo-schemas`
@@ -125,7 +125,7 @@ Backend (VPS):
 ## 8) Verifications finales
 
 - `GET https://api.xcannes.com/health` -> status ok
-- `GET https://api.xcannes.com/api/v1/markets`
+- `GET https://api.xcannes.com/api/v1/fx/currencies`
 - WSS OK: `wss://ws.xcannes.com`
 - `GET https://api.xcannes.com/wallet/memo-schemas`
 - Pas d erreurs CORS dans la console
@@ -133,7 +133,7 @@ Backend (VPS):
 ## 9) Fichiers de reference
 
 - Backend services: `services/apiServer.js`, `services/websocketEnhanced.js`
-- Market data: `services/marketDataAPI.js`
+- FX Data API: `services/marketDataAPI.js`
 - Orchestration: `ecosystem.config.js`
 - Backend env: `.env` / `.env.example`
 - Frontend env: `Xcannes-/.env.local.example`

@@ -49,13 +49,14 @@ function resolveIntEnv(name, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-const MARKET_DATA_BASE_URL = process.env.MARKET_DATA_BASE_URL || 'http://127.0.0.1:3003';
-const MARKET_DATA_TIMEOUT_MS = resolveIntEnv('MARKET_DATA_TIMEOUT_MS', 8000);
-const MARKET_DATA_RETRIES = resolveIntEnv('MARKET_DATA_RETRIES', 1);
-const MARKET_DATA_BACKOFF_MS = resolveIntEnv('MARKET_DATA_BACKOFF_MS', 300);
-const MARKET_DATA_CIRCUIT_FAILURES = resolveIntEnv('MARKET_DATA_CIRCUIT_FAILURES', 5);
-const MARKET_DATA_CIRCUIT_COOLDOWN_MS = resolveIntEnv('MARKET_DATA_CIRCUIT_COOLDOWN_MS', 30_000);
-const MARKET_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY = resolveIntEnv(
+// FX Data API (Fawaz taux de change EOD) — port 3003
+const FX_DATA_BASE_URL = process.env.MARKET_DATA_BASE_URL || process.env.FX_DATA_BASE_URL || 'http://127.0.0.1:3003';
+const FX_DATA_TIMEOUT_MS = resolveIntEnv('MARKET_DATA_TIMEOUT_MS', 8000);
+const FX_DATA_RETRIES = resolveIntEnv('MARKET_DATA_RETRIES', 1);
+const FX_DATA_BACKOFF_MS = resolveIntEnv('MARKET_DATA_BACKOFF_MS', 300);
+const FX_DATA_CIRCUIT_FAILURES = resolveIntEnv('MARKET_DATA_CIRCUIT_FAILURES', 5);
+const FX_DATA_CIRCUIT_COOLDOWN_MS = resolveIntEnv('MARKET_DATA_CIRCUIT_COOLDOWN_MS', 30_000);
+const FX_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY = resolveIntEnv(
   'MARKET_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY',
   1
 );
@@ -66,9 +67,9 @@ function sleep(ms) {
 
 async function fetchWithTimeoutAndRetry(url, baseOptions, config = {}) {
   const {
-    timeoutMs = MARKET_DATA_TIMEOUT_MS,
-    retries = MARKET_DATA_RETRIES,
-    backoffBaseMs = MARKET_DATA_BACKOFF_MS,
+    timeoutMs = FX_DATA_TIMEOUT_MS,
+    retries = FX_DATA_RETRIES,
+    backoffBaseMs = FX_DATA_BACKOFF_MS,
     retryStatusCodes = [502, 503, 504],
   } = config;
 
@@ -121,7 +122,7 @@ function createCircuitBreaker({ failureThreshold, cooldownMs, halfOpenMaxInFligh
         failureCount = 0;
         halfOpenInFlight = 0;
       } else {
-        const error = new Error('Market data service temporarily unavailable (circuit open)');
+        const error = new Error('FX data service temporarily unavailable (circuit open)');
         error.code = 'CIRCUIT_OPEN';
         error.status = 503;
         error.retryAfter = retryAfterSeconds();
@@ -130,7 +131,7 @@ function createCircuitBreaker({ failureThreshold, cooldownMs, halfOpenMaxInFligh
     }
 
     if (state === 'HALF_OPEN' && halfOpenInFlight >= halfOpenMaxInFlight) {
-      const error = new Error('Market data service recovering (circuit half-open)');
+      const error = new Error('FX data service recovering (circuit half-open)');
       error.code = 'CIRCUIT_HALF_OPEN';
       error.status = 503;
       error.retryAfter = retryAfterSeconds();
@@ -167,10 +168,10 @@ function createCircuitBreaker({ failureThreshold, cooldownMs, halfOpenMaxInFligh
   };
 }
 
-const marketDataCircuitBreaker = createCircuitBreaker({
-  failureThreshold: MARKET_DATA_CIRCUIT_FAILURES,
-  cooldownMs: MARKET_DATA_CIRCUIT_COOLDOWN_MS,
-  halfOpenMaxInFlight: MARKET_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY,
+const fxDataCircuitBreaker = createCircuitBreaker({
+  failureThreshold: FX_DATA_CIRCUIT_FAILURES,
+  cooldownMs: FX_DATA_CIRCUIT_COOLDOWN_MS,
+  halfOpenMaxInFlight: FX_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY,
 });
 
 const PROXIED_HEADER_BLACKLIST = new Set([
@@ -283,7 +284,7 @@ console.log('✅ Wallet PWA servi sur /wallet-app');
 
 app.use('/api/v1', async (req, res, next) => {
   try {
-    const targetUrl = `${MARKET_DATA_BASE_URL}${req.originalUrl}`;
+    const targetUrl = `${FX_DATA_BASE_URL}${req.originalUrl}`;
 
     const headers = {
       'Content-Type': 'application/json',
@@ -300,24 +301,24 @@ app.use('/api/v1', async (req, res, next) => {
 
     let releaseCircuit;
     try {
-      releaseCircuit = marketDataCircuitBreaker.beforeRequest();
+      releaseCircuit = fxDataCircuitBreaker.beforeRequest();
     } catch (error) {
-      const retryAfter = error.retryAfter || marketDataCircuitBreaker.retryAfterSeconds();
+      const retryAfter = error.retryAfter || fxDataCircuitBreaker.retryAfterSeconds();
       return res
         .status(error.status || 503)
-        .json({ error: 'Market data unavailable', message: error.message, retryAfter });
+        .json({ error: 'FX data unavailable', message: error.message, retryAfter });
     }
 
     let circuitMarked = false;
     const markSuccess = () => {
       if (!circuitMarked) {
-        marketDataCircuitBreaker.onSuccess();
+        fxDataCircuitBreaker.onSuccess();
         circuitMarked = true;
       }
     };
     const markFailure = () => {
       if (!circuitMarked) {
-        marketDataCircuitBreaker.onFailure();
+        fxDataCircuitBreaker.onFailure();
         circuitMarked = true;
       }
     };
@@ -343,18 +344,18 @@ app.use('/api/v1', async (req, res, next) => {
     } catch (error) {
       markFailure();
 
-      const retryAfter = marketDataCircuitBreaker.retryAfterSeconds() || undefined;
+      const retryAfter = fxDataCircuitBreaker.retryAfterSeconds() || undefined;
       if (error.name === 'AbortError') {
         return res.status(504).json({
-          error: 'Market data timeout',
-          message: 'Upstream market-data request timed out',
+          error: 'FX data timeout',
+          message: 'Upstream FX data request timed out',
           retryAfter,
         });
       }
 
       console.error('❌ Proxy /api/v1 erreur', error);
       return res.status(502).json({
-        error: 'Market data request failed',
+        error: 'FX data request failed',
         message: error.message,
         retryAfter,
       });

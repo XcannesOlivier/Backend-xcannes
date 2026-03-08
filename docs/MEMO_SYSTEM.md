@@ -322,11 +322,12 @@ Le système de relevés (`walletStatement.js`) construit un historique par devis
 Lors de la création d'un memo `conversion` ou `payreq`, le taux FX est résolu en cascade :
 
 ```
-1. Fawaz FX EOD       ← taux de clôture journalier (référence)
-2. XRPL Ticker        ← orderbook on-chain (dernier recours)
+1. Fawaz FX EOD       ← taux de clôture journalier (source unique)
 ```
 
 Le taux et sa source sont enregistrés dans le memo (`fxRate`, `fxSource`) pour traçabilité.
+
+> Note : La résolution "XRPL Ticker" (orderbook on-chain) n'est pas implémentée. Seul Fawaz EOD est utilisé.
 
 ---
 
