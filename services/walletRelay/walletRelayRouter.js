@@ -440,6 +440,7 @@ router.post('/submit-blob', async (req, res) => {
     }
   } catch (decodeErr) {
     console.error('[wallet-relay] submit-blob decode error:', decodeErr);
+    return res.status(400).json({ error: 'Unable to decode tx_blob' });
   }
 
   // Submit to XRPL

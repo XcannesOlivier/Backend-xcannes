@@ -126,19 +126,28 @@ function buildReplayMeta({
   };
 }
 
-// ─── Memo-transaction collection ─────────────────────────────────────────────
+// ─── Generic XRPL account_tx pagination ──────────────────────────────────────
 
-async function collectRlusdMemoTransactions({
-  address,
+/**
+ * Generic paginator for XRPL `account_tx` results.
+ * Centralises limit/maxPages clamping, marker handling, and the
+ * while-loop skeleton shared by every collector function.
+ *
+ * @param {string} address  XRPL account address.
+ * @param {object} opts
+ * @param {function} opts.onEntries  (entries, { remaining }) =>
+ *   { items: any[], stopEarly: boolean }
+ * @returns {{ collected, pagesUsed, nextMarker, safeLimit, safeMaxPages }}
+ */
+async function paginateAccountTx(address, {
   limit,
-  marker,
   maxPages,
-  sinceDate,
+  marker,
   fallbackLimit = 200,
   fallbackMaxPages = 5,
   maxLimit = 1000,
   maxPageLimit = 10,
-  includeRaw = false,
+  onEntries,
 } = {}) {
   const parsedLimit = Number.parseInt(limit, 10);
   const safeLimit = Number.isFinite(parsedLimit)
@@ -168,111 +177,145 @@ async function collectRlusdMemoTransactions({
       forward: false,
     });
 
-    const txs = Array.isArray(response?.result?.transactions)
+    const entries = Array.isArray(response?.result?.transactions)
       ? response.result.transactions
       : [];
 
-    for (const entry of txs) {
-      const tx = entry?.tx || entry?.tx_json || {};
-      const meta = entry?.meta || null;
-
-      // ── TrustSet with XCANNES memo (wallet_label at activation) ──────
-      if (tx.TransactionType === 'TrustSet') {
-        const memos = Array.isArray(tx.Memos) ? tx.Memos : [];
-        const memoEntries = extractXcannesMemoEntries(memos, { allowLegacySchema: true });
-        const hasWalletLabelMemo = memoEntries.some((m) => m?.type === 'wallet_label');
-        if (hasWalletLabelMemo) {
-          const result = String(meta?.TransactionResult || '').trim();
-          if (!result || result === 'tesSUCCESS') {
-            const txHash = String(tx.hash || '').trim();
-            const ledgerIndex = Number.parseInt(tx.ledger_index, 10);
-            const createdAt = xrplDateToJsDate(tx.date) || null;
-            if (sinceDate && createdAt && createdAt < sinceDate) {
-              stopEarly = true;
-              break;
-            }
-            collected.push({
-              txHash,
-              ledgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
-              memos,
-              direction: null,
-              createdAt,
-              amountRlusd: 0,
-              destinationTag: null,
-              moonpayTag: false,
-              ...(includeRaw ? { rawTx: tx, rawMeta: meta } : {}),
-            });
-            if (collected.length >= safeLimit) break;
-          }
-        }
-        continue;
-      }
-
-      // ── Payment transactions (existing logic) ────────────────────────
-      const payment = parsePaymentForAddress(entry, address);
-      if (!payment) continue;
-      const createdAt = payment.createdAt instanceof Date
-        ? payment.createdAt
-        : payment.createdAt
-        ? new Date(payment.createdAt)
-        : null;
-      if (sinceDate && createdAt && createdAt < sinceDate) {
-        stopEarly = true;
-        break;
-      }
-      const memoEntries = extractXcannesMemoEntries(payment.memos, { allowLegacySchema: true });
-      const hasMemos = Array.isArray(payment.memos) && payment.memos.length > 0;
-      const hasCurrencyLineMemo = memoEntries.some((memoEntry) => memoEntry?.type === 'currency_line');
-      const hasMoonpayTag =
-        Number.isFinite(MOONPAY_TAG_RLUSD) &&
-        Number.isFinite(payment.destinationTag) &&
-        payment.destinationTag === MOONPAY_TAG_RLUSD;
-
-      const isRlusdPayment =
-        payment.currencyCode === 'RLUSD' &&
-        (!RLUSD_ISSUER || payment.issuer === RLUSD_ISSUER);
-      if (!isRlusdPayment && !hasCurrencyLineMemo) continue;
-      if (isRlusdPayment && !hasMemos && !hasMoonpayTag) continue;
-
-      collected.push({
-        txHash: payment.txHash,
-        ledgerIndex: payment.ledgerIndex,
-        memos: payment.memos,
-        direction: payment.direction,
-        createdAt: payment.createdAt || null,
-        amountRlusd:
-          isRlusdPayment && Number.isFinite(payment.value)
-            ? payment.value
-            : 0,
-        destinationTag: payment.destinationTag ?? null,
-        moonpayTag: hasMoonpayTag,
-        ...(includeRaw
-          ? {
-              rawTx: entry?.tx || null,
-              rawMeta: entry?.meta || null,
-            }
-          : {}),
-      });
-
-      if (collected.length >= safeLimit) break;
+    if (entries.length === 0) {
+      nextMarker = null;
+      break;
     }
+
+    const result = onEntries(entries, { remaining: safeLimit - collected.length });
+
+    if (Array.isArray(result.items)) {
+      for (const item of result.items) {
+        collected.push(item);
+        if (collected.length >= safeLimit) break;
+      }
+    }
+
+    if (result.stopEarly) stopEarly = true;
 
     pagesUsed += 1;
     nextMarker = response?.result?.marker || null;
-    if (stopEarly || !nextMarker || txs.length === 0) break;
+    if (stopEarly || collected.length >= safeLimit || !nextMarker) break;
   }
 
-  if (stopEarly) {
-    nextMarker = null;
-  }
+  if (stopEarly) nextMarker = null;
 
-  return {
-    collected,
-    pagesUsed,
-    nextMarker,
-    safeLimit,
-    safeMaxPages,
-  };
+  return { collected, pagesUsed, nextMarker, safeLimit, safeMaxPages };
+}
+
+// ─── Memo-transaction collection ─────────────────────────────────────────────
+
+async function collectRlusdMemoTransactions({
+  address,
+  limit,
+  marker,
+  maxPages,
+  sinceDate,
+  fallbackLimit = 200,
+  fallbackMaxPages = 5,
+  maxLimit = 1000,
+  maxPageLimit = 10,
+  includeRaw = false,
+} = {}) {
+  return paginateAccountTx(address, {
+    limit, maxPages, marker,
+    fallbackLimit, fallbackMaxPages, maxLimit, maxPageLimit,
+    onEntries(entries, { remaining }) {
+      const items = [];
+      let stopEarly = false;
+
+      for (const entry of entries) {
+        const tx = entry?.tx || entry?.tx_json || {};
+        const meta = entry?.meta || null;
+
+        // ── TrustSet with XCANNES memo (wallet_label at activation) ──────
+        if (tx.TransactionType === 'TrustSet') {
+          const memos = Array.isArray(tx.Memos) ? tx.Memos : [];
+          const memoEntries = extractXcannesMemoEntries(memos, { allowLegacySchema: true });
+          const hasWalletLabelMemo = memoEntries.some((m) => m?.type === 'wallet_label');
+          if (hasWalletLabelMemo) {
+            const result = String(meta?.TransactionResult || '').trim();
+            if (!result || result === 'tesSUCCESS') {
+              const txHash = String(tx.hash || '').trim();
+              const ledgerIndex = Number.parseInt(tx.ledger_index, 10);
+              const createdAt = xrplDateToJsDate(tx.date) || null;
+              if (sinceDate && createdAt && createdAt < sinceDate) {
+                stopEarly = true;
+                break;
+              }
+              items.push({
+                txHash,
+                ledgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
+                memos,
+                direction: null,
+                createdAt,
+                amountRlusd: 0,
+                destinationTag: null,
+                moonpayTag: false,
+                ...(includeRaw ? { rawTx: tx, rawMeta: meta } : {}),
+              });
+              if (items.length >= remaining) break;
+            }
+          }
+          continue;
+        }
+
+        // ── Payment transactions (existing logic) ────────────────────────
+        const payment = parsePaymentForAddress(entry, address);
+        if (!payment) continue;
+        const createdAt = payment.createdAt instanceof Date
+          ? payment.createdAt
+          : payment.createdAt
+          ? new Date(payment.createdAt)
+          : null;
+        if (sinceDate && createdAt && createdAt < sinceDate) {
+          stopEarly = true;
+          break;
+        }
+        const memoEntries = extractXcannesMemoEntries(payment.memos, { allowLegacySchema: true });
+        const hasMemos = Array.isArray(payment.memos) && payment.memos.length > 0;
+        const hasCurrencyLineMemo = memoEntries.some((memoEntry) => memoEntry?.type === 'currency_line');
+        const hasMoonpayTag =
+          Number.isFinite(MOONPAY_TAG_RLUSD) &&
+          Number.isFinite(payment.destinationTag) &&
+          payment.destinationTag === MOONPAY_TAG_RLUSD;
+
+        const isRlusdPayment =
+          payment.currencyCode === 'RLUSD' &&
+          (!RLUSD_ISSUER || payment.issuer === RLUSD_ISSUER);
+        if (!isRlusdPayment && !hasCurrencyLineMemo) continue;
+        if (isRlusdPayment && !hasMemos && !hasMoonpayTag) continue;
+
+        items.push({
+          txHash: payment.txHash,
+          ledgerIndex: payment.ledgerIndex,
+          memos: payment.memos,
+          direction: payment.direction,
+          createdAt: payment.createdAt || null,
+          amountRlusd:
+            isRlusdPayment && Number.isFinite(payment.value)
+              ? payment.value
+              : 0,
+          destinationTag: payment.destinationTag ?? null,
+          moonpayTag: hasMoonpayTag,
+          ...(includeRaw
+            ? {
+                rawTx: entry?.tx || null,
+                rawMeta: entry?.meta || null,
+              }
+            : {}),
+        });
+
+        if (items.length >= remaining) break;
+      }
+
+      return { items, stopEarly };
+    },
+  });
 }
 
 async function collectRlusdMemoTransactionsFull({ address, limit, maxPages, includeRaw = false } = {}) {
@@ -337,154 +380,120 @@ async function collectExternalCurrencyMovements({
   const normalizedCurrency = normalizeCurrencyCode(currencyCode);
   if (!normalizedCurrency) return [];
 
-  const parsedLimit = Number.parseInt(limit, 10);
-  const safeLimit = Number.isFinite(parsedLimit)
-    ? Math.min(Math.max(parsedLimit, 1), maxLimit)
-    : Math.min(Math.max(fallbackLimit, 1), maxLimit);
-
-  const parsedPages = Number.parseInt(maxPages, 10);
-  const safeMaxPages = Number.isFinite(parsedPages)
-    ? Math.min(Math.max(parsedPages, 1), maxPageLimit)
-    : Math.min(Math.max(fallbackMaxPages, 1), maxPageLimit);
-
-  const movements = [];
-  let nextMarker = parseXrplMarkerParam(marker);
-  let pagesUsed = 0;
-  let stopEarly = false;
   let totalFeesDrops = 0;
   let feesFirstDate = null;
   let feesLastDate = null;
   let feesCount = 0;
 
-  while (movements.length < safeLimit && pagesUsed < safeMaxPages) {
-    const pageLimit = Math.min(200, safeLimit - movements.length);
-    const response = await xrplRequestOnServer(XRPL_NETWORK, {
-      command: 'account_tx',
-      account: address,
-      ledger_index_min: -1,
-      ledger_index_max: -1,
-      limit: pageLimit,
-      marker: nextMarker || undefined,
-      binary: false,
-      forward: false,
-    });
+  const { collected: movements } = await paginateAccountTx(address, {
+    limit, maxPages, marker,
+    fallbackLimit, fallbackMaxPages, maxLimit, maxPageLimit,
+    onEntries(entries, { remaining }) {
+      const items = [];
+      let stopEarly = false;
 
-    const entries = Array.isArray(response?.result?.transactions)
-      ? response.result.transactions
-      : [];
-    const responseMarker = response?.result?.marker || null;
+      for (const entry of entries) {
+        const tx = entry?.tx || entry?.tx_json || {};
+        const txType = String(tx.TransactionType || '').trim();
 
-    if (entries.length === 0) {
-      nextMarker = null;
-      break;
-    }
-
-    for (const entry of entries) {
-    const tx = entry?.tx || entry?.tx_json || {};
-      const txType = String(tx.TransactionType || '').trim();
-
-      // Accumulate XRP fees for all validated outgoing transactions
-      if (normalizedCurrency === 'XRP') {
-        const account = String(tx.Account || '').trim();
-        const meta = entry?.meta || null;
-        const txResult = String(meta?.TransactionResult || '').trim();
-        if (account === address && (!txResult || txResult === 'tesSUCCESS')) {
-          const feeDrops = Number.parseInt(tx.Fee, 10);
-          if (Number.isFinite(feeDrops) && feeDrops > 0) {
-            totalFeesDrops += feeDrops;
-            feesCount += 1;
-            const feeDate = xrplDateToJsDate(tx.date) || null;
-            if (feeDate) {
-              if (!feesFirstDate || feeDate < feesFirstDate) feesFirstDate = feeDate;
-              if (!feesLastDate || feeDate > feesLastDate) feesLastDate = feeDate;
+        // Accumulate XRP fees for all validated outgoing transactions
+        if (normalizedCurrency === 'XRP') {
+          const account = String(tx.Account || '').trim();
+          const meta = entry?.meta || null;
+          const txResult = String(meta?.TransactionResult || '').trim();
+          if (account === address && (!txResult || txResult === 'tesSUCCESS')) {
+            const feeDrops = Number.parseInt(tx.Fee, 10);
+            if (Number.isFinite(feeDrops) && feeDrops > 0) {
+              totalFeesDrops += feeDrops;
+              feesCount += 1;
+              const feeDate = xrplDateToJsDate(tx.date) || null;
+              if (feeDate) {
+                if (!feesFirstDate || feeDate < feesFirstDate) feesFirstDate = feeDate;
+                if (!feesLastDate || feeDate > feesLastDate) feesLastDate = feeDate;
+              }
             }
           }
         }
-      }
 
-      if (txType === 'Payment') {
-        const parsed = parsePaymentForAddress(entry, address);
-        if (!parsed || !parsed.validated || !parsed.txHash) continue;
-        if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER })) continue;
-        if (parsed.currencyCode !== normalizedCurrency) continue;
-        if (hasXcannesMemo(parsed.memos) && normalizedCurrency !== 'XRP' && normalizedCurrency !== 'RLUSD') {
-          continue;
-        }
-        if (
-          normalizedCurrency === 'RLUSD' &&
-          Number.isFinite(MOONPAY_TAG_RLUSD) &&
-          Number.isFinite(parsed.destinationTag) &&
-          parsed.destinationTag === MOONPAY_TAG_RLUSD
-        ) {
-          continue;
-        }
+        if (txType === 'Payment') {
+          const parsed = parsePaymentForAddress(entry, address);
+          if (!parsed || !parsed.validated || !parsed.txHash) continue;
+          if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER })) continue;
+          if (parsed.currencyCode !== normalizedCurrency) continue;
+          if (hasXcannesMemo(parsed.memos) && normalizedCurrency !== 'XRP' && normalizedCurrency !== 'RLUSD') {
+            continue;
+          }
+          if (
+            normalizedCurrency === 'RLUSD' &&
+            Number.isFinite(MOONPAY_TAG_RLUSD) &&
+            Number.isFinite(parsed.destinationTag) &&
+            parsed.destinationTag === MOONPAY_TAG_RLUSD
+          ) {
+            continue;
+          }
 
-        const createdAt = parsed.createdAt ? new Date(parsed.createdAt) : null;
-        if (sinceDate && createdAt && createdAt < sinceDate) {
-          stopEarly = true;
-          break;
-        }
-
-        const direction = parsed.direction === 'receive' ? 'receive' : 'send';
-        movements.push({
-          kind: direction === 'receive' ? 'XRPL_PAYMENT_IN' : 'XRPL_PAYMENT_OUT',
-          fromCurrencyCode: direction === 'receive' ? 'EXTERNAL' : normalizedCurrency,
-          toCurrencyCode: direction === 'receive' ? normalizedCurrency : 'EXTERNAL',
-          amountRlusd: Number.isFinite(parsed.value) ? parsed.value : null,
-          createdAt,
-          ledgerIndex: parsed.ledgerIndex,
-          txHash: parsed.txHash,
-          counterparty: parsed.counterparty || null,
-          direction,
-        });
-        if (movements.length >= safeLimit) break;
-        continue;
-      }
-
-      if (txType === 'TrustSet') {
-        if (normalizedCurrency !== 'XRP') continue;
-        const trustlineTargets = [
-          { currencyCode: 'RLUSD', issuer: RLUSD_ISSUER },
-        ];
-
-        for (const target of trustlineTargets) {
-          const trustline = parseTrustlineEvent(entry, {
-            currencyCode: target.currencyCode,
-            issuer: target.issuer,
-          });
-          if (!trustline) continue;
-          const createdAt = trustline.createdAt ? new Date(trustline.createdAt) : null;
+          const createdAt = parsed.createdAt ? new Date(parsed.createdAt) : null;
           if (sinceDate && createdAt && createdAt < sinceDate) {
             stopEarly = true;
             break;
           }
 
-          movements.push({
-            kind: trustline.kind,
-            fromCurrencyCode: normalizedCurrency,
-            toCurrencyCode: normalizedCurrency,
-            trustlineCurrencyCode: trustline.currencyCode,
-            amountRlusd: 0,
+          const direction = parsed.direction === 'receive' ? 'receive' : 'send';
+          items.push({
+            kind: direction === 'receive' ? 'XRPL_PAYMENT_IN' : 'XRPL_PAYMENT_OUT',
+            fromCurrencyCode: direction === 'receive' ? 'EXTERNAL' : normalizedCurrency,
+            toCurrencyCode: direction === 'receive' ? normalizedCurrency : 'EXTERNAL',
+            amountRlusd: Number.isFinite(parsed.value) ? parsed.value : null,
             createdAt,
-            ledgerIndex: trustline.ledgerIndex,
-            txHash: trustline.txHash,
-            counterparty: null,
-            includeInTransactions: true,
+            ledgerIndex: parsed.ledgerIndex,
+            txHash: parsed.txHash,
+            counterparty: parsed.counterparty || null,
+            direction,
           });
-          if (movements.length >= safeLimit) break;
-          break;
+          if (items.length >= remaining) break;
+          continue;
         }
-        if (stopEarly || movements.length >= safeLimit) break;
+
+        if (txType === 'TrustSet') {
+          if (normalizedCurrency !== 'XRP') continue;
+          const trustlineTargets = [
+            { currencyCode: 'RLUSD', issuer: RLUSD_ISSUER },
+          ];
+
+          for (const target of trustlineTargets) {
+            const trustline = parseTrustlineEvent(entry, {
+              currencyCode: target.currencyCode,
+              issuer: target.issuer,
+            });
+            if (!trustline) continue;
+            const createdAt = trustline.createdAt ? new Date(trustline.createdAt) : null;
+            if (sinceDate && createdAt && createdAt < sinceDate) {
+              stopEarly = true;
+              break;
+            }
+
+            items.push({
+              kind: trustline.kind,
+              fromCurrencyCode: normalizedCurrency,
+              toCurrencyCode: normalizedCurrency,
+              trustlineCurrencyCode: trustline.currencyCode,
+              amountRlusd: 0,
+              createdAt,
+              ledgerIndex: trustline.ledgerIndex,
+              txHash: trustline.txHash,
+              counterparty: null,
+              includeInTransactions: true,
+            });
+            if (items.length >= remaining) break;
+            break;
+          }
+          if (stopEarly || items.length >= remaining) break;
+        }
       }
-    }
 
-    pagesUsed += 1;
-    nextMarker = responseMarker;
-
-    if (stopEarly || movements.length >= safeLimit || !nextMarker) {
-      break;
-    }
-  }
+      return { items, stopEarly };
+    },
+  });
 
   // Append a single summary movement for accumulated XRP fees
   if (normalizedCurrency === 'XRP' && totalFeesDrops > 0) {

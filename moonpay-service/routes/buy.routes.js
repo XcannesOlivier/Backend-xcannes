@@ -8,7 +8,7 @@ const logger = require('../utils/logger');
 
 const WALLET_SESSION_TTL_MS = Number(process.env.WALLET_SESSION_TTL_MS || 60 * 60 * 1000);
 const WALLET_ADDRESSES_COLLECTION = 'wallet_addresses';
-const WALLET_DB_NAME = process.env.WALLET_DB_NAME || 'xcannes_wallet';
+const WALLET_DB_NAME = process.env.MONGODB_WALLET_DB_NAME || 'xcannes_wallet';
 
 function hashSessionToken(token) {
   return crypto.createHash('sha256').update(String(token || '')).digest('hex');

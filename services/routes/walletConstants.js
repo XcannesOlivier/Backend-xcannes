@@ -50,7 +50,6 @@ const WALLET_REPLAY_FULL_MAX_LIMIT = 60000;
 module.exports = {
   // Helpers
   resolveIntEnv,
-  resolveTtlEnv,
 
   // Constants
   XRPL_NETWORK,

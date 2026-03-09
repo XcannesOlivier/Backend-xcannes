@@ -28,6 +28,8 @@ const {
   parseBooleanParam,
 } = require('./walletHelpers');
 
+const ACCEPTED_CURRENCIES = new Set(['RLUSD']);
+
 // ── GET /wallet/balance ──────────────────────────────────────────────────────
 
 router.get('/balance', rateLimiters.balance, async (req, res) => {
@@ -52,8 +54,6 @@ router.get('/balance', rateLimiters.balance, async (req, res) => {
       account: address,
       ledger_index: 'validated',
     });
-    const ACCEPTED_CURRENCIES = new Set(['RLUSD']);
-
     const tokens = accountLines.result.lines
       .map(line => {
         const decoded = decodeXrplCurrencyHex(line.currency);

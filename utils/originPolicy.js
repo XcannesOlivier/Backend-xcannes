@@ -98,8 +98,6 @@ function buildServiceOriginChecker({
 }
 
 module.exports = {
-  DEFAULT_LOCAL_DEV_ORIGINS,
-  buildDefaultAllowedOrigins,
   createOriginPolicy,
   isOriginAllowed,
   buildServiceOriginChecker,
