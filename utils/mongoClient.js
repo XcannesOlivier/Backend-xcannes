@@ -26,7 +26,7 @@ class MongoDBClient {
     if (this.isConnected && this.client) return;
 
     try {
-      console.log(`🔌 Connexion à MongoDB (${redactMongoUri(this.uri)})...`);
+      console.log(`🔌 Connecting to MongoDB (${redactMongoUri(this.uri)})...`);
       
       this.client = new MongoClient(this.uri, {
         maxPoolSize: 10,
@@ -40,7 +40,7 @@ class MongoDBClient {
       this.isConnected = true;
       this.connectionAttempts = 0;
 
-      console.log(`✅ Connecté à MongoDB (market=${this.marketDbName}, wallet=${this.walletDbName})`);
+      console.log(`✅ Connected to MongoDB (market=${this.marketDbName}, wallet=${this.walletDbName})`);
 
       // Préparer les alias db/walletDb (utilisés par certains services).
       this.db = this.getDb(this.marketDbName);
@@ -51,7 +51,7 @@ class MongoDBClient {
 
       // Gérer les événements de déconnexion
       this.client.on('close', () => {
-        console.warn('⚠️  MongoDB déconnecté');
+        console.warn('⚠️  MongoDB disconnected');
         this.isConnected = false;
         this.dbs.clear();
         this.db = null;
@@ -59,7 +59,7 @@ class MongoDBClient {
       });
 
       this.client.on('error', (err) => {
-        console.error('❌ Erreur MongoDB:', err.message);
+        console.error('❌ MongoDB error:', err.message);
         this.isConnected = false;
         this.dbs.clear();
         this.db = null;
@@ -68,15 +68,15 @@ class MongoDBClient {
       
     } catch (error) {
       this.connectionAttempts++;
-      console.error(`❌ Erreur connexion MongoDB (tentative ${this.connectionAttempts}/${this.maxRetries}):`, error.message);
+      console.error(`❌ MongoDB connection error (attempt ${this.connectionAttempts}/${this.maxRetries}):`, error.message);
       
       // Si MongoDB n'est pas disponible, ne pas crasher l'application
       if (this.connectionAttempts < this.maxRetries) {
-        console.log(`🔄 Nouvelle tentative dans 5 secondes...`);
+        console.log(`🔄 Retrying in 5 seconds...`);
         await new Promise(resolve => setTimeout(resolve, 5000));
         return this.ensureConnected();
       } else {
-        console.warn('⚠️  MongoDB non disponible - Fonctionnement en mode cache mémoire uniquement');
+        console.warn('⚠️  MongoDB unavailable - Running in memory-cache-only mode');
         return;
       }
     }
@@ -109,7 +109,7 @@ class MongoDBClient {
     if (!marketDb && !walletDb) return;
 
     try {
-      console.log('📑 Création des indexes MongoDB...');
+      console.log('📑 Creating MongoDB indexes...');
       if (marketDb) {
         // Collection: mongo_fawaz_prices_eod (TTL: 7 jours — seul le dernier taux est utilisé)
         const forexPricesEod = marketDb.collection('mongo_fawaz_prices_eod');
@@ -127,10 +127,10 @@ class MongoDBClient {
         await walletAddresses.createIndex({ isActive: 1, lastConnectedAt: -1 });
       }
 
-      console.log('✅ Indexes créés avec succès');
+      console.log('✅ Indexes created successfully');
       
     } catch (error) {
-      console.error('❌ Erreur création indexes:', error.message);
+      console.error('❌ Index creation error:', error.message);
     }
   }
 
@@ -141,7 +141,7 @@ class MongoDBClient {
       this.dbs.clear();
       this.db = null;
       this.walletDb = null;
-      console.log('🛑 MongoDB déconnecté');
+      console.log('🛑 MongoDB disconnected');
     }
   }
 
@@ -168,7 +168,7 @@ class MongoDBClient {
       
       return stats;
     } catch (error) {
-      console.error('❌ Erreur getStats:', error.message);
+      console.error('❌ getStats error:', error.message);
       return null;
     }
   }

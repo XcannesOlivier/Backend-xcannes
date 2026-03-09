@@ -24,8 +24,9 @@ function resolveTtlEnv(name, fallback) {
 const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
 const MOONPAY_TAG_RLUSD_RAW = process.env.MOONPAY_TAG_RLUSD;
-const MOONPAY_TAG_RLUSD = Number.isFinite(Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10))
-  ? Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10)
+const MOONPAY_TAG_RLUSD_PARSED = Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10);
+const MOONPAY_TAG_RLUSD = Number.isFinite(MOONPAY_TAG_RLUSD_PARSED)
+  ? MOONPAY_TAG_RLUSD_PARSED
   : 590;
 
 const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';

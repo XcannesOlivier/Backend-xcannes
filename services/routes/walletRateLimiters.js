@@ -7,16 +7,14 @@ const { resolveIntEnv } = require('./walletConstants');
 // ─── Rate limiter factory ────────────────────────────────────────────────────
 
 function createRateLimiter({ windowMs, max, envWindowVar, envMaxVar, label }) {
-  const resolvedWindow = resolveIntEnv(envWindowVar, windowMs);
-  const resolvedMax = resolveIntEnv(envMaxVar, max);
   const hits = new Map();
   let lastCleanup = Date.now();
 
   return (req, res, next) => {
     const ip = req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress || 'unknown';
     const now = Date.now();
-    const windowDuration = resolveIntEnv(envWindowVar, resolvedWindow);
-    const maxHits = resolveIntEnv(envMaxVar, resolvedMax);
+    const windowDuration = resolveIntEnv(envWindowVar, windowMs);
+    const maxHits = resolveIntEnv(envMaxVar, max);
     const entry = hits.get(ip) || { count: 0, reset: now + windowDuration };
 
     if (now > entry.reset) {
@@ -37,16 +35,18 @@ function createRateLimiter({ windowMs, max, envWindowVar, envMaxVar, label }) {
     }
 
     if (entry.count > maxHits) {
+      const retryAfter = Math.ceil((entry.reset - now) / 1000);
       console.warn(
         `[RateLimit] ${label || 'endpoint'} threshold exceeded`,
         {
           ip,
           limit: maxHits,
           windowMs: windowDuration,
-          retryAfter: Math.ceil((entry.reset - now) / 1000),
+          retryAfter,
         }
       );
-      return res.status(429).json({ error: 'Too many requests', retryAfter: Math.ceil((entry.reset - now) / 1000) });
+      res.set('Retry-After', String(retryAfter));
+      return res.status(429).json({ error: 'Too many requests', retryAfter });
     }
 
     next();

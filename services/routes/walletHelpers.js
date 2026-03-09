@@ -11,8 +11,6 @@
 
 // ─── Re-exports from walletConstants ─────────────────────────────────────────
 const {
-  resolveIntEnv,
-  resolveTtlEnv,
   XRPL_NETWORK,
   MOONPAY_TAG_RLUSD,
   RLUSD_ISSUER,
@@ -53,22 +51,7 @@ const {
 const { isValidXrplAddress } = require('../../utils/xrplHelpers');
 const { xrplRequestOnServer } = require('../xrplClient');
 const { mongoClient } = require('../../utils/mongoClient');
-const { decodeXrplCurrencyHex } = require('../../utils/currency');
-
-/**
- * Normalize a currency code to uppercase 3-letter format.
- * Handles hex-encoded codes from XRPL.
- */
-function normalizeCurrencyCode(code) {
-  if (!code || typeof code !== 'string') return null;
-  const trimmed = code.trim();
-  // If hex-encoded (40+ chars), decode it
-  if (/^[A-Fa-f0-9]{40}$/.test(trimmed)) {
-    return decodeXrplCurrencyHex(trimmed);
-  }
-  // Otherwise uppercase and return
-  return trimmed.toUpperCase();
-}
+const { decodeXrplCurrencyHex, normalizeCurrencyCode } = require('../../utils/currency');
 
 // ─── Module exports ──────────────────────────────────────────────────────────
 module.exports = {

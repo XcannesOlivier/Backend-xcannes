@@ -20,7 +20,7 @@
 
 const express = require('express');
 const crypto = require('crypto');
-const { verifySignature, isValidAddress, decode } = require('xrpl');
+const { verifySignature, isValidAddress, decode, convertHexToString } = require('xrpl');
 const router = express.Router();
 
 // --- In-memory challenge store (with TTL cleanup) ---
@@ -31,7 +31,7 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const CLEANUP_INTERVAL_MS = 60 * 1000;  // Cleanup every minute
 
 // Periodic cleanup of expired challenges
-setInterval(() => {
+const challengeCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [id, challenge] of challenges) {
     if (now > challenge.expiresAt) {
@@ -39,6 +39,7 @@ setInterval(() => {
     }
   }
 }, CLEANUP_INTERVAL_MS);
+if (typeof challengeCleanupTimer.unref === 'function') challengeCleanupTimer.unref();
 
 // WebSocket notifier — set by the main server
 let wsNotify = null;
@@ -184,10 +185,10 @@ router.get('/challenge/:id', (req, res) => {
  */
 router.post('/connect', (req, res) => {
   try {
-    const { challengeId, address, publicKey, addresses } = req.body;
+    const { challengeId, address, publicKey, signature, addresses } = req.body;
 
-    if (!challengeId || !address || !publicKey) {
-      return res.status(400).json({ error: 'Missing required fields' });
+    if (!challengeId || !address || !publicKey || !signature) {
+      return res.status(400).json({ error: 'Missing required fields (challengeId, address, publicKey, signature)' });
     }
 
     // Validate XRPL address format
@@ -212,6 +213,45 @@ router.post('/connect', (req, res) => {
     if (challenge.status !== 'pending') {
       return res.status(409).json({ error: 'Challenge already processed' });
     }
+
+    // ====== CRIT-02 FIX: Cryptographic proof of wallet ownership ======
+    // The mobile app signs a pseudo-tx with the challenge nonce in a Memo.
+    // We verify: 1) valid signature, 2) Account === address, 3) Memo contains nonce.
+    try {
+      const isSignatureValid = verifySignature(signature);
+      if (!isSignatureValid) {
+        return res.status(403).json({ error: 'Invalid ownership proof — signature verification failed' });
+      }
+    } catch (verifyErr) {
+      console.error('[wallet-relay] Connect signature verification error:', verifyErr);
+      return res.status(400).json({ error: 'Malformed ownership proof' });
+    }
+
+    try {
+      const decoded = decode(signature);
+      if (decoded.Account !== address) {
+        return res.status(403).json({ error: 'Ownership proof Account does not match claimed address' });
+      }
+
+      // Verify the challenge nonce is embedded in the Memo
+      const memos = decoded.Memos || [];
+      const nonceFound = memos.some(m => {
+        try {
+          const memoData = m?.Memo?.MemoData;
+          if (!memoData) return false;
+          const decoded_data = convertHexToString(memoData);
+          // The nonce may be the challengeId or the full challenge nonce
+          return decoded_data === challenge.nonce || decoded_data === challenge.id;
+        } catch { return false; }
+      });
+      if (!nonceFound) {
+        return res.status(403).json({ error: 'Ownership proof does not contain the expected challenge nonce' });
+      }
+    } catch (decodeErr) {
+      console.error('[wallet-relay] Connect decode error:', decodeErr);
+      return res.status(400).json({ error: 'Cannot decode ownership proof' });
+    }
+    // ====== END CRIT-02 FIX ======
 
     // Sanitize addresses list (multi-wallet support)
     const sanitizedAddresses = Array.isArray(addresses)
@@ -283,6 +323,7 @@ router.post('/submit', async (req, res) => {
     }
 
     // Decode tx_blob to verify the Account matches the claimed address
+    // CRIT-03 FIX: This is now BLOCKING — reject if decode fails
     try {
       const decoded = decode(tx_blob);
       if (decoded.Account !== address) {
@@ -290,7 +331,7 @@ router.post('/submit', async (req, res) => {
       }
     } catch (decodeErr) {
       console.error('[wallet-relay] Decode error:', decodeErr);
-      // Non-blocking: proceed even if decode fails (submit will catch it)
+      return res.status(400).json({ error: 'Cannot decode transaction blob — submission rejected' });
     }
 
     const challenge = challenges.get(challengeId);

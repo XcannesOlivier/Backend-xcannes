@@ -22,6 +22,11 @@ const webhookLogSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Original payload (unsanitized) — used for retry/replay
+    rawPayload: {
+      type: mongoose.Schema.Types.Mixed,
+    },
+
     // Signature et vérification
     signature: {
       type: String,

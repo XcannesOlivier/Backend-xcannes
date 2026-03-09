@@ -46,20 +46,20 @@ function initRedisClient() {
       });
 
       client.on('end', () => {
-        console.warn('⚠️ Redis déconnecté, fallback mémoire');
+        console.warn('⚠️ Redis disconnected, memory fallback');
         clientPromise = null; // permettra une reconnexion ultérieure
       });
 
       client.on('reconnecting', () => {
-        console.warn('🔄 Redis tentative de reconnexion...');
+        console.warn('🔄 Redis reconnection attempt...');
       });
 
       try {
         await client.connect();
-        console.log('✅ Redis cache connecté');
+        console.log('✅ Redis cache connected');
         return client;
       } catch (err) {
-        console.warn('⚠️ Impossible de se connecter à Redis, fallback mémoire:', err.message);
+        console.warn('⚠️ Unable to connect to Redis, memory fallback:', err.message);
         clientPromise = null;
         return null;
       }
@@ -96,7 +96,7 @@ async function publish(channel, message) {
     return true;
   }
 
-  warnRedisFallback('⚠️ Redis indisponible, publication cache mémoire impossible');
+  warnRedisFallback('⚠️ Redis unavailable, memory-cache publish impossible');
   logCacheLatency('publish', {
     durationMs: Date.now() - start,
     backend: 'memory',
@@ -109,7 +109,7 @@ async function publish(channel, message) {
 async function createSubscriber(channels, handler, { pattern = false } = {}) {
   const cli = await getClient();
   if (!cli) {
-    warnRedisFallback('⚠️ Redis indisponible, abonnement impossible');
+    warnRedisFallback('⚠️ Redis unavailable, subscription impossible');
     return null;
   }
 
@@ -117,7 +117,7 @@ async function createSubscriber(channels, handler, { pattern = false } = {}) {
   try {
     await subscriber.connect();
   } catch (err) {
-    console.warn('⚠️ Échec connexion subscriber Redis, fallback mémoire:', err.message);
+    console.warn('⚠️ Subscriber Redis connection failed, memory fallback:', err.message);
     return null;
   }
 

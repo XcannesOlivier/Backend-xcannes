@@ -20,7 +20,7 @@ const VALID_ORIGINS = new Set(['payreq', 'manual', 'spread']);
 const VALID_LINE_ACTIONS = new Set(['activate']);
 const VALID_ALLOC_ACTIONS = new Set(['allocate', 'deallocate']);
 const VALID_MOONPAY_SIDES = new Set(['sell', 'buy']);
-const { XRPL_ASSET_CODES } = require('./currency');
+const { XRPL_ASSET_CODES, normalizeCurrencyCode: _normalizeCurrencyBase } = require('./currency');
 
 function isPlainObject(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -38,9 +38,8 @@ function normalizeUpper(value) {
 }
 
 function normalizeCurrencyCode(value) {
-  const code = normalizeUpper(value);
-  if (!code) return null;
-  if (code.length < 2 || code.length > 12) return null;
+  const code = _normalizeCurrencyBase(value);
+  if (!code || code.length < 2 || code.length > 12) return null;
   return code;
 }
 

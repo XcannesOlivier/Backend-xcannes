@@ -1,4 +1,4 @@
-require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
+// dotenv is loaded by the parent process (apiServer.js / websocketEnhanced.js)
 const { Client } = require('xrpl');
 
 // ─── Deux modes de connexion XRPL ───────────────────────────────────────────
@@ -41,7 +41,7 @@ const XRPL_SERVERS = [
 
 // Validation: au moins un serveur doit être configuré
 if (XRPL_SERVERS.length === 0) {
-  throw new Error('❌ Aucun serveur XRPL configuré dans .env ! Ajoutez au moins XRPL_WS_URL=wss://...');
+  throw new Error('❌ No XRPL server configured in .env! Add at least XRPL_WS_URL=wss://...');
 }
 
 let currentServerIndex = 0;
@@ -50,9 +50,7 @@ const MAX_RETRIES = parseInt(process.env.XRPL_REQUEST_MAX_RETRIES || '3', 10);
 const BACKOFF_BASE_MS = parseInt(process.env.XRPL_REQUEST_BACKOFF_MS || '500', 10);
 const MAX_BACKOFF_MS = parseInt(process.env.XRPL_REQUEST_MAX_BACKOFF_MS || '5000', 10);
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+const { sleep } = require('../utils/async');
 
 async function connectXRPL() {
   // Si une connexion est en cours, attendre
@@ -75,7 +73,7 @@ async function connectXRPL() {
       const url = XRPL_SERVERS[currentServerIndex];
       
       try {
-        console.log(`🔄 Tentative connexion XRPL (${attempt + 1}/${XRPL_SERVERS.length}): ${url}`);
+        console.log(`🔄 XRPL connection attempt (${attempt + 1}/${XRPL_SERVERS.length}): ${url}`);
         
         if (!client) {
           client = new Client(url, {
@@ -84,7 +82,7 @@ async function connectXRPL() {
           currentServerUrl = url;
           
           client.on('disconnected', (code) => {
-            console.warn(`⚠️ XRPL WebSocket déconnecté (${code}).`);
+            console.warn(`⚠️ XRPL WebSocket disconnected (${code}).`);
             connectingPromise = null;
             // Passer au serveur suivant pour la prochaine reconnexion
             currentServerIndex = (currentServerIndex + 1) % XRPL_SERVERS.length;
@@ -98,14 +96,14 @@ async function connectXRPL() {
         
         if (!client.isConnected()) {
           await client.connect();
-          console.log(`✅ Connecté à XRPL @ ${url}`);
+          console.log(`✅ Connected to XRPL @ ${url}`);
           currentServerUrl = url;
           return; // Connexion réussie, sortir
         }
         
       } catch (err) {
         lastError = err;
-        console.warn(`⚠️ Échec connexion ${url}:`, err.message);
+        console.warn(`⚠️ Connection failed ${url}:`, err.message);
         
         // Nettoyer le client échoué
         if (client) {
@@ -129,7 +127,7 @@ async function connectXRPL() {
     }
     
     // Si tous les serveurs ont échoué
-    throw new Error(`❌ Impossible de se connecter à XRPL après ${XRPL_SERVERS.length} tentatives. Dernière erreur: ${lastError?.message}`);
+    throw new Error(`❌ Unable to connect to XRPL after ${XRPL_SERVERS.length} attempts. Last error: ${lastError?.message}`);
     
   })();
 
@@ -256,7 +254,7 @@ async function xrplRequestOnServer(url, command, attempt = 0) {
 
     if (shouldRetryRequest(error) && attempt < MAX_RETRIES) {
       const backoff = Math.min(MAX_BACKOFF_MS, BACKOFF_BASE_MS * Math.pow(2, attempt));
-      console.warn(`⚠️ XRPL pool request retry (${url}) → ${backoff}ms (essai ${attempt + 1}/${MAX_RETRIES})`);
+      console.warn(`⚠️ XRPL pool request retry (${url}) → ${backoff}ms (attempt ${attempt + 1}/${MAX_RETRIES})`);
       await sleep(backoff);
       await removePoolClient(url);
       return xrplRequestOnServer(url, clean, attempt + 1);
@@ -267,7 +265,18 @@ async function xrplRequestOnServer(url, command, attempt = 0) {
   }
 }
 
+function getPoolStatus() {
+  let readyCount = 0;
+  for (const [, client] of clientPool) {
+    if (client && typeof client.isConnected === 'function' && client.isConnected()) {
+      readyCount++;
+    }
+  }
+  return { total: clientPool.size, readyCount };
+}
+
 module.exports = {
   connectXRPL,
   xrplRequestOnServer,
+  getPoolStatus,
 };

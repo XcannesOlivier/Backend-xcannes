@@ -1,5 +1,14 @@
 const { normalizeCurrencyCode } = require('../utils/currency');
 
+/**
+ * Normalize a kind/tag string to uppercase.
+ * Unlike normalizeCurrencyCode, this does not attempt hex decoding.
+ */
+function normalizeKind(value) {
+  if (!value || typeof value !== 'string') return '';
+  return value.trim().toUpperCase();
+}
+
 function movementDeltaForCurrency(movement, currencyCode) {
   const currency = normalizeCurrencyCode(currencyCode);
   if (!currency) return 0;
@@ -42,7 +51,7 @@ function movementToTransaction(movement) {
   const amount = Number.isFinite(displayAmount) ? Math.abs(displayAmount) : Math.abs(delta);
   const type = delta < 0 ? 'debit' : 'credit';
 
-  const kind = normalizeCurrencyCode(movement?.kind);
+  const kind = normalizeKind(movement?.kind);
   const isAdjustment = Boolean(movement?.adjustment);
   const isInternalAllocation =
     kind === 'ALLOCATE' ||
@@ -85,10 +94,10 @@ function movementToTransaction(movement) {
     const count = Number(movement?.feesCount || 0);
     description = `XRPL network fees (${count} transaction${count !== 1 ? 's' : ''})`;
   } else if (kind === 'MOONPAY_BUY') {
-    description = 'Achat par paiement bancaire'.trim();
+    description = 'Purchase via bank payment'.trim();
     category = 'receive';
   } else if (kind === 'MOONPAY_SELL') {
-    description = 'Vente vers compte bancaire'.trim();
+    description = 'Sale to bank account'.trim();
     category = 'send';
   } else {
     description = `Conversion ${from || ''} → ${to || ''}`.trim();

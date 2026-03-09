@@ -6,7 +6,7 @@ const { EXCLUDED_FAWAZ_CURRENCY_SET } = require('../utils/fawazExcludedCurrencie
 const { createOriginPolicy, isOriginAllowed: isOriginAllowedByPolicy } = require('../utils/originPolicy');
 
 // Connexion MongoDB (optionnelle - n'affecte pas le reste si échec)
-mongoClient.connect().catch(err => console.warn('⚠️  MongoDB non disponible:', err.message));
+mongoClient.connect().catch(err => console.warn('⚠️  MongoDB unavailable:', err.message));
 
 const resolvedPort = parseInt(process.env.MARKET_API_PORT || process.env.MARKET_DATA_PORT || '3003', 10);
 const PORT = Number.isFinite(resolvedPort) ? resolvedPort : 3003;
@@ -94,7 +94,7 @@ async function listFawazCurrencies() {
   if (!mongoClient.isConnected) {
     const db = await mongoClient.connect();
     if (!db) {
-      throw { status: 503, message: 'MongoDB requis pour les données EOD Fawaz' };
+      throw { status: 503, message: 'MongoDB required for Fawaz EOD data' };
     }
   }
 
@@ -153,10 +153,10 @@ const routes = {
     const QUOTE = normalizeFxCode(inputQuote);
 
     if (!BASE || !QUOTE) {
-      throw { status: 400, message: 'Paramètres base et quote requis' };
+      throw { status: 400, message: 'Parameters base and quote required' };
     }
     if (EXCLUDED_FAWAZ_CURRENCY_SET.has(BASE) || EXCLUDED_FAWAZ_CURRENCY_SET.has(QUOTE)) {
-      throw { status: 404, message: 'Devise retirée' };
+      throw { status: 404, message: 'Currency removed' };
     }
     if (BASE === QUOTE) {
       return { success: true, data: { base: BASE, quote: QUOTE, rate: 1, date: new Date().toISOString().slice(0, 10), source: 'identity' } };
@@ -164,7 +164,7 @@ const routes = {
 
     if (!mongoClient.isConnected) {
       const db = await mongoClient.connect();
-      if (!db) throw { status: 503, message: 'MongoDB requis pour les taux FX' };
+      if (!db) throw { status: 503, message: 'MongoDB required for FX rates' };
     }
 
     const coll = mongoClient.db.collection('mongo_fawaz_prices_eod');
@@ -194,7 +194,7 @@ const routes = {
     }
 
     if (rate === null) {
-      throw { status: 404, message: `Taux ${BASE}/${QUOTE} non disponible` };
+      throw { status: 404, message: `Rate ${BASE}/${QUOTE} unavailable` };
     }
 
     const displayBase = applyFxDisplayOverride(BASE, BASE, `${BASE}/${QUOTE}`);
@@ -231,7 +231,6 @@ async function requestHandler(req, res) {
   try {
     // Extraire le path de base et le paramètre
     let route = pathname;
-    const parts = pathname.split('/');
     
     // Routes exactes prioritaires
     if (pathname === '/api/v1/fx/currencies') {
@@ -259,9 +258,9 @@ async function requestHandler(req, res) {
     res.writeHead(status);
     res.end(JSON.stringify({ 
       success: false,
-      error: err.message || 'Erreur serveur'
+      error: err.message || 'Server error'
     }));
-    console.error(`❌ Erreur API ${pathname}:`, err);
+    console.error(`❌ API error ${pathname}:`, err);
   }
 }
 
@@ -273,16 +272,16 @@ const server = createMarketDataServer();
 
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`✅ Market Data API (FX Fawaz) lancée sur http://0.0.0.0:${PORT}`);
-    console.log(`📡 Endpoints disponibles :`);
+    console.log(`✅ Market Data API (FX Fawaz) started on http://0.0.0.0:${PORT}`);
+    console.log(`📡 Available endpoints:`);
     console.log(`   GET /api/v1/fx/currencies`);
     console.log(`   GET /api/v1/fx/rate?base=EUR&quote=USD`);
   });
 
   process.on('SIGINT', () => {
-    console.log('\n🛑 Arrêt de FX Data API...');
+    console.log('\n🛑 Shutting down FX Data API...');
     server.close(() => {
-      console.log('✅ FX Data API arrêtée');
+      console.log('✅ FX Data API stopped');
       process.exit(0);
     });
   });

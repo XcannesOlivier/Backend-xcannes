@@ -31,8 +31,7 @@ router.get('/currency-lines', rateLimiters.walletCurrencyLines, async (req, res)
   }
 
   try {
-    const includeInactive =
-      String(req.query.includeInactive || '').trim().toLowerCase() === 'true';
+    const includeInactive = parseBooleanParam(req.query.includeInactive, false);
     const allowFullReplay = parseBooleanParam(req.query?.allowFullReplay, true);
     const payload = await buildOnchainCurrencyLinesPayload({
       address,

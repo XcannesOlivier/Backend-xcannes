@@ -63,9 +63,44 @@ function isOriginAllowed(origin, policy, { allowMissingOrigin = false } = {}) {
   return normalized ? policy.origins.has(normalized) : false;
 }
 
+/**
+ * Build a ready-to-use origin checker for a service.
+ * Returns a function `isOriginAllowed(origin) → boolean`.
+ *
+ * @param {object} opts
+ * @param {string} opts.frontendUrl — primary frontend URL
+ * @param {string[]} [opts.extraOrigins] — additional origins to allow
+ * @param {string[]} [opts.extraLocalDevOrigins] — extra dev origins (e.g. port 2500)
+ * @param {boolean} [opts.allowAllByDefault] — true to allow all when no env is set
+ * @returns {function(string): boolean}
+ */
+function buildServiceOriginChecker({
+  frontendUrl,
+  extraOrigins = [],
+  extraLocalDevOrigins = [],
+  allowAllByDefault = false,
+} = {}) {
+  const localDevOrigins = DEFAULT_LOCAL_DEV_ORIGINS.concat(extraLocalDevOrigins);
+  const origins = buildDefaultAllowedOrigins({
+    frontendUrl,
+    extraOrigins,
+    includeLocalDev: process.env.NODE_ENV !== 'production',
+    localDevOrigins,
+  });
+  const policy = createOriginPolicy({
+    envValue: process.env.ALLOWED_ORIGINS,
+    fallbackOrigins: origins,
+    allowAllByDefault,
+  });
+  const checker = (origin) => isOriginAllowed(origin, policy);
+  checker.policy = policy;
+  return checker;
+}
+
 module.exports = {
   DEFAULT_LOCAL_DEV_ORIGINS,
   buildDefaultAllowedOrigins,
   createOriginPolicy,
   isOriginAllowed,
+  buildServiceOriginChecker,
 };

@@ -35,7 +35,7 @@ router.get('/balance', rateLimiters.balance, async (req, res) => {
   if (!address) {
     return res.status(400).json({ error: 'Missing address parameter' });
   }
-  if (!address.startsWith('r') || address.length < 25) {
+  if (!isValidXrplAddress(address)) {
     return res.status(400).json({ error: 'Invalid XRPL address format' });
   }
 

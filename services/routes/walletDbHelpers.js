@@ -3,15 +3,29 @@
  */
 
 const { mongoClient } = require('../../utils/mongoClient');
+const { isValidXrplAddress } = require('../../utils/xrplHelpers');
 const {
   WALLET_ADDRESSES_COLLECTION,
   WALLET_ADDRESSES_INACTIVE_TTL_MS,
 } = require('./walletConstants');
 
-// ─── Wallet owner check ─────────────────────────────────────────────────────
+// ─── Wallet address validation ──────────────────────────────────────────────
 
-async function requireWalletOwner({ req, res, address }) {
-  if (!address || typeof address !== 'string' || !address.startsWith('r') || address.length < 25) {
+/**
+ * Validate the wallet address format and return a normalized account object.
+ * NOTE: This does NOT verify ownership — only format.
+ *
+ * SECURITY NOTE (CRIT-01): This is intentionally format-only validation.
+ * Ownership proof happens at the transaction layer:
+ * - /wallet-relay/submit verifies tx_blob signature + Account match
+ * - /wallet-relay/submit-blob verifies tx_blob signature + Account match
+ * - /wallet-relay/connect verifies challenge signature (CRIT-02)
+ * Write operations (convert, currency-lines) construct a txjson that is
+ * then signed client-side and submitted via the relay — the signature
+ * itself proves ownership.
+ */
+async function validateWalletAddress({ req, res, address }) {
+  if (!address || typeof address !== 'string' || !isValidXrplAddress(address)) {
     res.status(400).json({ error: 'Invalid wallet address' });
     return null;
   }
@@ -35,7 +49,7 @@ async function cleanupInactiveWalletAddresses(now = Date.now()) {
       isActive: { $ne: true },
     });
     if (result?.deletedCount) {
-      console.log(`🧹 wallet_addresses purgés: ${result.deletedCount}`);
+      console.log(`🧹 wallet_addresses purged: ${result.deletedCount}`);
     }
   } catch (error) {
     console.warn('⚠️ wallet_addresses cleanup failed', error?.message || error);
@@ -54,20 +68,30 @@ async function touchWalletAddress(walletDb, address) {
       { upsert: true }
     );
   } catch (error) {
-    console.warn('⚠️ wallet_addresses up hookup failed', error?.message || error);
+    console.warn('⚠️ wallet_addresses upsert failed', error?.message || error);
   }
 }
 
-async function touchWalletAddressIfAuthenticated(req, walletDb, address) {
+/**
+ * Touch wallet address on access (records activity for cleanup).
+ * NOTE: Does not verify authentication — simply records access.
+ */
+async function touchWalletAddressOnAccess(_req, walletDb, address) {
   await touchWalletAddress(walletDb, address);
   return true;
 }
 
+// Backward-compatible aliases
+const requireWalletOwner = validateWalletAddress;
+const touchWalletAddressIfAuthenticated = touchWalletAddressOnAccess;
+
 // ─── Exports ─────────────────────────────────────────────────────────────────
 
 module.exports = {
-  requireWalletOwner,
+  validateWalletAddress,
+  requireWalletOwner, // alias — deprecated, use validateWalletAddress
   cleanupInactiveWalletAddresses,
   touchWalletAddress,
-  touchWalletAddressIfAuthenticated,
+  touchWalletAddressOnAccess,
+  touchWalletAddressIfAuthenticated, // alias — deprecated, use touchWalletAddressOnAccess
 };

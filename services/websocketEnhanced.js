@@ -3,12 +3,10 @@ const http = require('http');
 const WebSocket = require('ws');
 const { connectXRPL } = require('./xrplClient');
 const { isValidXrplAddress } = require('../utils/xrplHelpers');
+const { xrplDateToJsDate } = require('./xrplPayments');
 const { createSubscriber } = require('../utils/cacheClient');
 const {
-  buildDefaultAllowedOrigins,
-  createOriginPolicy,
-  isOriginAllowed: isOriginAllowedByPolicy,
-  DEFAULT_LOCAL_DEV_ORIGINS,
+  buildServiceOriginChecker,
 } = require('../utils/originPolicy');
 
 const WS_PORT = process.env.WS_PORT || 3002;
@@ -20,23 +18,15 @@ const wsDebugLog = (...args) => {
 const wsDebugWarn = (...args) => {
   if (WS_DEBUG) console.warn(...args);
 };
-const LOCAL_DEV_ORIGINS = DEFAULT_LOCAL_DEV_ORIGINS.concat([
-  'http://localhost:2500',
-  'http://127.0.0.1:2500',
-]);
-const DEFAULT_ALLOWED_ORIGINS = buildDefaultAllowedOrigins({
+
+const isOriginAllowed = buildServiceOriginChecker({
   frontendUrl: FRONTEND_URL,
   extraOrigins: [process.env.NEXT_PUBLIC_RETURN_URL_WEB],
-  includeLocalDev: process.env.NODE_ENV !== 'production',
-  localDevOrigins: LOCAL_DEV_ORIGINS,
+  extraLocalDevOrigins: [
+    'http://localhost:2500',
+    'http://127.0.0.1:2500',
+  ],
 });
-
-const ORIGIN_POLICY = createOriginPolicy({
-  envValue: process.env.ALLOWED_ORIGINS,
-  fallbackOrigins: DEFAULT_ALLOWED_ORIGINS,
-  allowAllByDefault: false,
-});
-const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLICY);
 
 // Serveur WebSocket
 const wss = new WebSocket.Server({
@@ -45,12 +35,12 @@ const wss = new WebSocket.Server({
     const origin = info.origin || info.req.headers.origin;
 
     if (!origin) {
-      console.warn('❌ Connexion WS refusée - Origin absent');
+      console.warn('❌ WS connection refused - Origin missing');
       return false;
     }
 
     if (!isOriginAllowed(origin)) {
-      console.warn(`❌ Connexion WS refusée - Origin invalide: ${origin || 'absent'}`);
+      console.warn(`❌ WS connection refused - Invalid origin: ${origin || 'missing'}`);
       return false;
     }
     return true;
@@ -68,15 +58,6 @@ let walletStreamAttached = false;
 
 const walletSubscriptions = new Map(); // Map<address, count>
 const walletSubscribedAccounts = new Set(); // Set<address>
-
-function xrplDateToIso(dateValue) {
-  const XRPL_EPOCH_OFFSET_SECONDS = 946684800;
-  const seconds = Number.parseInt(dateValue, 10);
-  if (!Number.isFinite(seconds)) return null;
-  const unixSeconds = seconds + XRPL_EPOCH_OFFSET_SECONDS;
-  const date = new Date(unixSeconds * 1000);
-  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
-}
 
 function extractWalletAddressesFromTx(txData) {
   const addresses = new Set();
@@ -98,7 +79,8 @@ async function ensureWalletStreamClient() {
       const meta = tx.meta || tx.metaData || tx.meta_data || null;
       const txHash = txData?.hash || tx.hash || null;
       const ledgerIndex = Number.parseInt(txData?.ledger_index ?? tx.ledger_index, 10);
-      const createdAt = xrplDateToIso(txData?.date);
+      const jsDate = xrplDateToJsDate(txData?.date);
+      const createdAt = jsDate ? jsDate.toISOString() : null;
       const addresses = extractWalletAddressesFromTx(txData);
       if (addresses.length === 0) return;
 
@@ -163,7 +145,7 @@ function createResilientSubscriber(channels, handler, options = {}) {
     if (stopped) return;
     const subscriber = await createSubscriber(channels, handler, options);
     if (!subscriber) {
-      console.warn(`[RedisSub] ${label} connexion échouée, nouvelle tentative dans ${retryDelay}ms`);
+      console.warn(`[RedisSub] ${label} connection failed, retrying in ${retryDelay}ms`);
       setTimeout(connect, retryDelay);
       retryDelay = Math.min(retryDelay * 2, 60000);
       return;
@@ -172,7 +154,7 @@ function createResilientSubscriber(channels, handler, options = {}) {
     retryDelay = 2000;
     subscriberInstance = subscriber;
     redisReconnectionCounters[label] = (redisReconnectionCounters[label] || 0) + 1;
-    console.log(`[RedisSub] ${label} connecté (reconnexion #${redisReconnectionCounters[label]})`);
+    console.log(`[RedisSub] ${label} connected (reconnection #${redisReconnectionCounters[label]})`);
 
     function cleanup() {
       if (!subscriberInstance) return;
@@ -183,13 +165,13 @@ function createResilientSubscriber(channels, handler, options = {}) {
 
     function onEnd() {
       if (stopped) return;
-      console.warn(`[RedisSub] ${label} déconnecté, reconnexion...`);
+      console.warn(`[RedisSub] ${label} disconnected, reconnecting...`);
       cleanup();
       connect();
     }
 
     function onError(err) {
-      console.warn(`[RedisSub] ${label} erreur: ${err.message}`);
+      console.warn(`[RedisSub] ${label} error: ${err.message}`);
     }
 
     subscriber.on('end', onEnd);
@@ -203,13 +185,13 @@ function createResilientSubscriber(channels, handler, options = {}) {
       stopped = true;
       if (subscriberInstance) {
         try {
-          // Vérifier si le client est encore connecté avant de fermer
+          // Check if client is still connected before closing
           if (subscriberInstance.isOpen && subscriberInstance.isReady) {
             await subscriberInstance.disconnect();
           }
         } catch (err) {
-          // Ignorer silencieusement les erreurs de fermeture
-          // Le client est probablement déjà fermé
+          // Silently ignore close errors
+          // Client is probably already closed
         } finally {
           subscriberInstance = null;
         }
@@ -218,7 +200,7 @@ function createResilientSubscriber(channels, handler, options = {}) {
   };
 }
 
-console.log(`🚀 WebSocket Server Enhanced lancé sur ws://0.0.0.0:${WS_PORT}`);
+console.log(`🚀 WebSocket Server Enhanced started on ws://0.0.0.0:${WS_PORT}`);
 
 // ─── Wallet Relay events (from apiServer via Redis pub/sub) ───
 // The relay router publishes signed/completed events, we broadcast
@@ -236,7 +218,7 @@ redisSubscriberControllers.push(createResilientSubscriber('wallet-relay:event', 
   });
   wsDebugLog(`[WalletRelay] 📡 ${eventType} → ${channel}`);
 }, { label: 'wallet-relay' }));
-console.log('🔔 Wallet Relay subscriber Redis activé');
+console.log('🔔 Wallet Relay Redis subscriber active');
 
 function getSubscriptionStats() {
   let subscriptions = 0;
@@ -295,7 +277,7 @@ function broadcastToChannel(channel, data) {
 // Connexions clients
 wss.on('connection', (ws, req) => {
   const clientIp = req.socket.remoteAddress;
-  console.log(`🟢 Client connecté depuis ${clientIp}`);
+  console.log(`🟢 Client connected from ${clientIp}`);
 
   ws.isAlive = true;
   clients.set(ws, {
@@ -319,16 +301,15 @@ wss.on('connection', (ws, req) => {
       if (data.type === 'subscribe') {
         const channel = data.channel;
         const rawPair = typeof data.pair === 'string' ? data.pair.trim() : '';
-        const requestedPair = rawPair ? rawPair.toUpperCase() : '';
 
         if (channel === 'wallet') {
           if (!rawPair) {
-            ws.send(JSON.stringify({ type: 'error', message: 'Paramètre address requis' }));
+            ws.send(JSON.stringify({ type: 'error', message: 'Parameter address required' }));
             return;
           }
           const address = rawPair;
           if (!isValidXrplAddress(address)) {
-            ws.send(JSON.stringify({ type: 'error', message: 'Adresse XRPL invalide' }));
+            ws.send(JSON.stringify({ type: 'error', message: 'Invalid XRPL address' }));
             return;
           }
 
@@ -338,7 +319,7 @@ wss.on('connection', (ws, req) => {
               type: 'subscribed',
               channel: 'wallet',
               pair: address,
-              message: 'Déjà abonné au flux wallet'
+              message: 'Already subscribed to wallet stream'
             }));
             return;
           }
@@ -354,7 +335,7 @@ wss.on('connection', (ws, req) => {
             type: 'subscribed',
             channel: 'wallet',
             pair: address,
-            message: 'Abonné au flux wallet'
+            message: 'Subscribed to wallet stream'
           }));
           return;
         }
@@ -362,7 +343,7 @@ wss.on('connection', (ws, req) => {
         // wallet-relay channel: subscribe to challenge status updates
         if (channel === 'wallet-relay') {
           if (!rawPair) {
-            ws.send(JSON.stringify({ type: 'error', message: 'Paramètre challengeId requis' }));
+            ws.send(JSON.stringify({ type: 'error', message: 'Parameter challengeId required' }));
             return;
           }
           const challengeId = rawPair;
@@ -372,7 +353,7 @@ wss.on('connection', (ws, req) => {
               type: 'subscribed',
               channel: 'wallet-relay',
               pair: challengeId,
-              message: 'Déjà abonné au challenge'
+              message: 'Already subscribed to challenge'
             }));
             return;
           }
@@ -381,12 +362,12 @@ wss.on('connection', (ws, req) => {
             type: 'subscribed',
             channel: 'wallet-relay',
             pair: challengeId,
-            message: 'Abonné au challenge relay'
+            message: 'Subscribed to relay challenge'
           }));
           return;
         }
 
-        ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
+        ws.send(JSON.stringify({ type: 'error', message: `Unknown channel ${channel}` }));
       } else if (data.type === 'unsubscribe') {
         const channel = data.channel;
         const rawPair = typeof data.pair === 'string' ? data.pair.trim() : '';
@@ -418,14 +399,14 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        ws.send(JSON.stringify({ type: 'error', message: `Canal ${channel} inconnu` }));
+        ws.send(JSON.stringify({ type: 'error', message: `Unknown channel ${channel}` }));
       } else if (data.type === 'ping') {
         ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
       }
 
     } catch (err) {
-      console.error('❌ Erreur message:', err.message);
-      ws.send(JSON.stringify({ type: 'error', message: 'Format invalide' }));
+      console.error('❌ Message error:', err.message);
+      ws.send(JSON.stringify({ type: 'error', message: 'Invalid format' }));
     }
   });
 
@@ -449,12 +430,12 @@ wss.on('connection', (ws, req) => {
   };
 
   ws.on('close', () => {
-    console.log(`👋 Client déconnecté: ${clientIp}`);
+    console.log(`👋 Client disconnected: ${clientIp}`);
     cleanupClientSubscriptions();
   });
 
   ws.on('error', (error) => {
-    console.error(`❌ Erreur client ${clientIp}:`, error.message);
+    console.error(`❌ Client error ${clientIp}:`, error.message);
     cleanupClientSubscriptions();
   });
 
@@ -471,7 +452,7 @@ setInterval(() => {
     }
 
     if (ws.isAlive === false) {
-      console.warn('⚠️ WebSocket client non réactif, fermeture forcée');
+      console.warn('⚠️ Unresponsive WebSocket client, forcing close');
       return ws.terminate();
     }
 
@@ -484,7 +465,7 @@ setInterval(() => {
     try {
       ws.ping();
     } catch (err) {
-      console.warn(`⚠️ Échec ping client: ${err.message}`);
+      console.warn(`⚠️ Ping client failed: ${err.message}`);
     }
   });
 }, 30000);
@@ -503,35 +484,35 @@ setInterval(() => {
 
 // Graceful shutdown
 process.on('SIGINT', async () => {
-  console.log('\n🛑 Arrêt WebSocket Enhanced...');
+  console.log('\n🛑 Shutting down WebSocket Enhanced...');
   
   // Arrêter les subscribers Redis proprement
   const stopPromises = redisSubscriberControllers.map(controller => {
     return controller.stop().catch(err => {
       if (!err?.message?.toLowerCase().includes('closed')) {
-        console.warn(`⚠️ Erreur arrêt subscriber Redis: ${err?.message || err}`);
+        console.warn(`⚠️ Error stopping Redis subscriber: ${err?.message || err}`);
       }
     });
   });
   
   await Promise.all(stopPromises);
-  console.log('✅ Redis subscribers arrêtés');
+  console.log('✅ Redis subscribers stopped');
   
   if (statusServer) {
     try {
       statusServer.close();
     } catch (err) {
-      console.warn(`⚠️ Erreur arrêt serveur statut: ${err.message}`);
+      console.warn(`⚠️ Error stopping status server: ${err.message}`);
     }
   }
   if (xrplStreamClient && xrplStreamClient.isConnected()) {
     await xrplStreamClient.disconnect().catch((err) => {
-      console.warn(`⚠️ Erreur déconnexion XRPL stream: ${err.message}`);
+      console.warn(`⚠️ Error disconnecting XRPL stream: ${err.message}`);
     });
   }
   wss.clients.forEach((ws) => ws.close(1000, 'Shutdown'));
   wss.close(() => {
-    console.log('✅ WebSocket Enhanced arrêté');
+    console.log('✅ WebSocket Enhanced stopped');
     process.exit(0);
   });
 });

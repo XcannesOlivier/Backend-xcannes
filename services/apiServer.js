@@ -8,10 +8,7 @@ const { xrplRequestOnServer } = require('./xrplClient');
 const walletRelay = require('./walletRelay/walletRelayRouter');
 const { publish } = require('../utils/cacheClient');
 const {
-  buildDefaultAllowedOrigins,
-  createOriginPolicy,
-  isOriginAllowed: isOriginAllowedByPolicy,
-  DEFAULT_LOCAL_DEV_ORIGINS,
+  buildServiceOriginChecker,
 } = require('../utils/originPolicy');
 
 // ─── Wallet route modules ────────────────────────────────────────────────────
@@ -25,29 +22,14 @@ const {
 
 const PORT = Number(process.env.API_PORT || 3001);
 const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
-const LOCAL_DEV_ORIGINS = DEFAULT_LOCAL_DEV_ORIGINS;
-const DEFAULT_ALLOWED_ORIGINS = buildDefaultAllowedOrigins({
+
+const isOriginAllowed = buildServiceOriginChecker({
   frontendUrl: FRONTEND_URL,
   extraOrigins: [process.env.NEXT_PUBLIC_RETURN_URL_WEB],
-  includeLocalDev: process.env.NODE_ENV !== 'production',
-  localDevOrigins: LOCAL_DEV_ORIGINS,
 });
-
-const ORIGIN_POLICY = createOriginPolicy({
-  envValue: process.env.ALLOWED_ORIGINS,
-  fallbackOrigins: DEFAULT_ALLOWED_ORIGINS,
-  allowAllByDefault: false,
-});
-
-const isOriginAllowed = (origin) => isOriginAllowedByPolicy(origin, ORIGIN_POLICY);
-const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
-
-function resolveIntEnv(name, fallback) {
-  const value = process.env[name];
-  if (!value) return fallback;
-  const parsed = parseInt(value, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
+const { XRPL_NETWORK } = require('./routes/walletConstants');
+const { resolveIntEnv } = require('./routes/walletConstants');
+const { sleep } = require('../utils/async');
 
 // FX Data API (Fawaz taux de change EOD) — port 3003
 const FX_DATA_BASE_URL = process.env.MARKET_DATA_BASE_URL || process.env.FX_DATA_BASE_URL || 'http://127.0.0.1:3003';
@@ -60,10 +42,6 @@ const FX_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY = resolveIntEnv(
   'MARKET_DATA_CIRCUIT_HALF_OPEN_CONCURRENCY',
   1
 );
-
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
 
 async function fetchWithTimeoutAndRetry(url, baseOptions, config = {}) {
   const {
@@ -220,13 +198,6 @@ app.use(cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false }));
 
-app.use((req, res, next) => {
-  if (req.method === 'OPTIONS') {
-    return res.sendStatus(204);
-  }
-  next();
-});
-
 // ─── Xcannes Wallet Relay ────────────────────────────────────────────────────
 // Mount the relay router (challenge / connect / sign / status)
 app.use('/wallet-relay', walletRelay);
@@ -279,7 +250,7 @@ app.use('/wallet-app', express.static(
   { maxAge: '10m', index: 'index.html' }
 ));
 
-console.log('✅ Wallet Relay monté sur /wallet-relay');
+console.log('✅ Wallet Relay mounted on /wallet-relay');
 console.log('✅ Wallet PWA servi sur /wallet-app');
 
 app.use('/api/v1', async (req, res, next) => {
@@ -353,7 +324,7 @@ app.use('/api/v1', async (req, res, next) => {
         });
       }
 
-      console.error('❌ Proxy /api/v1 erreur', error);
+      console.error('❌ Proxy /api/v1 error', error);
       return res.status(502).json({
         error: 'FX data request failed',
         message: error.message,
@@ -365,17 +336,25 @@ app.use('/api/v1', async (req, res, next) => {
       }
     }
   } catch (error) {
-    console.error('❌ Proxy /api/v1 erreur', error);
+    console.error('❌ Proxy /api/v1 error', error);
     next(error);
   }
 });
 
 app.get('/health', async (_req, res) => {
-  res.json({
-    status: 'ok',
+  let xrplStatus = 'disconnected';
+  try {
+    const { getPoolStatus } = require('./xrplClient');
+    const pool = getPoolStatus();
+    xrplStatus = pool.readyCount > 0 ? 'connected' : 'degraded';
+  } catch { xrplStatus = 'unknown'; }
+  const status = xrplStatus === 'connected' ? 'ok' : 'degraded';
+  const code = status === 'ok' ? 200 : 503;
+  res.status(code).json({
+    status,
     timestamp: new Date().toISOString(),
     services: {
-      xrpl: 'connected',
+      xrpl: xrplStatus,
     },
   });
 });
@@ -402,8 +381,8 @@ if (WALLET_ADDRESSES_CLEANUP_INTERVAL_MS > 0) {
 }
 
 const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`✅ API Server lancé sur http://0.0.0.0:${PORT}`);
-  console.log(`📡 Routes disponibles :`);
+  console.log(`✅ API Server started on http://0.0.0.0:${PORT}`);
+  console.log(`📡 Available routes:`);
   console.log(`   GET /health`);
   console.log(`   GET /wallet/balance?address=rXXXX`);
   console.log(`   POST /wallet-relay/challenge`);
@@ -412,9 +391,9 @@ const server = app.listen(PORT, '0.0.0.0', () => {
 });
 
 process.on('SIGINT', () => {
-  console.log('\n🛑 Arrêt du serveur API...');
+  console.log('\n🛑 Shutting down API Server...');
   server.close(() => {
-    console.log('✅ API Server arrêté');
+    console.log('✅ API Server stopped');
     process.exit(0);
   });
 });

@@ -128,10 +128,12 @@ exports.handleWebhook = asyncHandler(async (req, res) => {
   const sanitizedPayload = sanitizeWebhookPayload(payload);
 
   // Logger le webhook (payload minimal, sans headers complets)
+  // rawPayload = original complet (pour retry), payload = sanitized (pour affichage)
   const webhookLog = await WebhookLog.create({
     eventId: eventId,
     eventType: eventType,
     payload: sanitizedPayload,
+    rawPayload: payload,
     signature,
     verified: isValid,
   });
@@ -376,8 +378,11 @@ exports.retryWebhook = asyncHandler(async (req, res) => {
 
   logger.info(`Retrying webhook: ${logId}`);
 
+  // Use rawPayload (original) if available, fall back to sanitized payload for old logs
+  const replayPayload = log.rawPayload || log.payload;
+
   try {
-    await processWebhook(log.payload);
+    await processWebhook(replayPayload);
     await log.markProcessed();
 
     res.json({

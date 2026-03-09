@@ -23,7 +23,7 @@ const FIAT_CURRENCY_PATTERN = /(?:dollar|euro|pound|peso|franc|rupee|yen|yuan|wo
 // Connexion MongoDB
 if (!isTestEnv) {
   mongoClient.connect().catch((err) => {
-    console.warn('⚠️  MongoDB indisponible pour Fawaz Forex Feed:', err.message);
+    console.warn('⚠️  MongoDB unavailable for Fawaz Forex Feed:', err.message);
   });
 }
 
@@ -33,7 +33,7 @@ if (!isTestEnv) {
  */
 async function loadAvailableCurrencies() {
   try {
-    console.log('🔍 Chargement de la liste des devises disponibles...');
+    console.log('🔍 Loading available currencies...');
     
     const response = await axios.get(`${PRIMARY_BASE_URL}/currencies.json`, {
       timeout: REQUEST_TIMEOUT_MS
@@ -65,11 +65,11 @@ async function loadAvailableCurrencies() {
         name: `US Dollar / ${curr.name}`
       }));
     
-    console.log(`✅ ${pairs.length} paires USD/XXX fiat chargées\n`);
+    console.log(`✅ ${pairs.length} USD/XXX fiat pairs loaded\n`);
     return pairs;
     
   } catch (error) {
-    console.error('❌ Erreur chargement devises:', error.message);
+    console.error('❌ Error loading currencies:', error.message);
     throw error;
   }
 }
@@ -94,7 +94,7 @@ async function fetchCurrencyRates(baseCurrency, useFallback = false) {
     });
 
     if (!response.data || !response.data[baseCurrency]) {
-      throw new Error(`Format de réponse invalide pour ${baseCurrency}`);
+      throw new Error(`Invalid response format for ${baseCurrency}`);
     }
 
     return response.data[baseCurrency];
@@ -102,7 +102,7 @@ async function fetchCurrencyRates(baseCurrency, useFallback = false) {
     // En cas d'échec sur l'URL principale, essayer le fallback
     if (!useFallback && error.code !== 'ECONNABORTED') {
       if (!isTestEnv) {
-        console.warn(`⚠️  URL principale échouée pour ${baseCurrency}, essai du fallback...`);
+        console.warn(`⚠️  Primary URL failed for ${baseCurrency}, trying fallback...`);
       }
       return fetchCurrencyRates(baseCurrency, true);
     }
@@ -115,7 +115,7 @@ async function fetchCurrencyRates(baseCurrency, useFallback = false) {
  */
 async function updateAllPairs() {
   const timestamp = new Date().toISOString();
-  console.log(`\n[${timestamp}] 🔄 Mise à jour des taux de change...`);
+  console.log(`\n[${timestamp}] 🔄 Updating exchange rates...`);
 
   // Grouper les paires par devise de base pour minimiser les requêtes
   const pairsByBase = FOREX_PAIRS.reduce((acc, pair) => {
@@ -138,7 +138,7 @@ async function updateAllPairs() {
           const rate = rates[pair.quote];
           
           if (!rate || rate === null) {
-            console.error(`❌ ${pair.symbol}: Taux non disponible`);
+            console.error(`❌ ${pair.symbol}: Rate unavailable`);
             errorCount++;
             continue;
           }
@@ -176,25 +176,25 @@ async function updateAllPairs() {
           successCount++;
 
         } catch (err) {
-          console.error(`❌ ${pair.symbol}: Erreur traitement -`, err.message);
+          console.error(`❌ ${pair.symbol}: Processing error -`, err.message);
           errorCount++;
         }
       }
 
     } catch (err) {
-      console.error(`❌ Erreur récupération des taux ${baseCurrency.toUpperCase()}:`, err.message);
+      console.error(`❌ Error fetching rates for ${baseCurrency.toUpperCase()}:`, err.message);
       pairs.forEach(() => errorCount++);
     }
   }
 
-  console.log(`\n📊 Résultat: ${successCount} succès, ${errorCount} erreurs`);
+  console.log(`\n📊 Result: ${successCount} success, ${errorCount} errors`);
 }
 
 /**
  * Boucle principale de polling
  */
 async function startPolling() {
-  console.log('🚀 Démarrage du service Fawaz Forex Feed...\n');
+  console.log('🚀 Starting Fawaz Forex Feed service...\n');
 
   // Charger la liste des devises disponibles
   try {
@@ -213,13 +213,13 @@ async function startPolling() {
     `);
     
   } catch (error) {
-    console.error('❌ Impossible de charger les devises. Arrêt du service.');
+    console.error('❌ Unable to load currencies. Stopping service.');
     process.exit(1);
   }
 
   // Première mise à jour immédiate
   await updateAllPairs().catch(err => {
-    console.error('❌ Erreur lors de la première mise à jour:', err.message);
+    console.error('❌ Error during first update:', err.message);
   });
 
   // Puis polling régulier
@@ -227,7 +227,7 @@ async function startPolling() {
     try {
       await updateAllPairs();
     } catch (err) {
-      console.error('❌ Erreur dans le polling:', err.message);
+      console.error('❌ Polling error:', err.message);
     }
   }, POLL_INTERVAL_MS);
 
@@ -236,13 +236,13 @@ async function startPolling() {
 
 // Gestion de l'arrêt propre
 process.on('SIGINT', async () => {
-  console.log('\n\n⏹️  Arrêt du service Fawaz Forex Feed...');
+  console.log('\n\n⏹️  Stopping Fawaz Forex Feed service...');
   await mongoClient.disconnect();
   process.exit(0);
 });
 
 process.on('SIGTERM', async () => {
-  console.log('\n\n⏹️  Arrêt du service Fawaz Forex Feed (SIGTERM)...');
+  console.log('\n\n⏹️  Stopping Fawaz Forex Feed service (SIGTERM)...');
   await mongoClient.disconnect();
   process.exit(0);
 });
@@ -250,7 +250,7 @@ process.on('SIGTERM', async () => {
 // Démarrage
 if (require.main === module) {
   startPolling().catch(err => {
-    console.error('❌ Erreur fatale:', err);
+    console.error('❌ Fatal error:', err);
     process.exit(1);
   });
 }

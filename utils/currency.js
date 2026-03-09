@@ -1,10 +1,18 @@
 /**
  * Normalise un code devise XRPL : trim + uppercase.
+ * Handles hex-encoded 40-char codes from the XRPL ledger.
  * @param {string} code - Code devise brut
- * @returns {string} Code normalisé
+ * @returns {string|null} Code normalisé, or null if invalid/empty
  */
 function normalizeCurrencyCode(code) {
-  return String(code || '').trim().toUpperCase();
+  if (!code || typeof code !== 'string') return null;
+  const trimmed = code.trim();
+  if (!trimmed) return null;
+  // If hex-encoded (40-char hex from XRPL), decode it
+  if (/^[A-Fa-f0-9]{40}$/.test(trimmed)) {
+    return decodeXrplCurrencyHex(trimmed);
+  }
+  return trimmed.toUpperCase();
 }
 
 /**

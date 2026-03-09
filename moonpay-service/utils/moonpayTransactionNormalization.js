@@ -1,6 +1,4 @@
-function normalizeCurrencyCode(value) {
-  return String(value || '').trim().toUpperCase();
-}
+const { normalizeCurrencyCode } = require('../../utils/currency');
 
 function isMissing(value) {
   return value === undefined || value === null || value === '';
