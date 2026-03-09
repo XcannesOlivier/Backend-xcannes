@@ -135,12 +135,8 @@ router.post('/convert', rateLimiters.walletCurrencyLines, async (req, res) => {
       }
     }
 
-    if (toCurrency !== 'RLUSD') {
-      const line = linesByCurrency.get(toCurrency);
-      if (!line || line.active === false) {
-        return res.status(409).json({ error: 'Target currency line is not active' });
-      }
-    }
+    // Target currency line activation is handled automatically via
+    // the conversion memo's lineStates — no need to pre-activate.
 
     return res.json({
       success: true,

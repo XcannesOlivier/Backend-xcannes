@@ -290,6 +290,11 @@ function applyLineAnchors(state, anchors, meta = {}) {
     if (!line) continue;
     line.allocatedRlusd = roundRlusd(amount);
     line.anchorSeen = true;
+    // Auto-activate line when anchor sets a positive allocation
+    // (mirrors the auto-activation logic in adjustLineAllocation)
+    if (line.allocatedRlusd > 0 && !line.active) {
+      line.active = true;
+    }
     line.lastLedgerIndex = Number.isFinite(meta?.ledgerIndex)
       ? meta.ledgerIndex
       : line.lastLedgerIndex;

@@ -826,3 +826,113 @@ test('replayWalletTransactions updates last* for allocation_adjust adjustments',
   assert.equal(mxn.lastLedgerIndex, 5);
   assert.equal(mxn.lastTxHash, 'A10');
 });
+
+// ── Anchor auto-activation regression tests ──────────────────────────────────
+
+test('anchorMode conversion with lineStates activates new currency lines', () => {
+  // Simulate a USD→EUR conversion where EUR line does not exist yet.
+  // The lineStates anchor should create AND activate the EUR line.
+  const txs = [
+    {
+      txHash: 'CONV1',
+      ledgerIndex: 100,
+      memos: buildMemo({
+        xcannes: 'conversion',
+        schema: 'xcannes-convert-v1',
+        v: 1,
+        base: 'USD',
+        quote: 'EUR',
+        amountRlusd: 9.5,
+        amountRlusdGross: 10,
+        fxRate: 1,
+        fxSource: 'FAWAZ',
+        spreadRlusd: 0.5,
+        lineStates: [
+          { currencyCode: 'USD', allocatedRlusdAfter: 90 },
+          { currencyCode: 'EUR', allocatedRlusdAfter: 9.5 },
+        ],
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs, { anchorMode: true });
+  const eur = state.lines.get('EUR');
+  assert.ok(eur, 'EUR line should exist after conversion');
+  assert.equal(eur.allocatedRlusd, 9.5);
+  assert.equal(eur.active, true, 'EUR line should be auto-activated by anchor with positive allocation');
+  assert.equal(eur.anchorSeen, true);
+
+  const usd = state.lines.get('USD');
+  assert.ok(usd, 'USD line should exist after conversion');
+  assert.equal(usd.allocatedRlusd, 90);
+  assert.equal(usd.active, true, 'USD line should be auto-activated by anchor with positive allocation');
+});
+
+test('anchorMode conversion with lineStates does not activate lines with zero allocation', () => {
+  const txs = [
+    {
+      txHash: 'CONV2',
+      ledgerIndex: 200,
+      memos: buildMemo({
+        xcannes: 'conversion',
+        schema: 'xcannes-convert-v1',
+        v: 1,
+        base: 'USD',
+        quote: 'EUR',
+        amountRlusd: 100,
+        amountRlusdGross: 100,
+        fxRate: 1,
+        lineStates: [
+          { currencyCode: 'USD', allocatedRlusdAfter: 0 },
+          { currencyCode: 'EUR', allocatedRlusdAfter: 100 },
+        ],
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs, { anchorMode: true });
+  const usd = state.lines.get('USD');
+  assert.ok(usd, 'USD line should exist');
+  assert.equal(usd.allocatedRlusd, 0);
+  assert.equal(usd.active, false, 'USD line with zero allocation should remain inactive');
+
+  const eur = state.lines.get('EUR');
+  assert.ok(eur, 'EUR line should exist');
+  assert.equal(eur.allocatedRlusd, 100);
+  assert.equal(eur.active, true, 'EUR line with positive allocation should be active');
+});
+
+test('anchorMode detailed replay emits movement AND activates new line', () => {
+  const txs = [
+    {
+      txHash: 'CONV3',
+      ledgerIndex: 300,
+      memos: buildMemo({
+        xcannes: 'conversion',
+        schema: 'xcannes-convert-v1',
+        v: 1,
+        base: 'USD',
+        quote: 'GBP',
+        amountRlusd: 50,
+        amountRlusdGross: 50,
+        fxRate: 1,
+        lineStates: [
+          { currencyCode: 'USD', allocatedRlusdAfter: 50 },
+          { currencyCode: 'GBP', allocatedRlusdAfter: 50 },
+        ],
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs, { anchorMode: true });
+  const gbp = result.state.lines.get('GBP');
+  assert.ok(gbp, 'GBP line should exist');
+  assert.equal(gbp.active, true, 'GBP line should be active');
+  assert.equal(gbp.allocatedRlusd, 50);
+
+  const conversion = result.movements.find((m) => m.kind === 'CONVERSION');
+  assert.ok(conversion, 'Conversion movement should be emitted');
+  assert.equal(conversion.fromCurrencyCode, 'USD');
+  assert.equal(conversion.toCurrencyCode, 'GBP');
+  assert.equal(conversion.amountRlusd, 50);
+});
