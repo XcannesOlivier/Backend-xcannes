@@ -8,7 +8,6 @@
 
 | Fichier | Ce qu'il fait |
 |---------|---------------|
-| ~~WalletConnectButton.jsx~~ | ❌ **SUPPRIMÉ** — Code mort, n'était importé nulle part. |
 | **WalletConnectScreen.jsx** | Page de connexion : sur desktop → QR code relay à scanner ; sur mobile → iframe vers l'app wallet pour création/import |
 | **WalletDashboard.jsx** | Orchestrateur principal du tableau de bord : agrège tous les hooks, rend le header, les actions, les tokens, et délègue les modales selon desktop ou mobile |
 | **WalletRelayQRModal.jsx** | Modale globale QR code pour les challenges relay (connexion ou signature transaction). Se masque sur `/wallet` |
