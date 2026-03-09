@@ -1,7 +1,6 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const http = require('http');
 const url = require('url');
-const { connectXRPL } = require('./xrplClient');
 const { mongoClient } = require('../utils/mongoClient');
 const { EXCLUDED_FAWAZ_CURRENCY_SET } = require('../utils/fawazExcludedCurrencies');
 const { createOriginPolicy, isOriginAllowed: isOriginAllowedByPolicy } = require('../utils/originPolicy');
@@ -80,148 +79,6 @@ function setCorsHeaders(req, res) {
 
 
 /**
- * 🔁 Série EOD Fawaz pour une paire fiat générique BASE/QUOTE
- * Source: collection mongo_fawaz_prices_eod
- */
-async function getFawazEodSeries(base, quote, days = 365) {
-  const safeDays = Math.max(1, Math.min(parseInt(days, 10) || 1, 3650));
-
-  if (!mongoClient.isConnected) {
-    const db = await mongoClient.connect();
-    if (!db) {
-      throw { status: 503, message: 'MongoDB requis pour les données EOD Fawaz' };
-    }
-  }
-
-  const inputBase = String(base || '').toUpperCase();
-  const inputQuote = String(quote || '').toUpperCase();
-
-  const BASE = normalizeFxCode(inputBase);
-  const QUOTE = normalizeFxCode(inputQuote);
-
-  if (!BASE || !QUOTE) {
-    throw { status: 400, message: 'Paramètres base et quote requis' };
-  }
-
-  if (EXCLUDED_FAWAZ_CURRENCY_SET.has(BASE) || EXCLUDED_FAWAZ_CURRENCY_SET.has(QUOTE)) {
-    throw { status: 404, message: 'Devise retirée' };
-  }
-
-  if (BASE === QUOTE) {
-    const nowSec = Math.floor(Date.now() / 1000);
-    return [{
-      time: nowSec,
-      open: 1,
-      high: 1,
-      low: 1,
-      close: 1,
-      volume: 0
-    }];
-  }
-
-  const coll = mongoClient.db.collection('mongo_fawaz_prices_eod');
-  const now = new Date();
-  const fromDate = new Date(now.getTime() - safeDays * 24 * 3600 * 1000);
-  const fromDateStr = fromDate.toISOString().slice(0, 10); // YYYY-MM-DD
-
-  async function fetchSymbol(symbol) {
-    // Filtrer sur le champ logique `date` (YYYY-MM-DD), plus robuste que `timestamp`
-    // pour éviter les effets de bord liés au fuseau horaire ou à des anciens docs
-    // dont `timestamp` ne serait pas un Date strict.
-    return coll
-      .find({
-        symbol,
-        date: { $gte: fromDateStr }
-      })
-      .sort({ date: 1 })
-      .toArray();
-  }
-
-  if (BASE === 'USD') {
-    const docs = await fetchSymbol(`USD/${QUOTE}`);
-    let prevClose = null;
-    return docs.map((d) => {
-      const t = d.timestamp instanceof Date ? d.timestamp : new Date(d.timestamp);
-      const time = Math.floor(t.getTime() / 1000);
-      const close = Number(d.price) || 0;
-      const open = prevClose != null ? prevClose : close;
-      const high = Math.max(open, close);
-      const low = Math.min(open, close);
-      prevClose = close;
-      return {
-        time,
-        open,
-        high,
-        low,
-        close,
-        volume: 0
-      };
-    });
-  }
-
-  if (QUOTE === 'USD') {
-    const docs = await fetchSymbol(`USD/${BASE}`);
-    let prevClose = null;
-    return docs.map((d) => {
-      const t = d.timestamp instanceof Date ? d.timestamp : new Date(d.timestamp);
-      const time = Math.floor(t.getTime() / 1000);
-      const p = Number(d.price) || 0;
-      const close = p > 0 ? 1 / p : 0;
-      const open = prevClose != null ? prevClose : close;
-      const high = Math.max(open, close);
-      const low = Math.min(open, close);
-      prevClose = close;
-      return {
-        time,
-        open,
-        high,
-        low,
-        close,
-        volume: 0
-      };
-    });
-  }
-
-  // Cross: BASE/QUOTE = (USD/QUOTE) / (USD/BASE)
-  const [baseDocs, quoteDocs] = await Promise.all([
-    fetchSymbol(`USD/${BASE}`),
-    fetchSymbol(`USD/${QUOTE}`)
-  ]);
-
-  const baseByDate = new Map(baseDocs.map(d => [d.date, d]));
-  const quoteByDate = new Map(quoteDocs.map(d => [d.date, d]));
-
-  const dates = Array.from(
-    new Set([...baseByDate.keys()].filter(d => quoteByDate.has(d)))
-  ).sort();
-
-  let prevClose = null;
-  return dates.map((dateStr) => {
-    const b = baseByDate.get(dateStr);
-    const q = quoteByDate.get(dateStr);
-    const pb = Number(b.price) || 0;
-    const pq = Number(q.price) || 0;
-    const close = (pb > 0 && pq > 0) ? (pq / pb) : 0;
-
-    const t = b.timestamp instanceof Date ? b.timestamp : new Date(b.timestamp);
-    const time = Math.floor(t.getTime() / 1000);
-    const open = prevClose != null ? prevClose : close;
-    const high = Math.max(open, close);
-    const low = Math.min(open, close);
-    prevClose = close;
-
-    return {
-      time,
-      open,
-      high,
-      low,
-      close,
-      volume: 0
-    };
-  });
-}
-
-/**
  * 📃 Liste des devises disponibles (EOD Fawaz)
  * Retourne un tableau [{ code, name, symbol }]
  */
@@ -269,12 +126,11 @@ async function listFawazCurrencies() {
 const routes = {
   // GET /health - Health check
   '/health': async () => {
-    const client = await connectXRPL();
     return {
       status: 'ok',
       timestamp: new Date().toISOString(),
       services: {
-        xrpl: client.isConnected() ? 'connected' : 'disconnected',
+        mongodb: mongoClient.isConnected ? 'connected' : 'disconnected',
       }
     };
   },
@@ -356,26 +212,6 @@ const routes = {
     };
   },
 
-  // GET /api/v1/fx/eod - Bougies EOD Fawaz (legacy, conservé pour compatibilité)
-  '/api/v1/fx/eod': async (params) => {
-    const base = String(params.base || params.from || 'USD').toUpperCase();
-    const quote = String(params.quote || params.to || 'EUR').toUpperCase();
-    const days = Math.min(Math.max(parseInt(params.days || '365', 10), 1), 3650);
-
-    const candles = await getFawazEodSeries(base, quote, days);
-
-    return {
-      success: true,
-      data: {
-        base,
-        quote,
-        symbol: `${base}/${quote}`,
-        days,
-        candles
-      }
-    };
-  },
-
 };
 
 // Serveur HTTP
@@ -403,9 +239,6 @@ async function requestHandler(req, res) {
     }
     else if (pathname === '/api/v1/fx/rate') {
       route = '/api/v1/fx/rate';
-    }
-    else if (pathname === '/api/v1/fx/eod') {
-      route = '/api/v1/fx/eod';
     }
 
 
@@ -444,7 +277,6 @@ if (require.main === module) {
     console.log(`📡 Endpoints disponibles :`);
     console.log(`   GET /api/v1/fx/currencies`);
     console.log(`   GET /api/v1/fx/rate?base=EUR&quote=USD`);
-    console.log(`   GET /api/v1/fx/eod?base=EUR&quote=USD&days=365`);
   });
 
   process.on('SIGINT', () => {

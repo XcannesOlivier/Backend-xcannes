@@ -111,12 +111,12 @@ class MongoDBClient {
     try {
       console.log('📑 Création des indexes MongoDB...');
       if (marketDb) {
-        // Collection: mongo_fawaz_prices_eod (TTL: 730 jours - historique EOD 2 ans)
+        // Collection: mongo_fawaz_prices_eod (TTL: 7 jours — seul le dernier taux est utilisé)
         const forexPricesEod = marketDb.collection('mongo_fawaz_prices_eod');
         await forexPricesEod.createIndex({ symbol: 1, date: 1 }, { unique: true });
         await forexPricesEod.createIndex({ date: 1 }); // Index pour requêtes par date
         // TTL basé sur 'timestamp' car 'date' est une string YYYY-MM-DD
-        await forexPricesEod.createIndex({ timestamp: 1 }, { expireAfterSeconds: 730 * 24 * 3600 });
+        await forexPricesEod.createIndex({ timestamp: 1 }, { expireAfterSeconds: 7 * 24 * 3600 });
       }
 
       if (walletDb) {

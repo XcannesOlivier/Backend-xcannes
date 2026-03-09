@@ -1,6 +1,18 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const { Client } = require('xrpl');
 
+// ─── Deux modes de connexion XRPL ───────────────────────────────────────────
+//
+// 1. connectXRPL()         → Client persistant pour le streaming (transactions temps réel)
+//                            Utilisé uniquement par websocketEnhanced.js
+//
+// 2. xrplRequestOnServer() → Pool de clients pour les requêtes ponctuelles (request/response)
+//                            Utilisé par apiServer.js, walletRoutes, walletReplayHelpers
+//
+// Les deux coexistent car le streaming nécessite une connexion permanente
+// avec des event listeners, ce que le pool ne gère pas.
+// ─────────────────────────────────────────────────────────────────────────────
+
 let client;
 let connectingPromise = null;
 let currentServerUrl = null;
