@@ -64,6 +64,17 @@ function setXrplSubmitter(submitFn) {
   xrplSubmitFn = submitFn;
 }
 
+// --- XRPL autofill function — injected by main server ---
+let xrplAutofillFn = null;
+
+/**
+ * Set the function used to autofill transaction fields (Fee, Sequence, LastLedgerSequence).
+ * @param {function} autofillFn - (txjson) => Promise<txjson>
+ */
+function setXrplAutofill(autofillFn) {
+  xrplAutofillFn = autofillFn;
+}
+
 // ==========================================
 // ROUTES
 // ==========================================
@@ -464,6 +475,38 @@ router.post('/submit-blob', async (req, res) => {
 });
 
 /**
+ * POST /wallet-relay/autofill
+ *
+ * Fills in Fee, Sequence and LastLedgerSequence for an unsigned transaction.
+ * The client calls this BEFORE signing so the tx_blob includes all required fields.
+ *
+ * Body: { txjson: object, address: string }
+ * Returns: { txjson: object } — the enriched transaction ready to sign
+ */
+router.post('/autofill', async (req, res) => {
+  const { txjson, address } = req.body || {};
+
+  if (!txjson || typeof txjson !== 'object') {
+    return res.status(400).json({ error: 'Missing or invalid txjson' });
+  }
+  if (!address || !isValidAddress(address)) {
+    return res.status(400).json({ error: 'Missing or invalid address' });
+  }
+
+  if (!xrplAutofillFn) {
+    return res.status(503).json({ error: 'XRPL autofill not configured' });
+  }
+
+  try {
+    const filled = await xrplAutofillFn({ ...txjson, Account: address });
+    return res.json({ txjson: filled });
+  } catch (err) {
+    console.error('[wallet-relay] autofill error:', err);
+    return res.status(502).json({ error: 'Autofill failed', details: err.message });
+  }
+});
+
+/**
  * GET /wallet-relay/status/:id
  * 
  * Desktop polls this to check if the mobile has responded.
@@ -512,3 +555,4 @@ function getRelayOrigin(req) {
 module.exports = router;
 module.exports.setWebSocketNotifier = setWebSocketNotifier;
 module.exports.setXrplSubmitter = setXrplSubmitter;
+module.exports.setXrplAutofill = setXrplAutofill;

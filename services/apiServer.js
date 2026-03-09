@@ -212,6 +212,36 @@ walletRelay.setXrplSubmitter(async (tx_blob) => {
   return result;
 });
 
+// Wire XRPL autofill into the relay (Fee, Sequence, LastLedgerSequence)
+walletRelay.setXrplAutofill(async (txjson) => {
+  // 1. Get account_info → Sequence
+  const accountInfo = await xrplRequestOnServer(XRPL_NETWORK, {
+    command: 'account_info',
+    account: txjson.Account,
+    ledger_index: 'current',
+  });
+  const sequence = accountInfo?.result?.account_data?.Sequence;
+  if (!Number.isFinite(sequence)) {
+    throw new Error('Unable to read account Sequence');
+  }
+
+  // 2. Get current ledger + fee
+  const serverInfo = await xrplRequestOnServer(XRPL_NETWORK, {
+    command: 'server_info',
+  });
+  const ledgerIndex = serverInfo?.result?.info?.validated_ledger?.seq;
+  const baseFee = serverInfo?.result?.info?.validated_ledger?.base_fee_xrp;
+  // Default fee in drops (12 is the standard minimum)
+  const feeDrops = baseFee ? String(Math.ceil(Number(baseFee) * 1_000_000)) : '12';
+
+  return {
+    ...txjson,
+    Fee: txjson.Fee || feeDrops,
+    Sequence: txjson.Sequence ?? sequence,
+    LastLedgerSequence: txjson.LastLedgerSequence ?? (ledgerIndex ? ledgerIndex + 20 : undefined),
+  };
+});
+
 // Wire WebSocket push notifications via Redis pub/sub
 // websocketEnhanced.js subscribes to 'wallet-relay:event' channel
 walletRelay.setWebSocketNotifier(async (challengeId, eventType, data) => {
