@@ -70,6 +70,13 @@ const rateLimiters = {
     envMaxVar: 'RATE_LIMIT_WALLET_CURRENCY_LINES_MAX',
     label: 'wallet_currency_lines',
   }),
+  activation: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 10,
+    envWindowVar: 'RATE_LIMIT_ACTIVATION_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_ACTIVATION_MAX',
+    label: 'wallet_activation',
+  }),
 };
 
 // ─── Exports ─────────────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@ const {
 const walletRoutes = require('./routes/walletRoutes');
 const convertRoutes = require('./routes/convertRoutes');
 const currencyLinesRoutes = require('./routes/currencyLinesRoutes');
+const activationRoutes = require('./routes/activationRoutes');
 const {
   cleanupInactiveWalletAddresses,
   WALLET_ADDRESSES_CLEANUP_INTERVAL_MS,
@@ -365,6 +366,7 @@ app.get('/health', async (_req, res) => {
 app.use('/wallet', walletRoutes);
 app.use('/wallet', convertRoutes);
 app.use('/wallet', currencyLinesRoutes);
+app.use('/wallet', activationRoutes);
 
 app.use((err, _req, res, _next) => {
   console.error('❌ API server error', err);
@@ -385,6 +387,7 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`📡 Available routes:`);
   console.log(`   GET /health`);
   console.log(`   GET /wallet/balance?address=rXXXX`);
+  console.log(`   POST /wallet/prepare-activation`);
   console.log(`   POST /wallet-relay/challenge`);
   console.log(`   GET /wallet-relay/status/:id`);
   console.log(`   GET /wallet-app/ (PWA)`);
