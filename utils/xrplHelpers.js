@@ -4,14 +4,15 @@
  * @module utils/xrplHelpers
  */
 
+const { isValidClassicAddress } = require('xrpl');
 
 /**
- * Vérifie basiquement qu'une chaîne ressemble à une adresse XRPL.
+ * Vérifie qu'une chaîne est une adresse XRPL classique valide (base58check).
  * @param {string} address
  * @returns {boolean}
  */
 function isValidXrplAddress(address) {
-  return typeof address === 'string' && address.startsWith('r') && address.length >= 25;
+  return typeof address === 'string' && isValidClassicAddress(address);
 }
 
 module.exports = {

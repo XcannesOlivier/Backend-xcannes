@@ -184,7 +184,7 @@
 
 | Code mort | Fichier | Détail |
 |---|---|---|
-| `src/utils/useModalTransition.js` (3 lignes) | Shim de re-export | Migration annoncée vers `hooks/` mais les 24 imports utilisent encore l'ancien chemin via le shim |
+| ~~`src/utils/useModalTransition.js`~~ | ~~Shim de re-export~~ | ✅ Shim supprimé — 24 imports migrés vers `@/hooks/useModalTransition` |
 
 ---
 
@@ -260,7 +260,7 @@ Deux mécanismes de validation d'adresse coexistent dans le même backend :
 | SEC-04 | 🟡 Moyen | `dangerouslySetInnerHTML` dans la home (traductions) | `Xcannes-/src/pages/index.jsx` |
 | SEC-05 | 🟡 Moyen | `x-forwarded-proto/host` non validés dans `getRelayOrigin()` | `walletRelayRouter.js` |
 | SEC-06 | 🟡 Moyen | Pas de rate limiting sur le relay router (`/challenge`, `/submit`) | `walletRelayRouter.js` |
-| SEC-07 | 🟡 Moyen | Validation d'adresse XRPL trop permissive (regex basique, pas de base58check) | `utils/xrplHelpers.js` |
+| ~~SEC-07~~ | ✅ Corrigé | `isValidXrplAddress()` utilise désormais `isValidClassicAddress()` (base58check complet) | `utils/xrplHelpers.js` |
 | SEC-08 | 🟢 Faible | `rawPayload` stocké en DB sans TTL ni chiffrement — données potentiellement sensibles | `moonpay-service/models/webhookLog.js` |
 | SEC-09 | 🟢 Faible | Pas de rate limiting global sur l'API Express (sous-routes wallet uniquement) | `services/apiServer.js` |
 | SEC-10 | 🟢 Faible | Store relay in-memory (`Map`) — pas de support multi-instance | `walletRelayRouter.js` |
@@ -341,7 +341,7 @@ Deux mécanismes de validation d'adresse coexistent dans le même backend :
 | A3 | **Fixer `postMessage` targetOrigin** : remplacer `"*"` par l'origin attendu | `PwaEmbeddedContext.js` | 10 min |
 | A4 | **Ajouter rate limiting** sur le relay router (`/challenge`, `/submit`, `/submit-blob`) | `walletRelayRouter.js` | 30 min |
 | A5 | **Renommer `requireWalletOwner`** → `validateWalletAddressFormat` et migrer les 2 appelants | `walletDbHelpers.js`, `convertRoutes.js`, `currencyLinesRoutes.js` | 15 min |
-| A6 | **Remplacer validation adresse** regex par `isValidClassicAddress()` de la lib `xrpl` | `utils/xrplHelpers.js` | 10 min |
+| ~~A6~~ | ✅ **FAIT** — `isValidXrplAddress()` utilise désormais `isValidClassicAddress()` de la lib `xrpl` (base58check) | `utils/xrplHelpers.js` | ✅ |
 
 ### Phase B — Nettoyage du code mort et incohérences (2-3 jours)
 
@@ -349,7 +349,7 @@ Deux mécanismes de validation d'adresse coexistent dans le même backend :
 |---|---|---|---|
 | ~~B1~~ | ✅ **FAIT** — Exports morts supprimés (`resolveTtlEnv`, `DEFAULT_LOCAL_DEV_ORIGINS`, `buildDefaultAllowedOrigins`) | `walletConstants.js`, `originPolicy.js` | ✅ |
 | B2 | **Supprimer code mort MoonPay** : `markCompleted`, `markFailed`, `findByWallet`, `findPendingTransactions`, `generateApiSignature`, stubs customer, champs `headers`/`ipAddress` | 4 fichiers moonpay | 30 min |
-| B3 | **Terminer migration `useModalTransition`** : remplacer les 24 imports `@/utils/useModalTransition` par `@/hooks/useModalTransition`, supprimer le shim | 24 fichiers frontend | 20 min |
+| ~~B3~~ | ✅ **FAIT** — 24 imports migrés de `@/utils/useModalTransition` → `@/hooks/useModalTransition`, shim `src/utils/useModalTransition.js` supprimé | 24 fichiers frontend | ✅ |
 | ~~B4~~ | ✅ **FAIT** — `WALLET_DB_NAME` unifié en `MONGODB_WALLET_DB_NAME` partout, doublon supprimé dans `.env.example` | `buy.routes.js`, `.env.example` | ✅ |
 | ~~B5~~ | ✅ **FAIT** — Doublon `WALLET_SESSION_TTL_MS` supprimé | `.env.example` | ✅ |
 | B6 | **Supprimer options Mongoose obsolètes** `useNewUrlParser`/`useUnifiedTopology` | `moonpay.config.js`, `server.js` | 5 min |
@@ -440,7 +440,7 @@ Deux mécanismes de validation d'adresse coexistent dans le même backend :
 | `memoMetrics.js` | 52 | Métriques mémos | ⭐⭐ |
 | `currency.js` | 48 | Normalisation devises | ⭐⭐⭐⭐ |
 | `fawazExcludedCurrencies.js` | 20 | Liste exclusions FX | ⭐⭐⭐ |
-| `xrplHelpers.js` | 19 | Validation adresse | ⭐ (à remplacer) |
+| `xrplHelpers.js` | 20 | Validation adresse | ⭐⭐⭐⭐ (base58check via lib `xrpl`) |
 | `async.js` | 9 | Utilitaire sleep | ⭐⭐⭐ |
 
 ### MoonPay — moonpay-service/ (~1 800 lignes)
