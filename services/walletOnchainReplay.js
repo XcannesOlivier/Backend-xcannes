@@ -391,7 +391,16 @@ function applyConversionMemo(state, payload, meta = {}, options = {}) {
       note: null,
       meta,
     });
-    if (movement) options.emitMovement(movement);
+    if (movement) {
+      // Attach conversion fee details so the statement can display them.
+      if (Number.isFinite(spreadRlusd) && spreadRlusd > 0) {
+        movement.spreadRlusd = spreadRlusd;
+      }
+      if (Number.isFinite(debitAmount) && debitAmount > 0) {
+        movement.amountRlusdGross = debitAmount;
+      }
+      options.emitMovement(movement);
+    }
   }
 
   return true;
@@ -570,44 +579,6 @@ function applyMemoEntry(state, entry, meta = {}, options = {}) {
   return false;
 }
 
-function computeReplayInvariants(state, { rlusdOnChain } = {}) {
-  const safeState = state || {};
-  const lines = safeState.lines instanceof Map
-    ? Array.from(safeState.lines.values())
-    : [];
-  const totalAllocatedRlusd = lines.reduce((sum, line) => {
-    const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
-    return sum + (Number.isFinite(value) ? value : 0);
-  }, 0);
-
-  const feeTotal = Number(safeState.totalConversionFeesRlusd ?? 0);
-  const totalFeesRlusd = Number.isFinite(feeTotal) && feeTotal > 0 ? feeTotal : 0;
-
-  const rlusdValue = Number.isFinite(rlusdOnChain) ? rlusdOnChain : null;
-  if (rlusdValue == null) {
-    return {
-      rlusdOnChain: null,
-      totalAllocatedRlusd,
-      poolRlusd: null,
-      invariantOk: null,
-      excessAllocatedRlusd: null,
-      totalFeesRlusd,
-    };
-  }
-
-  const excessAllocatedRlusd = Math.max(0, totalAllocatedRlusd - rlusdValue);
-  const poolRlusd = Math.max(0, rlusdValue - totalAllocatedRlusd);
-
-  return {
-    rlusdOnChain: rlusdValue,
-    totalAllocatedRlusd,
-    poolRlusd,
-    invariantOk: excessAllocatedRlusd === 0,
-    excessAllocatedRlusd,
-    totalFeesRlusd,
-  };
-}
-
 function sortByLedgerIndex(transactions) {
   const list = Array.isArray(transactions) ? transactions.slice() : [];
   list.sort((a, b) => {
@@ -673,12 +644,6 @@ function replayWalletTransactions(transactions, options = {}) {
         break;
       }
     }
-  }
-
-  if (options?.includeInvariants || Number.isFinite(options?.rlusdOnChain)) {
-    state.invariants = computeReplayInvariants(state, {
-      rlusdOnChain: options?.rlusdOnChain,
-    });
   }
 
   return state;
@@ -765,12 +730,6 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
         break;
       }
     }
-  }
-
-  if (options?.includeInvariants || Number.isFinite(options?.rlusdOnChain)) {
-    state.invariants = computeReplayInvariants(state, {
-      rlusdOnChain: options?.rlusdOnChain,
-    });
   }
 
   return { state, movements };

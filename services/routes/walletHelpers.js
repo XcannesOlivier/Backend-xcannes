@@ -43,7 +43,6 @@ const {
   collectExternalCurrencyMovements,
   buildOnchainReplayPayload,
   buildOnchainCurrencyLinesPayload,
-  enforceOnchainInvariant,
   replayWalletTransactions,
 } = require('./walletReplayHelpers');
 
@@ -95,6 +94,5 @@ module.exports = {
   // Replay payload builders
   buildOnchainReplayPayload,
   buildOnchainCurrencyLinesPayload,
-  enforceOnchainInvariant,
   replayWalletTransactions,
 };

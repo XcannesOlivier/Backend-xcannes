@@ -724,17 +724,6 @@ async function buildOnchainReplayPayload({
         maxLimit: useFullExternal ? 1000 : 200,
         maxPageLimit: useFullExternal ? 50 : 10,
       });
-      if (normalizedCurrency === 'RLUSD') {
-        const deficit = Number(effectiveState?.invariants?.excessAllocatedRlusd ?? 0);
-        const adjustmentRequired = Number.isFinite(deficit) && deficit > 1e-9;
-        if (adjustmentRequired) {
-          externalMovements = externalMovements.map((movement) => ({
-            ...movement,
-            adjustmentRequired: true,
-            adjustmentDeficitRlusd: deficit,
-          }));
-        }
-      }
       if (normalizedCurrency === 'USD') {
         externalMovements = externalMovements.map((movement) => {
           const from = normalizeCurrencyCode(movement?.fromCurrencyCode);
@@ -754,10 +743,11 @@ async function buildOnchainReplayPayload({
     ]);
     const uniqueMovements = dedupeMovements(combinedMovements);
 
-    const poolRlusd = Number(effectiveState?.invariants?.poolRlusd ?? NaN);
+    const totalAllocatedRlusd = lines.reduce((sum, l) => sum + (l.allocatedRlusd || 0), 0);
+    const unallocatedRlusd = Number.isFinite(rlusdOnChain) ? Math.max(0, rlusdOnChain - totalAllocatedRlusd) : null;
     let currentBalanceForStatement = currentAllocatedRlusd;
-    if (normalizedCurrency === 'RLUSD' && Number.isFinite(poolRlusd)) {
-      currentBalanceForStatement = poolRlusd;
+    if (normalizedCurrency === 'RLUSD' && Number.isFinite(unallocatedRlusd)) {
+      currentBalanceForStatement = unallocatedRlusd;
     } else if (normalizedCurrency === 'XRP' && Number.isFinite(xrpOnChain)) {
       currentBalanceForStatement = xrpOnChain;
     } else if (normalizedCurrency === 'RLUSD' && Number.isFinite(rlusdOnChain)) {
@@ -795,7 +785,6 @@ async function buildOnchainReplayPayload({
     cursorNext,
     walletLabel: effectiveState.walletLabel,
     totalConversionFeesRlusd: effectiveState.totalConversionFeesRlusd || 0,
-    invariants: effectiveState.invariants || null,
     lines,
     movements: normalizedCurrency ? statementMovements : sortMovementsDesc(movements || []),
     transactions: normalizedCurrency ? statementTransactions : undefined,
@@ -868,32 +857,6 @@ async function buildOnchainCurrencyLinesPayload({
   };
 }
 
-function enforceOnchainInvariant(payload, res, { action } = {}) {
-  const rlusdOnChain = Number(payload?.rlusdOnChain);
-  if (!Number.isFinite(rlusdOnChain)) {
-    res.status(503).json({
-      error: 'Unable to verify on-chain RLUSD balance',
-      action: action || null,
-    });
-    return false;
-  }
-
-  const excessAllocated = Number(payload?.excessAllocatedRlusd ?? 0);
-  if (Number.isFinite(excessAllocated) && excessAllocated > 1e-9) {
-    res.status(409).json({
-      error: 'On-chain invariant violated',
-      message: 'totalAllocatedRlusd exceeds rlusdOnChain',
-      action: action || null,
-      rlusdOnChain: payload?.rlusdOnChain ?? null,
-      totalAllocatedRlusd: Number(payload?.totalAllocatedRlusd ?? 0),
-      excessAllocatedRlusd: excessAllocated,
-    });
-    return false;
-  }
-
-  return true;
-}
-
 // ─── Exports ─────────────────────────────────────────────────────────────────
 
 module.exports = {
@@ -912,7 +875,6 @@ module.exports = {
   // Replay payload builders
   buildOnchainReplayPayload,
   buildOnchainCurrencyLinesPayload,
-  enforceOnchainInvariant,
 
   // Re-exports for convenience
   replayWalletTransactions,

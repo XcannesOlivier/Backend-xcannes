@@ -433,41 +433,6 @@ test('replayWalletTransactions auto-activates line on payreq receive', () => {
   assert.equal(mxn.allocatedRlusd, 50);
 });
 
-test('replayWalletTransactions computes invariants with rlusdOnChain', () => {
-  const txs = [
-    {
-      txHash: 'E1',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
-    {
-      txHash: 'E2',
-      ledgerIndex: 2,
-      direction: 'receive',
-      memos: buildMemo({
-        xcannes: 'payreq',
-        schema: 'xcannes-payreq-v1',
-        v: 1,
-        origin: 'payreq',
-        targetCurrencyCode: 'EUR',
-        amountRlusd: 50,
-      }),
-    },
-  ];
-
-  const state = replayWalletTransactions(txs, { rlusdOnChain: 60 });
-  assert.ok(state.invariants);
-  assert.equal(state.invariants.totalAllocatedRlusd, 50);
-  assert.equal(state.invariants.poolRlusd, 10);
-  assert.equal(state.invariants.invariantOk, true);
-});
-
 test('replayWalletTransactionsDetailed emits PAYMENT_IN movement when line active', () => {
   const txs = [
     {

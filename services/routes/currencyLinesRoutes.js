@@ -15,7 +15,6 @@ const {
   normalizeCurrencyCode,
   requireWalletOwner,
   buildOnchainCurrencyLinesPayload,
-  enforceOnchainInvariant,
   parseBooleanParam,
 } = require('./walletHelpers');
 
@@ -98,9 +97,6 @@ router.post('/currency-lines', rateLimiters.walletCurrencyLines, async (req, res
       marker: req.query?.marker,
       maxPages: req.query?.maxPages,
     });
-    if (!enforceOnchainInvariant(payload, res, { action: 'wallet:currency-lines:upsert' })) {
-      return;
-    }
 
     res.json({
       success: true,

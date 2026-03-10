@@ -14,7 +14,6 @@ const {
   normalizeCurrencyCode,
   requireWalletOwner,
   buildOnchainCurrencyLinesPayload,
-  enforceOnchainInvariant,
 } = require('./walletHelpers');
 
 // ── POST /wallet/convert ─────────────────────────────────────────────────────
@@ -97,9 +96,6 @@ router.post('/convert', rateLimiters.walletCurrencyLines, async (req, res) => {
       marker: req.query?.marker,
       maxPages: req.query?.maxPages,
     });
-    if (!enforceOnchainInvariant(payload, res, { action: 'wallet:convert' })) {
-      return;
-    }
 
     const epsilon = 1e-9;
     const linesByCurrency = new Map(

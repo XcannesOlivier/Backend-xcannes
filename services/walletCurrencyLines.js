@@ -34,21 +34,16 @@ function computeCurrencyLineSummary({ rlusdOnChain, currencyLines, feeRlusd = 0 
       rlusdOnChain: null,
       totalAllocatedRlusd,
       unallocatedRlusd: null,
-      invariantOk: null,
-      excessAllocatedRlusd: null,
       totalFeesRlusd: safeFee,
     };
   }
 
-  const excessAllocatedRlusd = Math.max(0, totalAllocatedRlusd - rlusdOnChain);
   const unallocatedRlusd = Math.max(0, rlusdOnChain - totalAllocatedRlusd);
 
   return {
     rlusdOnChain,
     totalAllocatedRlusd,
     unallocatedRlusd,
-    invariantOk: excessAllocatedRlusd === 0,
-    excessAllocatedRlusd,
     totalFeesRlusd: safeFee,
   };
 }

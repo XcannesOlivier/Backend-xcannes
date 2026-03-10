@@ -119,10 +119,12 @@ function movementToTransaction(movement) {
     txHash: movement?.txHash || null,
     ledgerIndex: Number.isFinite(Number(movement?.ledgerIndex)) ? Number(movement.ledgerIndex) : null,
     createdAt: movement?.createdAt || null,
-    adjustmentRequired: Boolean(movement?.adjustmentRequired),
-    adjustmentDeficitRlusd: Number.isFinite(Number(movement?.adjustmentDeficitRlusd))
-      ? Number(movement.adjustmentDeficitRlusd)
+    // Conversion fee details (RLUSD) — used by CurrencyStatement to display
+    // fees in the quote currency on the same line as the conversion.
+    spreadRlusd: Number.isFinite(Number(movement?.spreadRlusd)) && Number(movement.spreadRlusd) > 0
+      ? Number(movement.spreadRlusd)
       : null,
+    fxRate: Number.isFinite(Number(movement?.fxRate)) ? Number(movement.fxRate) : null,
   };
 }
 
