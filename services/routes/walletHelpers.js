@@ -37,7 +37,6 @@ const {
 const {
   computeDateMonthsAgo,
   parseBooleanParam,
-  buildStatementMonths,
   collectRlusdMemoTransactions,
   collectRlusdMemoTransactionsFull,
   collectExternalCurrencyMovements,
@@ -84,7 +83,6 @@ module.exports = {
   // Parsing helpers
   computeDateMonthsAgo,
   parseBooleanParam,
-  buildStatementMonths,
 
   // Transaction collection
   collectRlusdMemoTransactions,
