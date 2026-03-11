@@ -41,21 +41,11 @@ Le socle est solide. Les choix d'architecture sont bons :
 
 ---
 
-### 2. `requireWalletOwner` ne vérifie pas la propriété (CRITIQUE)
+### 2. ~~`requireWalletOwner` ne vérifie pas la propriété~~ → CORRIGÉ
 
-**Le problème en simple** : La fonction `requireWalletOwner` a un nom trompeur — elle vérifie seulement que l'adresse est bien formatée (commence par `r`, longueur correcte, etc.). Elle ne vérifie PAS que la personne qui fait la requête est le propriétaire du wallet.
+> **Corrigé le 11 mars 2026** : La fonction a été renommée `validateWalletAddressFormat` dans tous les fichiers (`walletDbHelpers.js`, `walletHelpers.js`, `convertRoutes.js`, `currencyLinesRoutes.js`). L'alias trompeur `requireWalletOwner` et l'export mort `validateWalletAddress` ont été supprimés. La variable `signature` trompeuse a été renommée en `validated`.
 
-Concrètement : n'importe qui peut appeler `/wallet/convert` avec ton adresse XRPL et voir tes données d'allocation de devises. Il ne peut pas voler tes fonds (il faudrait signer la transaction), mais il peut espionner ton portefeuille.
-
-**Fichier** : `services/routes/walletDbHelpers.js` (la fonction `validateWalletAddress`)  
-**Fichier** : `services/routes/convertRoutes.js` (l'appel à `requireWalletOwner`)
-
-**Ce qu'il faut faire** (au choix) :
-- Option A : Exiger une preuve de propriété (signature d'un challenge) avant d'accéder aux données sensibles
-- Option B : Accepter que les données d'allocation sont "publiques" (comme les données on-chain le sont déjà) et renommer la fonction en `validateWalletAddressFormat` pour éviter la confusion
-- Option C : Ne pas renvoyer les détails d'allocation dans la réponse de `/wallet/convert` (ne renvoyer que le txjson à signer)
-
-**Impact si on ne corrige pas** : Fuite d'informations sur les allocations de n'importe quelle adresse.
+**Reste à évaluer** : Les données d'allocation restent accessibles à quiconque fournit une adresse XRPL valide. C'est cohérent avec le fait que ces données sont publiques on-chain, mais à documenter comme choix intentionnel.
 
 ---
 
@@ -324,39 +314,9 @@ Une requête MongoDB bloquée pendant 45 secondes = l'utilisateur attend 45 seco
 
 ---
 
-### 22. Exports morts dans `walletDbHelpers.js` (MINEUR)
+### 22. ~~Exports morts dans `walletDbHelpers.js`~~ → CORRIGÉ
 
-**Le problème en simple** : Ce fichier exporte des fonctions que personne n'importe :
-
-| Fonction exportée | Réalité |
-|---|---|
-| `validateWalletAddress` | **Jamais importée**. Seul l'alias `requireWalletOwner` est utilisé. |
-| `touchWalletAddressOnAccess` | **Jamais importée**. Seul l'alias `touchWalletAddressIfAuthenticated` est utilisé. |
-| `touchWalletAddress` | Re-exportée dans `walletHelpers.js` mais **aucun fichier ne l'importe** (seul `touchWalletAddressOnAccess` l'appelle en interne). |
-
-**Fichier** : `services/routes/walletDbHelpers.js`
-
-**Ce qu'il faut faire** : Supprimer les exports inutiles, ou supprimer les alias dépréciés et migrer vers les noms canoniques (voir #27).
-
----
-
-### 23. ~~8~~ 7 re-exports morts dans `walletHelpers.js` (MINEUR)
-
-**Le problème en simple** : `walletHelpers.js` est un "hub" qui re-exporte tout. Mais ~~8~~ 7 de ses re-exports ne sont consommés par aucun fichier route :
-
-- `MOONPAY_TAG_RLUSD`
-- `WALLET_ADDRESSES_COLLECTION`
-- `WALLET_ADDRESSES_INACTIVE_TTL_MS`
-- `WALLET_REPLAY_FULL_MAX_PAGES`
-- `WALLET_REPLAY_FULL_MAX_LIMIT`
-- `touchWalletAddress`
-- `collectExternalCurrencyMovements`
-
-Les deux derniers sont utilisés **en interne** dans `walletReplayHelpers.js`, mais ne sont importés par aucun fichier extérieur via `walletHelpers`.
-
-**Fichier** : `services/routes/walletHelpers.js`
-
-**Ce qu'il faut faire** : Retirer ces re-exports du hub. Les fonctions internes restent dans leur module d'origine.
+> **Corrigé le 11 mars 2026** : `walletDbHelpers.js` n'exporte plus qu'une seule fonction `validateWalletAddressFormat`. Les anciens noms (`validateWalletAddress`, `requireWalletOwner`) et les fonctions `touchWalletAddress*` avaient déjà été supprimés précédemment.
 
 ---
 
@@ -409,24 +369,18 @@ Si la variable d'environnement n'est pas définie au moment du `pm2 start`, Moon
 
 ---
 
-### 27. Aliases dépréciés = seuls noms utilisés (IMPORTANT)
+### 27. ~~Aliases dépréciés = seuls noms utilisés~~ → CORRIGÉ
 
-**Le problème en simple** : Le code a migré des noms de fonctions :
-- `requireWalletOwner` → `validateWalletAddress` (nouveau nom)
-- `touchWalletAddressIfAuthenticated` → `touchWalletAddressOnAccess` (nouveau nom)
-
-Mais la migration n'a jamais été terminée. **100% du code utilise les ANCIENS noms**. Les nouveaux noms canoniques ne sont importés par personne. C'est confus : on ne sait pas lequel est le "vrai".
-
-Pire : le nom `requireWalletOwner` implique une vérification de propriété qui **n'existe pas**. Et la variable qui reçoit le résultat s'appelle `signature` alors que ce n'est pas une signature :
-```js
-// convertRoutes.js L88
-const signature = await requireWalletOwner({ req, res, address });
-```
-
-**Ce qu'il faut faire** :
-- Choisir UN nom clair et l'utiliser partout
-- Proposition : `validateWalletAddressFormat` (dit exactement ce que ça fait)
-- Supprimer les alias et faire un find-replace global
+> **Corrigé le 11 mars 2026** : Tous les alias ont été supprimés. Le nom canonique unique est désormais `validateWalletAddressFormat`, utilisé dans tous les fichiers consommateurs. La variable `signature` trompeuse a été renommée en `validated`.
+>
+> Avant :
+> ```js
+> const signature = await requireWalletOwner({ req, res, address });
+> ```
+> Après :
+> ```js
+> const validated = await validateWalletAddressFormat({ req, res, address });
+> ```
 
 ---
 
@@ -557,7 +511,7 @@ Les types sont différents (number vs string), les noms de variables d'env sont 
 │                 PHASE 1 — SÉCURITÉ                         │
 │                                                             │
 │  🔴 #1  Challenges relay → Redis (ou limiter la Map)       │
-│  🔴 #2  requireWalletOwner ne vérifie rien                 │
+│  ✅ #2  requireWalletOwner renommé validateWalletAddressFormat │
 │  🟠 #3  postMessage("*") → restreindre au domaine          │
 │  🟠 #4  Rate limiting sur /wallet-relay/*                  │
 │  🟠 #5  Masquer les erreurs internes (error.message)       │

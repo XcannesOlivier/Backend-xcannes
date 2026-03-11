@@ -14,6 +14,7 @@ const {
   XRPL_NETWORK,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
+  ACCEPTED_CURRENCIES,
 } = require('./walletConstants');
 
 // ─── Re-exports from walletRateLimiters ──────────────────────────────────────
@@ -21,7 +22,7 @@ const { rateLimiters } = require('./walletRateLimiters');
 
 // ─── Re-exports from walletDbHelpers ─────────────────────────────────────────
 const {
-  requireWalletOwner,
+  validateWalletAddressFormat,
 } = require('./walletDbHelpers');
 
 // ─── Re-exports from walletReplayHelpers ─────────────────────────────────────
@@ -46,12 +47,13 @@ module.exports = {
   XRPL_NETWORK,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
+  ACCEPTED_CURRENCIES,
 
   // Rate limiters
   rateLimiters,
 
   // DB helpers
-  requireWalletOwner,
+  validateWalletAddressFormat,
 
   // External modules re-exports
   isValidXrplAddress,

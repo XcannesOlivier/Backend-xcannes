@@ -17,8 +17,16 @@ function normalizeCurrencyCode(code) {
 
 /**
  * Ensemble des codes d'actifs natifs XRPL supportés.
+ * ⚠️  Source unique de vérité — toute modification doit aussi être
+ *    répercutée dans Xcannes-/src/utils/xcannesMemoSchemas.js (frontend).
  */
 const XRPL_ASSET_CODES = new Set(['XRP', 'RLUSD']);
+
+/**
+ * Sous-ensemble de XRPL_ASSET_CODES : tokens sur trust lines (hors XRP natif).
+ * Utilisé par le endpoint /wallet/balance pour filtrer les lignes.
+ */
+const ACCEPTED_CURRENCIES = new Set([...XRPL_ASSET_CODES].filter(c => c !== 'XRP'));
 
 /**
  * Decode an XRPL hex-encoded currency code (40-char hex → human-readable).
@@ -46,4 +54,4 @@ function decodeXrplCurrencyHex(currency) {
   }
 }
 
-module.exports = { normalizeCurrencyCode, decodeXrplCurrencyHex, XRPL_ASSET_CODES };
+module.exports = { normalizeCurrencyCode, decodeXrplCurrencyHex, XRPL_ASSET_CODES, ACCEPTED_CURRENCIES };

@@ -15,6 +15,7 @@ const {
   rateLimiters,
   XRPL_NETWORK,
   WALLET_HISTORY_MONTHS,
+  ACCEPTED_CURRENCIES,
   xrplRequestOnServer,
   isValidXrplAddress,
   normalizeCurrencyCode,
@@ -25,8 +26,6 @@ const {
   computeDateMonthsAgo,
   parseBooleanParam,
 } = require('./walletHelpers');
-
-const ACCEPTED_CURRENCIES = new Set(['RLUSD']);
 
 // ── GET /wallet/balance ──────────────────────────────────────────────────────
 

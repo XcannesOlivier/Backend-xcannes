@@ -13,7 +13,7 @@ const {
   rateLimiters,
   isValidXrplAddress,
   normalizeCurrencyCode,
-  requireWalletOwner,
+  validateWalletAddressFormat,
   buildOnchainCurrencyLinesPayload,
   parseBooleanParam,
 } = require('./walletHelpers');
@@ -86,8 +86,8 @@ router.post('/currency-lines', rateLimiters.walletCurrencyLines, async (req, res
     return res.status(400).json({ error: 'Invalid fxSource value (expected FAWAZ)' });
   }
 
-  const signature = await requireWalletOwner({ req, res, address });
-  if (!signature) return;
+  const validated = await validateWalletAddressFormat({ req, res, address });
+  if (!validated) return;
 
   try {
     const payload = await buildOnchainCurrencyLinesPayload({

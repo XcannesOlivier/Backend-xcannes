@@ -19,7 +19,7 @@ const { isValidXrplAddress } = require('../../utils/xrplHelpers');
  * then signed client-side and submitted via the relay — the signature
  * itself proves ownership.
  */
-async function validateWalletAddress({ req, res, address }) {
+async function validateWalletAddressFormat({ req, res, address }) {
   if (!address || typeof address !== 'string' || !isValidXrplAddress(address)) {
     res.status(400).json({ error: 'Invalid wallet address' });
     return null;
@@ -27,12 +27,8 @@ async function validateWalletAddress({ req, res, address }) {
   return { account: address };
 }
 
-// Backward-compatible alias
-const requireWalletOwner = validateWalletAddress;
-
 // ─── Exports ─────────────────────────────────────────────────────────────────
 
 module.exports = {
-  validateWalletAddress,
-  requireWalletOwner, // alias — deprecated, use validateWalletAddress
+  validateWalletAddressFormat,
 };

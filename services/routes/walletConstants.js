@@ -35,6 +35,9 @@ const WALLET_HISTORY_MONTHS = 13;
 const WALLET_REPLAY_FULL_MAX_PAGES = 300;
 const WALLET_REPLAY_FULL_MAX_LIMIT = 60000;
 
+// Re-export des listes de devises depuis utils/currency (source unique)
+const { XRPL_ASSET_CODES, ACCEPTED_CURRENCIES } = require('../../utils/currency');
+
 // ─── Exports ─────────────────────────────────────────────────────────────────
 
 module.exports = {
@@ -48,4 +51,8 @@ module.exports = {
   WALLET_HISTORY_MONTHS,
   WALLET_REPLAY_FULL_MAX_PAGES,
   WALLET_REPLAY_FULL_MAX_LIMIT,
+
+  // Currency lists (re-exported from utils/currency.js)
+  XRPL_ASSET_CODES,
+  ACCEPTED_CURRENCIES,
 };

@@ -257,23 +257,22 @@ Le client est seul responsable de construire la tx `TrustSet` avec le bon `RLUSD
 **Impact** : Si le PWA ou le Native encode différemment, incompatibilité silencieuse.  
 **Action** : Créer `POST /wallet/prepare-activation` qui retourne le `txjson` TrustSet + memo.
 
-#### C2. `requireWalletOwner()` ne vérifie PAS l'ownership
+#### C2. ~~`requireWalletOwner()` ne vérifie PAS l'ownership~~ → CORRIGÉ
+
+> **Corrigé le 11 mars 2026** : La fonction a été renommée `validateWalletAddressFormat()` dans tous les fichiers. L'alias `requireWalletOwner` et l'export mort `validateWalletAddress` ont été supprimés.
 
 ```javascript
-// walletDbHelpers.js L27-33
-async function validateWalletAddress({ req, res, address }) {
+// walletDbHelpers.js — nouveau nom
+async function validateWalletAddressFormat({ req, res, address }) {
   if (!address || typeof address !== 'string' || !isValidXrplAddress(address)) {
     res.status(400).json({ error: 'Invalid wallet address' });
     return null;
   }
-  return { account: address }; // ← Retourne TOUJOURS OK si format valide
+  return { account: address };
 }
 ```
 
-Le commentaire dit "CRIT-01: intentionally format-only" et renvoie vers le tx_blob + signature pour l'ownership. **Mais `convertRoutes.js` et `currencyLinesRoutes.js` appellent `requireWalletOwner()` sur des routes qui ne soumettent pas de tx_blob.** Ces routes retournent l'état du wallet (balances, lignes) sans preuve d'ownership.
-
-**Impact** : N'importe qui peut lire les allocations de n'importe quel wallet via l'adresse publique.  
-**Nuance** : C'est peut-être intentionnel (données on-chain = publiques). Mais `POST /wallet/convert` et `POST /wallet/currency-lines` ne font que _lire_ le state et retourner `{ success: true }` — **ils ne soumettent pas de transaction**. Le nom `requireWalletOwner` est trompeur.
+**Note** : Le nom est désormais honnête — il ne valide que le format. Les données d'allocation restent lisibles sans preuve d'ownership (cohérent avec le caractère public des données on-chain).
 
 #### C3. Routes POST convert/currency-lines ne font rien de concret
 
@@ -416,14 +415,12 @@ Exporté mais seul `touchWalletAddressOnAccess` (alias → `touchWalletAddressIf
 
 ## 10. Alias Dépréciés Non Nettoyés
 
-| Ancien nom | Nouveau nom | Fichier | Utilisé dans |
-|-----------|-------------|---------|-------------|
-| `requireWalletOwner` | `validateWalletAddress` | `walletDbHelpers.js` | `convertRoutes.js`, `currencyLinesRoutes.js` |
-| `touchWalletAddressIfAuthenticated` | `touchWalletAddressOnAccess` | `walletDbHelpers.js` | `walletRoutes.js` |
+| Ancien nom | Nouveau nom | Fichier | Statut |
+|-----------|-------------|---------|--------|
+| `requireWalletOwner` / `validateWalletAddress` | `validateWalletAddressFormat` | `walletDbHelpers.js` | ✅ Corrigé le 11 mars 2026 |
+| `touchWalletAddressIfAuthenticated` | `touchWalletAddressOnAccess` | `walletDbHelpers.js` | Supprimé (fonctions touch retirées) |
 
-**Les routes utilisent encore les anciens noms.** La migration vers les nouveaux noms n'a pas été terminée.
-
-**Action** : Migrer `convertRoutes.js` et `currencyLinesRoutes.js` vers `validateWalletAddress`, puis supprimer les alias.
+> **Corrigé** : Tous les consumers (`convertRoutes.js`, `currencyLinesRoutes.js`, `walletHelpers.js`) utilisent désormais `validateWalletAddressFormat`. Les alias ont été supprimés.
 
 ---
 
@@ -460,7 +457,7 @@ Le PWA statique (`/wallet-app/*`) est servi par le même Express que l'API. En p
 | P1.1 | Créer `POST /wallet/prepare-activation` — retourne le `txjson` TrustSet RLUSD + memo `wallet_label` prêt à signer | Nouveau fichier `activationRoutes.js` + `walletHelpers.js` | 2h |
 | P1.2 | Créer `POST /wallet/prepare-convert` — retourne le `txjson` Payment RLUSD + memo `conversion` | `convertRoutes.js` | 2h |
 | P1.3 | Créer `POST /wallet/prepare-currency-line` — retourne le `txjson` Payment + memo `currency_line` | `currencyLinesRoutes.js` | 1h |
-| P1.4 | Renommer `requireWalletOwner` → `validateWalletAddress` dans tous les consumers | `convertRoutes.js`, `currencyLinesRoutes.js`, `walletHelpers.js` | 15min |
+| P1.4 | ~~Renommer `requireWalletOwner` → `validateWalletAddressFormat`~~ | `convertRoutes.js`, `currencyLinesRoutes.js`, `walletHelpers.js` | ✅ Fait |
 
 ### Priorité 2 — Important (Cette semaine)
 
