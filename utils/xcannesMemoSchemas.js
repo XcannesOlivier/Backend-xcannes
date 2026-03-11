@@ -522,6 +522,7 @@ function buildWalletLabelMemo(data) {
   return createXcannesMemoPayload('wallet_label', data);
 }
 
+/** @internal — Exported for tests only, not part of the public API. */
 function buildCurrencyLineMemo(data) {
   return createXcannesMemoPayload('currency_line', data);
 }
@@ -546,7 +547,6 @@ module.exports = {
   XCANNES_MEMO_TYPE,
   XCANNES_MEMO_FORMAT,
   XCANNES_MEMO_SCHEMAS,
-  inferXcannesMemoType,
   validateXcannesMemoPayload,
   buildWalletLabelMemo,
   buildCurrencyLineMemo,

@@ -21,7 +21,7 @@ const { isValidXrplAddress } = require('../../utils/xrplHelpers');
  */
 async function validateWalletAddressFormat({ req, res, address }) {
   if (!address || typeof address !== 'string' || !isValidXrplAddress(address)) {
-    res.status(400).json({ error: 'Invalid wallet address' });
+    res.status(400).json({ error: 'Invalid XRPL address format' });
     return null;
   }
   return { account: address };

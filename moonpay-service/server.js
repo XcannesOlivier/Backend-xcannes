@@ -100,12 +100,11 @@ app.use('/api', buyRoutes); // /api/buy/* et /api/sell/* et /api/transactions/*
 app.use('/api/webhook', webhookRoutes);
 
 // 404 handler
-app.use((req, res) => {
+app.use((_req, res) => {
   res.status(404).json({
     success: false,
     error: {
       message: 'Route not found',
-      path: req.path,
     },
   });
 });

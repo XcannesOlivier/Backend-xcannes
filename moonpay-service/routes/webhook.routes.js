@@ -10,7 +10,7 @@ function requireAdminAuth(req, res, next) {
     logger.error('Missing MOONPAY_ADMIN_TOKEN for admin webhook routes');
     return res.status(503).json({
       success: false,
-      error: 'Admin authentication not configured',
+      error: 'Service temporarily unavailable',
     });
   }
 

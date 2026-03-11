@@ -87,7 +87,10 @@ router.get('/balance', rateLimiters.balance, async (req, res) => {
       return res.status(404).json({ error: 'Account not found', message: 'This XRPL address is not activated' });
     }
     console.error('❌ wallet/balance failed', error);
-    res.status(500).json({ error: 'Failed to fetch balance', message: error.message });
+    res.status(500).json({
+      error: 'Failed to fetch balance',
+      ...(process.env.NODE_ENV !== 'production' && { message: error.message }),
+    });
   }
 });
 

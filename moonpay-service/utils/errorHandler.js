@@ -29,12 +29,13 @@ const handleError = (err, req, res, next) => {
   });
 
   // Réponse au client
+  const isProduction = process.env.NODE_ENV === 'production';
   res.status(statusCode).json({
     success: false,
     error: {
-      message,
-      ...(details && { details }),
-      ...(process.env.NODE_ENV !== 'production' && { stack: err.stack }),
+      message: isProduction && statusCode >= 500 ? 'Internal server error' : message,
+      ...(!isProduction && details && { details }),
+      ...(!isProduction && { stack: err.stack }),
     },
   });
 };

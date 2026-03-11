@@ -138,7 +138,7 @@ router.post('/challenge', (req, res) => {
     res.json({ challengeId, qrData, expiresAt });
   } catch (err) {
     console.error('[wallet-relay] Error creating challenge:', err);
-    res.status(500).json({ error: 'Internal error' });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -204,7 +204,7 @@ router.post('/connect', (req, res) => {
 
     // Validate XRPL address format
     if (!isValidAddress(address)) {
-      return res.status(400).json({ error: 'Invalid XRPL address' });
+      return res.status(400).json({ error: 'Invalid XRPL address format' });
     }
 
     const challenge = challenges.get(challengeId);
@@ -292,7 +292,7 @@ router.post('/connect', (req, res) => {
     res.json({ success: true });
   } catch (err) {
     console.error('[wallet-relay] Connect error:', err);
-    res.status(500).json({ error: 'Internal error' });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -313,12 +313,12 @@ router.post('/submit', async (req, res) => {
     const { challengeId, tx_blob, hash, address } = req.body;
 
     if (!challengeId || !tx_blob || !address) {
-      return res.status(400).json({ error: 'Missing required fields' });
+      return res.status(400).json({ error: 'Missing required fields (challengeId, tx_blob, address)' });
     }
 
     // Validate XRPL address format
     if (!isValidAddress(address)) {
-      return res.status(400).json({ error: 'Invalid XRPL address' });
+      return res.status(400).json({ error: 'Invalid XRPL address format' });
     }
 
     // Verify the transaction signature cryptographically
@@ -365,7 +365,7 @@ router.post('/submit', async (req, res) => {
 
     // Verify the address matches (if returnAddress was specified)
     if (challenge.returnAddress && challenge.returnAddress !== address) {
-      return res.status(403).json({ error: 'Address mismatch' });
+      return res.status(403).json({ error: 'Transaction address does not match expected address' });
     }
 
     // Submit to XRPL
@@ -375,7 +375,10 @@ router.post('/submit', async (req, res) => {
         txResult = await xrplSubmitFn(tx_blob);
       } catch (xrplErr) {
         console.error('[wallet-relay] XRPL submit error:', xrplErr);
-        return res.status(502).json({ error: 'XRPL submission failed', details: xrplErr.message });
+        return res.status(502).json({
+          error: 'XRPL submission failed',
+          ...(process.env.NODE_ENV !== 'production' && { details: xrplErr.message }),
+        });
       }
     } else {
       console.warn('[wallet-relay] No XRPL submit function configured — tx_blob NOT submitted');
@@ -407,7 +410,7 @@ router.post('/submit', async (req, res) => {
     });
   } catch (err) {
     console.error('[wallet-relay] Submit error:', err);
-    res.status(500).json({ error: 'Internal error' });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -429,7 +432,7 @@ router.post('/submit-blob', async (req, res) => {
   }
 
   if (!isValidAddress(address)) {
-    return res.status(400).json({ error: 'Invalid XRPL address' });
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
   }
 
   // Verify the transaction signature
@@ -451,12 +454,13 @@ router.post('/submit-blob', async (req, res) => {
     }
   } catch (decodeErr) {
     console.error('[wallet-relay] submit-blob decode error:', decodeErr);
-    return res.status(400).json({ error: 'Unable to decode tx_blob' });
+    return res.status(400).json({ error: 'Cannot decode transaction blob — submission rejected' });
   }
 
   // Submit to XRPL
   if (!xrplSubmitFn) {
-    return res.status(503).json({ error: 'XRPL submit function not configured' });
+    console.error('[wallet-relay] XRPL submit function not configured');
+    return res.status(503).json({ error: 'Service temporarily unavailable' });
   }
 
   try {
@@ -470,7 +474,10 @@ router.post('/submit-blob', async (req, res) => {
     return res.json({ success: true, hash, txResult });
   } catch (xrplErr) {
     console.error('[wallet-relay] submit-blob XRPL error:', xrplErr);
-    return res.status(502).json({ error: 'XRPL submission failed', details: xrplErr.message });
+    return res.status(502).json({
+      error: 'XRPL submission failed',
+      ...(process.env.NODE_ENV !== 'production' && { details: xrplErr.message }),
+    });
   }
 });
 
@@ -490,11 +497,12 @@ router.post('/autofill', async (req, res) => {
     return res.status(400).json({ error: 'Missing or invalid txjson' });
   }
   if (!address || !isValidAddress(address)) {
-    return res.status(400).json({ error: 'Missing or invalid address' });
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
   }
 
   if (!xrplAutofillFn) {
-    return res.status(503).json({ error: 'XRPL autofill not configured' });
+    console.error('[wallet-relay] XRPL autofill function not configured');
+    return res.status(503).json({ error: 'Service temporarily unavailable' });
   }
 
   try {
@@ -502,7 +510,10 @@ router.post('/autofill', async (req, res) => {
     return res.json({ txjson: filled });
   } catch (err) {
     console.error('[wallet-relay] autofill error:', err);
-    return res.status(502).json({ error: 'Autofill failed', details: err.message });
+    return res.status(502).json({
+      error: 'Autofill failed',
+      ...(process.env.NODE_ENV !== 'production' && { details: err.message }),
+    });
   }
 });
 
@@ -521,7 +532,7 @@ router.get('/status/:id', (req, res) => {
   const challenge = challenges.get(req.params.id);
 
   if (!challenge) {
-    return res.status(404).json({ status: 'expired', error: 'Challenge not found' });
+    return res.status(404).json({ error: 'Challenge not found or expired' });
   }
 
   if (Date.now() > challenge.expiresAt && challenge.status === 'pending') {

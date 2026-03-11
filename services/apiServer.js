@@ -304,7 +304,11 @@ app.use('/api/v1', async (req, res, next) => {
       const retryAfter = error.retryAfter || fxDataCircuitBreaker.retryAfterSeconds();
       return res
         .status(error.status || 503)
-        .json({ error: 'FX data unavailable', message: error.message, retryAfter });
+        .json({
+          error: 'FX data unavailable',
+          ...(process.env.NODE_ENV !== 'production' && { message: error.message }),
+          retryAfter,
+        });
     }
 
     let circuitMarked = false;
@@ -354,7 +358,7 @@ app.use('/api/v1', async (req, res, next) => {
       console.error('❌ Proxy /api/v1 error', error);
       return res.status(502).json({
         error: 'FX data request failed',
-        message: error.message,
+        ...(process.env.NODE_ENV !== 'production' && { message: error.message }),
         retryAfter,
       });
     } finally {

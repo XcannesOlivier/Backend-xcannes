@@ -77,12 +77,12 @@ router.post('/convert', rateLimiters.walletCurrencyLines, async (req, res) => {
 
   const resolvedFromFxSource = normalizeOptionalFxSource(fromFxSource);
   if (resolvedFromFxSource !== null && resolvedFromFxSource !== 'FAWAZ') {
-    return res.status(400).json({ error: 'Invalid fromFxSource value (expected FAWAZ)' });
+    return res.status(400).json({ error: 'Invalid fromFxSource value' });
   }
 
   const resolvedToFxSource = normalizeOptionalFxSource(toFxSource);
   if (resolvedToFxSource !== null && resolvedToFxSource !== 'FAWAZ') {
-    return res.status(400).json({ error: 'Invalid toFxSource value (expected FAWAZ)' });
+    return res.status(400).json({ error: 'Invalid toFxSource value' });
   }
 
   const validated = await validateWalletAddressFormat({ req, res, address });

@@ -1,6 +1,6 @@
 # AUDIT WALLET XCANNES — Production Readiness
 
-> **Date** : 10 mars 2026  
+> **Date** : 10 mars 2026 (mise à jour : 11 mars 2026)  
 > **Périmètre** : Tout le système wallet (backend, frontend, app mobile, relay, configs, tests)  
 > **Objectif** : Identifier tout ce qu'il faut corriger pour un passage en production fiable et sécurisé
 
@@ -41,7 +41,7 @@ Le socle est solide. Les choix d'architecture sont bons :
 
 ---
 
-### 3. `postMessage(msg, "*")` — messages envoyés à tout le monde (IMPORTANT)
+### 2. `postMessage(msg, "*")` — messages envoyés à tout le monde (IMPORTANT)
 
 **Le problème en simple** : Quand le wallet PWA (intégré dans un iframe) parle avec la fenêtre parent, il utilise `postMessage(msg, "*")`. Le `"*"` veut dire "n'importe qui peut recevoir ce message". Si ton site est chargé dans un iframe pirate, l'attaquant peut lire les messages du wallet.
 
@@ -57,7 +57,7 @@ Le socle est solide. Les choix d'architecture sont bons :
 
 ---
 
-### 4. Pas de rate limiting sur le relay (IMPORTANT)
+### 3. Pas de rate limiting sur le relay (IMPORTANT)
 
 **Le problème en simple** : Les endpoints du relay (`/wallet-relay/challenge`, `/connect`, `/submit`, `/submit-blob`, `/autofill`) n'ont aucune limite de requêtes. Un attaquant peut spammer `/challenge` pour remplir la mémoire ou tenter des soumissions de masse.
 
@@ -72,25 +72,7 @@ Le socle est solide. Les choix d'architecture sont bons :
 
 ---
 
-### 5. Des erreurs internes sont renvoyées aux utilisateurs (IMPORTANT)
-
-**Le problème en simple** : Quand le serveur plante, le message d'erreur brut est envoyé au client. Ce message peut contenir des URLs internes (adresses MongoDB, noms de serveurs XRPL), des chemins de fichiers, etc.
-
-**Fichiers concernés** :
-- `services/routes/walletRoutes.js` — ligne ~101 : `message: error.message` dans la réponse 500
-- `services/apiServer.js` — lignes ~311 et ~361 : le proxy FX renvoie `error.message`
-- `services/walletRelay/walletRelayRouter.js` — les endpoints `submit`, `submit-blob`, `autofill` renvoient `details: xrplErr.message`
-- `moonpay-service/utils/errorHandler.js` — `details` envoyé même en production
-
-**Ce qu'il faut faire** :
-- En production (`NODE_ENV === 'production'`), ne renvoyer que des messages génériques : `"Internal server error"`, `"XRPL submission failed"`, etc.
-- Logger le message complet côté serveur (console.error), mais ne jamais l'envoyer au client
-
-**Impact si on ne corrige pas** : Fuite d'informations sur l'infrastructure interne.
-
----
-
-### 6. Pas de `helmet` pour les headers de sécurité HTTP (IMPORTANT)
+### 4. Pas de `helmet` pour les headers de sécurité HTTP (IMPORTANT)
 
 **Le problème en simple** : Le module `helmet` ajoute automatiquement des headers HTTP de sécurité (Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, etc.). Le serveur n'en a aucun.
 
@@ -111,7 +93,7 @@ app.use(helmet());
 
 ## PHASE 2 — Fiabilité (pour éviter les pannes en prod)
 
-### 7. MongoDB ne se reconnecte pas correctement (IMPORTANT)
+### 5. MongoDB ne se reconnecte pas correctement (IMPORTANT)
 
 **Le problème en simple** : Quand MongoDB se déconnecte, le serveur passe en mode "cache mémoire" (c'est bien). Mais après 5 déconnexions, le compteur de tentatives ne revient jamais à zéro. Même si MongoDB revient, le serveur reste définitivement en mode dégradé.
 
@@ -125,7 +107,7 @@ app.use(helmet());
 
 ---
 
-### 8. Rate limiters en mémoire — pas partagés entre instances (IMPORTANT)
+### 6. Rate limiters en mémoire — pas partagés entre instances (IMPORTANT)
 
 **Le problème en simple** : Comme pour les challenges (#1), les compteurs de rate limiting sont dans la RAM de chaque instance. En multi-instance, un attaquant peut faire N × la limite en ciblant N instances.
 
@@ -139,7 +121,7 @@ app.use(helmet());
 
 ---
 
-### 9. Le Map des challenges n'a pas de taille max (IMPORTANT)
+### 7. Le Map des challenges n'a pas de taille max (IMPORTANT)
 
 **Le problème en simple** : Rien n'empêche un attaquant de créer des centaines de milliers de challenges en 5 minutes. Chaque challenge consomme de la mémoire. Le serveur peut tomber en OOM (Out of Memory).
 
@@ -158,7 +140,7 @@ app.use(helmet());
 
 ---
 
-### 10. Variables d'environnement manquantes dans `.env.example` (IMPORTANT)
+### 8. Variables d'environnement manquantes dans `.env.example` (IMPORTANT)
 
 **Le problème en simple** : Un nouveau développeur qui clone le projet ne sait pas quelles variables sont nécessaires. Plusieurs sont absentes du fichier d'exemple.
 
@@ -187,7 +169,7 @@ NEXT_PUBLIC_RLUSD_ISSUER=rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De
 
 ## PHASE 3 — Qualité de code & tests
 
-### 11. Code dupliqué dans les contextes wallet frontend (IMPORTANT)
+### 9. Code dupliqué dans les contextes wallet frontend (IMPORTANT)
 
 **Le problème en simple** : `NativeWalletContext.js` (567 lignes) et `PwaEmbeddedContext.js` (495 lignes) font presque la même chose. Les fonctions `fetchBalance`, `warmFullReplay`, `refreshCachedStatements` sont copiées-collées. Si tu corriges un bug dans l'un, tu risques d'oublier l'autre.
 
@@ -203,7 +185,7 @@ NEXT_PUBLIC_RLUSD_ISSUER=rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De
 
 ---
 
-### 13. `walletStatement.test.js` — presque aucun test (IMPORTANT)
+### 10. `walletStatement.test.js` — presque aucun test (IMPORTANT)
 
 **Le problème en simple** : Le fichier `walletStatement.js` construit les relevés de compte — c'est ce que l'utilisateur voit. Pourtant il n'a qu'UN seul test. Un bug dans le calcul des soldes ou la catégorisation des transactions passerait inaperçu.
 
@@ -218,7 +200,7 @@ NEXT_PUBLIC_RLUSD_ISSUER=rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De
 
 ---
 
-### 14. Aucun test pour le relay (IMPORTANT)
+### 11. Aucun test pour le relay (IMPORTANT)
 
 **Le problème en simple** : Le relay est la pièce la plus critique pour la sécurité (c'est lui qui vérifie les signatures et soumet les transactions). Pourtant aucun test automatisé ne vérifie :
 - Qu'un challenge expiré est bien rejeté
@@ -238,7 +220,7 @@ NEXT_PUBLIC_RLUSD_ISSUER=rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De
 
 ---
 
-### 15. Pas de lint ni de formatage automatique (MINEUR)
+### 12. Pas de lint ni de formatage automatique (MINEUR)
 
 **Le problème en simple** : Pas de ESLint ni Prettier configuré. Le code peut progressivement devenir incohérent en style (tabulations vs espaces, guillemets simples vs doubles, etc.).
 
@@ -256,13 +238,13 @@ npm install -D eslint prettier eslint-config-prettier
 
 ## PHASE 4 — Améliorations futures (pas urgent)
 
-### 16. Migrer challenges + rate limiters vers Redis
+### 13. Migrer challenges + rate limiters vers Redis
 Nécessaire dès qu'on passe en multi-instance (PM2 cluster, Kubernetes, etc.). La migration est simple : `SET` avec `EX` (TTL) pour les challenges, `INCR` + `EXPIRE` pour les rate limiters.
 
-### 17. Certificate pinning expire en décembre 2026
+### 14. Certificate pinning expire en décembre 2026
 Les pins SHA-256 dans `xcannes-wallet-native/security/` expirent le 2026-12-01. Il reste ~9 mois. Configurer un rappel calendrier pour renouveler avant cette date (sinon l'app mobile refusera toutes les connexions).
 
-### 18. Ajouter la couverture de tests (coverage)
+### 15. Ajouter la couverture de tests (coverage)
 Pas de mesure de couverture configurée. Ajouter :
 ```json
 "scripts": {
@@ -271,7 +253,7 @@ Pas de mesure de couverture configurée. Ajouter :
 ```
 Objectif : >80% sur les fichiers critiques (`walletOnchainReplay.js`, `walletStatement.js`, `walletRelayRouter.js`).
 
-### 19. Source FX hardcodée à FAWAZ
+### 16. Source FX hardcodée à FAWAZ
 La seule source de taux de change acceptée est `'FAWAZ'`. Pas extensible, mais suffisant pour le moment. À refactorer quand une deuxième source est ajoutée.
 
 ---
@@ -280,25 +262,16 @@ La seule source de taux de change acceptée est `'FAWAZ'`. Pas extensible, mais 
 
 > Code qui est exporté/défini mais que **personne n'utilise**. Ça embrouille les développeurs et alourdit le projet.
 
-### 21. `config/settings.json` — fichier jamais lu (MINEUR)
-
-**Le problème en simple** : Le fichier `config/settings.json` contient `{ "wallets": [], "rlusdIssuer": "rMxCKb..." }`. Mais **aucun code JS ne le lit** (`require('config/settings')` n'existe nulle part). C'est un fichier fantôme.
-
-**Ce qu'il faut faire** : Le supprimer (ainsi que `settings.example.json`), ou bien commencer à l'utiliser comme source unique de config.
-
 
 ---
 
-### 24. Exports morts dans `xcannesMemoSchemas.js` (MINEUR)
+### 17. ~~Exports morts dans `xcannesMemoSchemas.js`~~ ✅ CORRIGÉ
 
-| Fonction | Situation |
-|---|---|
-| `inferXcannesMemoType` | Exportée mais **jamais importée** en production (utilisée uniquement en interne par `validateXcannesMemoPayload`). |
-| `buildCurrencyLineMemo` | Exportée mais **utilisée uniquement dans les tests**, jamais en code de production. |
+> **Corrigé le 11 mars 2026**
 
-**Fichier** : `utils/xcannesMemoSchemas.js` (et sa copie frontend `Xcannes-/src/utils/xcannesMemoSchemas.js`)
-
-**Ce qu'il faut faire** : Garder `buildCurrencyLineMemo` pour les tests mais la marquer `@internal`. Retirer `inferXcannesMemoType` des exports publics.
+**Ce qui a été fait** :
+- `inferXcannesMemoType` retirée des exports publics (reste utilisée en interne par `validateXcannesMemoPayload`)
+- `buildCurrencyLineMemo` marquée `@internal` (conservée pour les tests)
 
 ---
 
@@ -306,7 +279,7 @@ La seule source de taux de change acceptée est `'FAWAZ'`. Pas extensible, mais 
 
 > Des choses qui fonctionnent "par chance" mais qui peuvent casser dès qu'on touche à un fichier.
 
-### 25. Ecosystem PM2 de production pointe vers HTTP + IP brute (CRITIQUE)
+### 18. Ecosystem PM2 de production pointe vers HTTP + IP brute (CRITIQUE)
 
 **Le problème en simple** : Le fichier `ecosystem.config.js` (config PM2 de production) contient :
 ```
@@ -324,7 +297,7 @@ De plus, le fichier **dev** `ecosystem.dev.config.js` pointe vers `https://api.x
 
 ---
 
-### 26. MoonPay sandbox par défaut en production (CRITIQUE)
+### 19. MoonPay sandbox par défaut en production (CRITIQUE)
 
 **Le problème en simple** : Dans `ecosystem.config.js` :
 ```js
@@ -338,7 +311,7 @@ Si la variable d'environnement n'est pas définie au moment du `pm2 start`, Moon
 
 ---
 
-### 28. Frontend `normalizeCurrencyCode` diverge du backend (IMPORTANT)
+### 20. Frontend `normalizeCurrencyCode` diverge du backend (IMPORTANT)
 
 **Le problème en simple** : Le fichier `xcannesMemoSchemas.js` est copié-collé entre le backend et le frontend. Mais la fonction `normalizeCurrencyCode` est **différente** dans chaque version :
 
@@ -358,7 +331,7 @@ Si la variable d'environnement n'est pas définie au moment du `pm2 start`, Moon
 ---
 
 
-### 31. XRP reserves hardcodées au lieu d'être lues du réseau (MINEUR)
+### 21. XRP reserves hardcodées au lieu d'être lues du réseau (MINEUR)
 
 **Le problème en simple** : Dans `walletRoutes.js` :
 ```js
@@ -373,7 +346,7 @@ Ces valeurs ont déjà changé par le passé sur le réseau XRPL (de 20 XRP à 1
 
 ---
 
-### 33. 42 `console.log` en production (MINEUR)
+### 22. 42 `console.log` en production (MINEUR)
 
 42 `console.log()` dans les fichiers `services/`. Les plus problématiques :
 
@@ -389,7 +362,7 @@ Ces valeurs ont déjà changé par le passé sur le réseau XRPL (de 20 XRP à 1
 
 ---
 
-### 34. Tags MoonPay non documentés (MINEUR)
+### 23. Tags MoonPay non documentés (MINEUR)
 
 Deux destination tags existent sans documentation :
 
@@ -411,57 +384,44 @@ Les types sont différents (number vs string), les noms de variables d'env sont 
 │                 PHASE 1 — SÉCURITÉ                         │
 │                                                             │
 │  🔴 #1  Challenges relay → Redis (ou limiter la Map)       │
-│  🟠 #3  postMessage("*") → restreindre au domaine          │
-│  🟠 #4  Rate limiting sur /wallet-relay/*                  │
-│  🟠 #5  Masquer les erreurs internes (error.message)       │
-│  🟠 #6  Installer helmet                                   │
+│  🟠 #2  postMessage("*") → restreindre au domaine          │
+│  🟠 #3  Rate limiting sur /wallet-relay/*                  │       │
+│  🟠 #4  Installer helmet                                   │
 │                                                             │
 ├─────────────────────────────────────────────────────────────┤
 │                 PHASE 2 — FIABILITÉ                        │
 │                                                             │
-│  🟠 #7  MongoDB reconnexion (compteur jamais reset)        │
-│  🟠 #8  Rate limiters en mémoire (multi-instance)          │
-│  🟠 #9  Taille max du Map challenges                       │
-│  🟠 #10 .env.example incomplet                             │
+│  🟠 #5  MongoDB reconnexion (compteur jamais reset)        │
+│  🟠 #6  Rate limiters en mémoire (multi-instance)          │
+│  🟠 #7  Taille max du Map challenges                       │
+│  🟠 #8 .env.example incomplet                             │
 │                                                             │
 ├─────────────────────────────────────────────────────────────┤
 │                 PHASE 3 — QUALITÉ                          │
 │                                                             │
-│  🟠 #11 Dédupliquer NativeWalletContext/PwaEmbedded        │
-│  🟡 #12 rlusdIssuer × 3 endroits                          │
-│  🟠 #13 Tests walletStatement quasi vides                  │
-│  🟠 #14 Tests relay inexistants                            │
-│  🟡 #15 Pas de lint/prettier                               │
+│  🟠 #9 Dédupliquer NativeWalletContext/PwaEmbedded        │                          │
+│  🟠 #10 Tests walletStatement quasi vides                  │
+│  🟠 #11 Tests relay inexistants                            │
+│  🟡 #12 Pas de lint/prettier                               │
 │                                                             │
 ├─────────────────────────────────────────────────────────────┤
 │                 PHASE 4 — FUTUR                            │
 │                                                             │
-│  💡 #16 Redis pour challenges + rate limiters              │
-│  💡 #17 Cert pinning expire dec 2026                       │
-│  💡 #18 Couverture de tests (c8)                           │
-│  💡 #19 Source FX extensible                               │
-│  💡 #20 socketTimeoutMS trop élevé                         │
+│  💡 #13 Redis pour challenges + rate limiters              │
+│  💡 #14 Cert pinning expire dec 2026                       │
+│  💡 #15 Couverture de tests (c8)                           │
+│  💡 #16 Source FX extensible                               │
+│  💡 #17 socketTimeoutMS trop élevé                         │
 │                                                             │
 ├─────────────────────────────────────────────────────────────┤
-│                 PHASE 5 — CODE MORT                        │
+│                 PHASE 5 — INCOHÉRENCES                     │
 │                                                             │
-│  🟡 #21 config/settings.json jamais lu                     │
-│  🟡 #22 Exports morts dans walletDbHelpers                 │
-│  🟡 #23 8 re-exports morts dans walletHelpers              │
-│  🟡 #24 Exports morts dans xcannesMemoSchemas              │
-│                                                             │
-├─────────────────────────────────────────────────────────────┤
-│                 PHASE 6 — INCOHÉRENCES                     │
-│                                                             │
-│  🔴 #25 Ecosystem prod → HTTP + IP brute                   │
-│  🔴 #26 MoonPay sandbox par défaut en prod                 │
-│  🟠 #27 Aliases dépréciés = seuls noms utilisés            │
-│  🟠 #28 normalizeCurrencyCode frontend ≠ backend           │              │
-│  🟡 #30 3 formats d'erreur différents                      │
-│  🟡 #31 XRP reserves hardcodées                            │
-│  🟡 #32 ACCEPTED_CURRENCIES dupliqué × 3                   │
-│  🟡 #33 42 console.log en production                       │
-│  🟡 #34 Tags MoonPay non documentés                        │
+│  🔴 #18 Ecosystem prod → HTTP + IP brute                   │
+│  🔴 #19 MoonPay sandbox par défaut en prod                 │
+│  🟠 #20 normalizeCurrencyCode frontend ≠ backend           │              │
+│  🟡 #21 XRP reserves hardcodées                            │                  │
+│  🟡 #22 42 console.log en production                       │
+│  🟡 #23 Tags MoonPay non documentés                        │
 │                                                             │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -472,26 +432,24 @@ Les types sont différents (number vs string), les noms de variables d'env sont 
 
 | Phase | Items | Effort estimé | Priorité |
 |-------|-------|---------------|----------|
-| Phase 1 — Sécurité | #1 à #6 | 2-3 jours | **Obligatoire avant production** |
-| Phase 2 — Fiabilité | #7 à #10 | 1-2 jours | **Obligatoire avant production** |
-| Phase 3 — Qualité | #11 à #15 | 3-4 jours | Fortement recommandé |
-| Phase 4 — Futur | #16 à #20 | 2-3 jours | Peut attendre |
-| Phase 5 — Code mort | #21 à #24 | 0.5 jour | Nettoyage rapide |
-| Phase 6 — Incohérences | #25 à #34 | 2-3 jours | **#25-#26 obligatoires**, reste recommandé |
-| **Total** | **34 items** | **~11-16 jours** | |
+| Phase 1 — Sécurité | #1 à #4 | 2-3 jours | **Obligatoire avant production** |
+| Phase 2 — Fiabilité | #5 à #8 | 1-2 jours | **Obligatoire avant production** |
+| Phase 3 — Qualité | #9 à #12 | 3-4 jours | Fortement recommandé |
+| Phase 4 — Futur | #13 à #17 | 2-3 jours | Peut attendre |
+| Phase 5 — Incohérences | #18 à #23 | 2-3 jours | **#18-#19 obligatoires**, reste recommandé |
+| **Total** | **23 items** | **~11-16 jours** | |
 
-> **Note** : Les items #25 (ecosystem HTTP) et #26 (MoonPay sandbox) sont des **bugs de config bloquants** — le wallet ne peut pas fonctionner en production tel quel. Ils doivent être corrigés en priorité absolue (30 minutes de travail).
+> **Note** : Les items #18 (ecosystem HTTP) et #19 (MoonPay sandbox) sont des **bugs de config bloquants** — le wallet ne peut pas fonctionner en production tel quel. Ils doivent être corrigés en priorité absolue (30 minutes de travail).
 
 ---
 
 ## Plan d'action recommandé
 
 ```
-Jour 1-2 :  Phase 1 (Sécurité) + #25 + #26 (configs critiques)
-Jour 3-4 :  Phase 2 (Fiabilité) + Phase 6 incohérences importantes (#27-#29)
-Jour 5 :    Phase 5 (Nettoyage code mort — rapide)
+Jour 1-2 :  Phase 1 (Sécurité) + #18 + #19 (configs critiques)
+Jour 3-4 :  Phase 2 (Fiabilité) + Phase 5 incohérences importantes 
 Jour 6-8 :  Phase 3 (Qualité — tests et factorisation)
-Jour 9-10 : Phase 6 mineurs (#30-#34)
+Jour 9-10 : Phase 5 mineurs (#21-#23)
 Semaine 3 : Phase 4 (Améliorations futures)
 ```
 
@@ -501,12 +459,14 @@ Semaine 3 : Phase 4 (Améliorations futures)
 
 Le wallet est **fonctionnellement quasi-complet**. L'architecture est bonne (non-custodial, relay sécurisé, vérification crypto).
 
-Les 34 points se répartissent ainsi :
-- **4 critiques** (#1, #2, #25, #26) — à corriger en priorité absolue
+Les 23 points se répartissent ainsi :
+- **4 critiques** (#1, #2, #18, #19) — à corriger en priorité absolue
 - **14 importants** — à corriger avant ou juste après la mise en production
 - **12 mineurs** — nettoyage et améliorations
 - **4 suggestions** — pour le futur
 
-Les deux configs PM2 (#25 et #26) sont des **corrections de 5 minutes** qui empêchent le wallet de fonctionner en production. Le code mort (#21-24) est un **nettoyage de 2-3 heures** maximum. Les incohérences (#27-34) sont des refactorings ciblés qui réduisent le risque de bugs silencieux.
+Les deux configs PM2 (#18 et #19) sont des **corrections de 5 minutes** qui empêchent le wallet de fonctionner en production.  Les incohérences (#20-23) sont des refactorings ciblés qui réduisent le risque de bugs silencieux.
 
 Rien ne nécessite de réécrire du code. Ce sont des corrections chirurgicales. En procédant phase par phase, on avance sans risquer de casser ce qui fonctionne.
+
+---
