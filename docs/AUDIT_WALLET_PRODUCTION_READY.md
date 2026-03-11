@@ -192,7 +192,6 @@ RLUSD_ISSUER=rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De
 
 # ─── Wallet ────────────────────────
 MOONPAY_TAG_RLUSD=590
-WALLET_SESSION_TTL_MS=300000
 
 # ─── Frontend (Next.js) ───────────
 NEXT_PUBLIC_XCANNES_API_URL=http://localhost:3200
@@ -351,7 +350,6 @@ Une requête MongoDB bloquée pendant 45 secondes = l'utilisateur attend 45 seco
 - `WALLET_REPLAY_FULL_MAX_PAGES`
 - `WALLET_REPLAY_FULL_MAX_LIMIT`
 - `touchWalletAddress`
-- ~~`buildStatementMonths`~~ ✅ supprimé du hub le 10 mars 2026 — reste défini et utilisé en interne dans `walletReplayHelpers.js`
 - `collectExternalCurrencyMovements`
 
 Les deux derniers sont utilisés **en interne** dans `walletReplayHelpers.js`, mais ne sont importés par aucun fichier extérieur via `walletHelpers`.

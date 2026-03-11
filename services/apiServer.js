@@ -16,10 +16,7 @@ const walletRoutes = require('./routes/walletRoutes');
 const convertRoutes = require('./routes/convertRoutes');
 const currencyLinesRoutes = require('./routes/currencyLinesRoutes');
 const activationRoutes = require('./routes/activationRoutes');
-const {
-  cleanupInactiveWalletAddresses,
-  WALLET_ADDRESSES_CLEANUP_INTERVAL_MS,
-} = require('./routes/walletHelpers');
+
 
 const PORT = Number(process.env.API_PORT || 3001);
 const FRONTEND_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_RETURN_URL_WEB || 'https://xcannes.com';
@@ -402,15 +399,6 @@ app.use((err, _req, res, _next) => {
   console.error('❌ API server error', err);
   res.status(500).json({ error: 'Internal server error' });
 });
-
-if (WALLET_ADDRESSES_CLEANUP_INTERVAL_MS > 0) {
-  cleanupInactiveWalletAddresses();
-  const cleanupTimer = setInterval(
-    () => cleanupInactiveWalletAddresses(),
-    WALLET_ADDRESSES_CLEANUP_INTERVAL_MS
-  );
-  if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
-}
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`✅ API Server started on http://0.0.0.0:${PORT}`);

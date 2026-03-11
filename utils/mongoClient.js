@@ -119,13 +119,7 @@ class MongoDBClient {
         await forexPricesEod.createIndex({ timestamp: 1 }, { expireAfterSeconds: 7 * 24 * 3600 });
       }
 
-      if (walletDb) {
-        // Collection: wallet_addresses (meta sessions/lastSeen)
-        const walletAddresses = walletDb.collection('wallet_addresses');
-        await walletAddresses.createIndex({ address: 1 }, { unique: true });
-        await walletAddresses.createIndex({ lastSeenAt: -1 });
-        await walletAddresses.createIndex({ isActive: 1, lastConnectedAt: -1 });
-      }
+
 
       console.log('✅ Indexes created successfully');
       

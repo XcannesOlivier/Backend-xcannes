@@ -17,10 +17,8 @@ const {
   WALLET_HISTORY_MONTHS,
   xrplRequestOnServer,
   isValidXrplAddress,
-  mongoClient,
   normalizeCurrencyCode,
   replayWalletTransactions,
-  touchWalletAddressIfAuthenticated,
   collectRlusdMemoTransactions,
   collectRlusdMemoTransactionsFull,
   buildOnchainReplayPayload,
@@ -67,13 +65,6 @@ router.get('/balance', rateLimiters.balance, async (req, res) => {
       .filter(token => {
         return ACCEPTED_CURRENCIES.has(token.currency);
       });
-
-    try {
-      const walletDb = await mongoClient.connectWallet();
-      await touchWalletAddressIfAuthenticated(req, walletDb, address);
-    } catch (error) {
-      console.warn('⚠️ wallet_addresses touch failed', error?.message || error);
-    }
 
     // XRP available for fees = balance - base reserve (1 XRP) - owner reserve (0.2 × OwnerCount)
     const XRP_BASE_RESERVE = 1;

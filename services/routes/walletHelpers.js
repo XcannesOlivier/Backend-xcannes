@@ -14,9 +14,6 @@ const {
   XRPL_NETWORK,
   MOONPAY_TAG_RLUSD,
   RLUSD_ISSUER,
-  WALLET_ADDRESSES_COLLECTION,
-  WALLET_ADDRESSES_INACTIVE_TTL_MS,
-  WALLET_ADDRESSES_CLEANUP_INTERVAL_MS,
   WALLET_HISTORY_MONTHS,
   WALLET_REPLAY_FULL_MAX_PAGES,
   WALLET_REPLAY_FULL_MAX_LIMIT,
@@ -28,9 +25,6 @@ const { createRateLimiter, rateLimiters } = require('./walletRateLimiters');
 // ─── Re-exports from walletDbHelpers ─────────────────────────────────────────
 const {
   requireWalletOwner,
-  cleanupInactiveWalletAddresses,
-  touchWalletAddress,
-  touchWalletAddressIfAuthenticated,
 } = require('./walletDbHelpers');
 
 // ─── Re-exports from walletReplayHelpers ─────────────────────────────────────
@@ -57,9 +51,6 @@ module.exports = {
   XRPL_NETWORK,
   MOONPAY_TAG_RLUSD,
   RLUSD_ISSUER,
-  WALLET_ADDRESSES_COLLECTION,
-  WALLET_ADDRESSES_INACTIVE_TTL_MS,
-  WALLET_ADDRESSES_CLEANUP_INTERVAL_MS,
   WALLET_HISTORY_MONTHS,
   WALLET_REPLAY_FULL_MAX_PAGES,
   WALLET_REPLAY_FULL_MAX_LIMIT,
@@ -70,9 +61,6 @@ module.exports = {
 
   // DB helpers
   requireWalletOwner,
-  cleanupInactiveWalletAddresses,
-  touchWalletAddress,
-  touchWalletAddressIfAuthenticated,
 
   // External modules re-exports
   isValidXrplAddress,

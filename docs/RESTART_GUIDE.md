@@ -20,7 +20,7 @@ pm2 restart xcannes-api --update-env
 ```
 
 A faire apres:
-- changement de `.env` (ALLOWED_ORIGINS, WALLET_SESSION_TTL_MS, etc.)
+- changement de `.env` (ALLOWED_ORIGINS, etc.)
 - ajout d endpoint (ex: `/wallet/memo-schemas`)
 
 ---

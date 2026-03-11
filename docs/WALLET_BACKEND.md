@@ -23,7 +23,6 @@ Le backend est un **lecteur de blockchain** et un **relais de signature**. Il ne
 | Lignes de devises (EUR, USD…) | Blockchain (mémo `currency_line`) |
 | Conversions entre devises | Blockchain (mémo `conversion`) |
 | Paiements envoyés/reçus | Blockchain (transactions XRPL) |
-| Adresses actives + date d'activité | MongoDB (purgé après 48h d'inactivité) |
 
 ---
 
@@ -198,7 +197,7 @@ Frontend ──► GET /wallet/statement?address=rXXX&currencyCode=EUR
 |---------|------|
 | `services/routes/walletReplayHelpers.js` | Orchestre la collecte, la pagination et le replay complet |
 | `services/routes/walletHelpers.js` | Module façade qui ré-exporte toutes les fonctions depuis un seul point |
-| `services/routes/walletDbHelpers.js` | MongoDB : suivi des adresses actives, purge après 48h |
+| `services/routes/walletDbHelpers.js` | Validation du format d'adresse XRPL |
 | `services/routes/walletConstants.js` | Toutes les constantes (réseau XRPL, issuer RLUSD, limites, TTL…) |
 | `services/routes/walletRateLimiters.js` | Protection anti-abus : limite les requêtes par IP |
 
@@ -221,7 +220,6 @@ Frontend ──► GET /wallet/statement?address=rXXX&currencyCode=EUR
 | Validation d'adresse | Vérifie le format XRPL (commence par `r`, longueur ≥ 25) |
 | Vérification de signature | Chaque transaction soumise est vérifiée cryptographiquement |
 | Invariant financier | Le total alloué ne peut jamais dépasser le solde RLUSD réel on-chain |
-| Purge automatique | Les adresses inactives sont supprimées de MongoDB après 48h |
 | Challenges TTL | Les challenges relay expirent après 5 minutes |
 
 ---
@@ -261,7 +259,7 @@ Ces mémos sont validés selon un schéma strict (`utils/xcannesMemoSchemas.js`)
         │  (Express)  │   lit les transactions   │
         │             │   soumet les tx signées  │
         │  MongoDB    │                          │
-        │  (adresses  │                          │
-        │   actives)  │                          │
+        │  (MoonPay   │                          │
+        │   + forex)  │                          │
         └─────────────┘
 ```
