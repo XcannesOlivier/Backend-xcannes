@@ -12,15 +12,12 @@
 // ─── Re-exports from walletConstants ─────────────────────────────────────────
 const {
   XRPL_NETWORK,
-  MOONPAY_TAG_RLUSD,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
-  WALLET_REPLAY_FULL_MAX_PAGES,
-  WALLET_REPLAY_FULL_MAX_LIMIT,
 } = require('./walletConstants');
 
 // ─── Re-exports from walletRateLimiters ──────────────────────────────────────
-const { createRateLimiter, rateLimiters } = require('./walletRateLimiters');
+const { rateLimiters } = require('./walletRateLimiters');
 
 // ─── Re-exports from walletDbHelpers ─────────────────────────────────────────
 const {
@@ -33,7 +30,6 @@ const {
   parseBooleanParam,
   collectRlusdMemoTransactions,
   collectRlusdMemoTransactionsFull,
-  collectExternalCurrencyMovements,
   buildOnchainReplayPayload,
   buildOnchainCurrencyLinesPayload,
   replayWalletTransactions,
@@ -42,21 +38,16 @@ const {
 // ─── Re-exports from external modules ────────────────────────────────────────
 const { isValidXrplAddress } = require('../../utils/xrplHelpers');
 const { xrplRequestOnServer } = require('../xrplClient');
-const { mongoClient } = require('../../utils/mongoClient');
-const { decodeXrplCurrencyHex, normalizeCurrencyCode } = require('../../utils/currency');
+const { normalizeCurrencyCode } = require('../../utils/currency');
 
 // ─── Module exports ──────────────────────────────────────────────────────────
 module.exports = {
   // Constants
   XRPL_NETWORK,
-  MOONPAY_TAG_RLUSD,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
-  WALLET_REPLAY_FULL_MAX_PAGES,
-  WALLET_REPLAY_FULL_MAX_LIMIT,
 
   // Rate limiters
-  createRateLimiter,
   rateLimiters,
 
   // DB helpers
@@ -65,7 +56,6 @@ module.exports = {
   // External modules re-exports
   isValidXrplAddress,
   xrplRequestOnServer,
-  mongoClient,
   normalizeCurrencyCode,
 
   // Parsing helpers
@@ -75,7 +65,6 @@ module.exports = {
   // Transaction collection
   collectRlusdMemoTransactions,
   collectRlusdMemoTransactionsFull,
-  collectExternalCurrencyMovements,
 
   // Replay payload builders
   buildOnchainReplayPayload,
