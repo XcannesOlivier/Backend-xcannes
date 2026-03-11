@@ -33,7 +33,7 @@ class MongoDBClient {
         minPoolSize: 2,
         maxIdleTimeMS: 30000,
         serverSelectionTimeoutMS: 5000,
-        socketTimeoutMS: 45000,
+        socketTimeoutMS: 15000,
       });
 
       await this.client.connect();
