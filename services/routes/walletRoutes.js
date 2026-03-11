@@ -11,12 +11,11 @@ const express = require('express');
 const router = express.Router();
 
 const { decodeXrplCurrencyHex } = require('../../utils/currency');
+const { xrplRequest } = require('../xrplClient');
 const {
   rateLimiters,
-  XRPL_NETWORK,
   WALLET_HISTORY_MONTHS,
   ACCEPTED_CURRENCIES,
-  xrplRequestOnServer,
   isValidXrplAddress,
   normalizeCurrencyCode,
   replayWalletTransactions,
@@ -39,14 +38,14 @@ router.get('/balance', rateLimiters.balance, async (req, res) => {
   }
 
   try {
-    const accountInfo = await xrplRequestOnServer(XRPL_NETWORK, {
+    const accountInfo = await xrplRequest({
       command: 'account_info',
       account: address,
       ledger_index: 'validated',
     });
     const xrpBalance = parseFloat(accountInfo.result.account_data.Balance) / 1_000_000;
 
-    const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
+    const accountLines = await xrplRequest({
       command: 'account_lines',
       account: address,
       ledger_index: 'validated',

@@ -4,7 +4,7 @@ const express = require('express');
 const cors = require('cors');
 
 const path = require('path');
-const { xrplRequestOnServer } = require('./xrplClient');
+const { xrplRequest } = require('./xrplClient');
 const walletRelay = require('./walletRelay/walletRelayRouter');
 const { publish } = require('../utils/cacheClient');
 const {
@@ -25,7 +25,6 @@ const isOriginAllowed = buildServiceOriginChecker({
   frontendUrl: FRONTEND_URL,
   extraOrigins: [process.env.NEXT_PUBLIC_RETURN_URL_WEB],
 });
-const { XRPL_NETWORK } = require('./routes/walletConstants');
 const { resolveIntEnv } = require('./routes/walletConstants');
 const { sleep } = require('../utils/async');
 
@@ -202,7 +201,7 @@ app.use('/wallet-relay', walletRelay);
 
 // Wire XRPL transaction submission into the relay
 walletRelay.setXrplSubmitter(async (tx_blob) => {
-  const result = await xrplRequestOnServer(XRPL_NETWORK, {
+  const result = await xrplRequest({
     command: 'submit',
     tx_blob,
   });
@@ -212,7 +211,7 @@ walletRelay.setXrplSubmitter(async (tx_blob) => {
 // Wire XRPL autofill into the relay (Fee, Sequence, LastLedgerSequence)
 walletRelay.setXrplAutofill(async (txjson) => {
   // 1. Get account_info → Sequence
-  const accountInfo = await xrplRequestOnServer(XRPL_NETWORK, {
+  const accountInfo = await xrplRequest({
     command: 'account_info',
     account: txjson.Account,
     ledger_index: 'current',
@@ -223,7 +222,7 @@ walletRelay.setXrplAutofill(async (txjson) => {
   }
 
   // 2. Get current ledger + fee
-  const serverInfo = await xrplRequestOnServer(XRPL_NETWORK, {
+  const serverInfo = await xrplRequest({
     command: 'server_info',
   });
   const ledgerIndex = serverInfo?.result?.info?.validated_ledger?.seq;

@@ -3,11 +3,12 @@ const { Client } = require('xrpl');
 
 // ─── Deux modes de connexion XRPL ───────────────────────────────────────────
 //
-// 1. connectXRPL()         → Client persistant pour le streaming (transactions temps réel)
-//                            Utilisé uniquement par websocketEnhanced.js
+// 1. connectXRPL()   → Client persistant pour le streaming (transactions temps réel)
+//                      Utilisé uniquement par websocketEnhanced.js
 //
-// 2. xrplRequestOnServer() → Pool de clients pour les requêtes ponctuelles (request/response)
-//                            Utilisé par apiServer.js, walletRoutes, walletReplayHelpers
+// 2. xrplRequest()   → Pool de clients pour les requêtes ponctuelles (request/response)
+//                      Utilisé par apiServer.js, walletRoutes, walletReplayHelpers
+//                      L'URL du serveur XRPL est gérée ici (XRPL_WS_URL).
 //
 // Les deux coexistent car le streaming nécessite une connexion permanente
 // avec des event listeners, ce que le pool ne gère pas.
@@ -265,6 +266,15 @@ async function xrplRequestOnServer(url, command, attempt = 0) {
   }
 }
 
+// ─── Convenience wrapper ─────────────────────────────────────────────────────
+// xrplRequest(command) — single entry point for all wallet routes.
+// Uses the primary XRPL_WS_URL so callers never need to know the server URL.
+// ─────────────────────────────────────────────────────────────────────────────
+
+function xrplRequest(command) {
+  return xrplRequestOnServer(XRPL_SERVERS[0], command);
+}
+
 function getPoolStatus() {
   let readyCount = 0;
   for (const [, client] of clientPool) {
@@ -277,6 +287,6 @@ function getPoolStatus() {
 
 module.exports = {
   connectXRPL,
-  xrplRequestOnServer,
+  xrplRequest,
   getPoolStatus,
 };

@@ -19,12 +19,11 @@ const {
   buildWalletLabelMemo,
 } = require('../../utils/xcannesMemoSchemas');
 
+const { xrplRequest } = require('../xrplClient');
 const {
   rateLimiters,
-  XRPL_NETWORK,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
-  xrplRequestOnServer,
   isValidXrplAddress,
   normalizeCurrencyCode,
   collectRlusdMemoTransactions,
@@ -164,7 +163,7 @@ router.post('/prepare-activation', rateLimiters.activation, async (req, res) => 
     // ── 1. Check if account is activated on XRPL ───────────────────────
     let accountData;
     try {
-      const accountInfo = await xrplRequestOnServer(XRPL_NETWORK, {
+      const accountInfo = await xrplRequest({
         command: 'account_info',
         account: address,
         ledger_index: 'validated',
@@ -181,7 +180,7 @@ router.post('/prepare-activation', rateLimiters.activation, async (req, res) => 
     }
 
     // ── 2. Check RLUSD trustline ──────────────────────────────────────
-    const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
+    const accountLines = await xrplRequest({
       command: 'account_lines',
       account: address,
       ledger_index: 'validated',

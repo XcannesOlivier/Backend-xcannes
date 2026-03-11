@@ -41,14 +41,6 @@ Le socle est solide. Les choix d'architecture sont bons :
 
 ---
 
-### 2. ~~`requireWalletOwner` ne vérifie pas la propriété~~ → CORRIGÉ
-
-> **Corrigé le 11 mars 2026** : La fonction a été renommée `validateWalletAddressFormat` dans tous les fichiers (`walletDbHelpers.js`, `walletHelpers.js`, `convertRoutes.js`, `currencyLinesRoutes.js`). L'alias trompeur `requireWalletOwner` et l'export mort `validateWalletAddress` ont été supprimés. La variable `signature` trompeuse a été renommée en `validated`.
-
-**Reste à évaluer** : Les données d'allocation restent accessibles à quiconque fournit une adresse XRPL valide. C'est cohérent avec le fait que ces données sont publiques on-chain, mais à documenter comme choix intentionnel.
-
----
-
 ### 3. `postMessage(msg, "*")` — messages envoyés à tout le monde (IMPORTANT)
 
 **Le problème en simple** : Quand le wallet PWA (intégré dans un iframe) parle avec la fenêtre parent, il utilise `postMessage(msg, "*")`. Le `"*"` veut dire "n'importe qui peut recevoir ce message". Si ton site est chargé dans un iframe pirate, l'attaquant peut lire les messages du wallet.
@@ -211,21 +203,6 @@ NEXT_PUBLIC_RLUSD_ISSUER=rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De
 
 ---
 
-### 12. `rlusdIssuer` défini à 3 endroits différents (MINEUR)
-
-**Le problème en simple** : L'adresse de l'issuer RLUSD est codée en dur dans :
-1. `config/settings.json` → `"rlusdIssuer": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"`
-2. `services/routes/walletConstants.js` → `RLUSD_ISSUER`
-3. Le frontend `Xcannes-/src/utils/xrpl.js`
-
-Si l'issuer change un jour, il faut penser à modifier les 3.
-
-**Ce qu'il faut faire** :
-- Centraliser dans une seule variable d'env `RLUSD_ISSUER` et la lire partout
-- Supprimer la valeur codée en dur de `settings.json`
-
----
-
 ### 13. `walletStatement.test.js` — presque aucun test (IMPORTANT)
 
 **Le problème en simple** : Le fichier `walletStatement.js` construit les relevés de compte — c'est ce que l'utilisateur voit. Pourtant il n'a qu'UN seul test. Un bug dans le calcul des soldes ou la catégorisation des transactions passerait inaperçu.
@@ -297,9 +274,6 @@ Objectif : >80% sur les fichiers critiques (`walletOnchainReplay.js`, `walletSta
 ### 19. Source FX hardcodée à FAWAZ
 La seule source de taux de change acceptée est `'FAWAZ'`. Pas extensible, mais suffisant pour le moment. À refactorer quand une deuxième source est ajoutée.
 
-### 20. `socketTimeoutMS: 45000` dans MongoDB
-Une requête MongoDB bloquée pendant 45 secondes = l'utilisateur attend 45 secondes. Réduire à ~15000ms et gérer le timeout proprement.
-
 ---
 
 ## PHASE 5 — Code mort (nettoyage)
@@ -312,11 +286,6 @@ Une requête MongoDB bloquée pendant 45 secondes = l'utilisateur attend 45 seco
 
 **Ce qu'il faut faire** : Le supprimer (ainsi que `settings.example.json`), ou bien commencer à l'utiliser comme source unique de config.
 
----
-
-### 22. ~~Exports morts dans `walletDbHelpers.js`~~ → CORRIGÉ
-
-> **Corrigé le 11 mars 2026** : `walletDbHelpers.js` n'exporte plus qu'une seule fonction `validateWalletAddressFormat`. Les anciens noms (`validateWalletAddress`, `requireWalletOwner`) et les fonctions `touchWalletAddress*` avaient déjà été supprimés précédemment.
 
 ---
 
@@ -369,21 +338,6 @@ Si la variable d'environnement n'est pas définie au moment du `pm2 start`, Moon
 
 ---
 
-### 27. ~~Aliases dépréciés = seuls noms utilisés~~ → CORRIGÉ
-
-> **Corrigé le 11 mars 2026** : Tous les alias ont été supprimés. Le nom canonique unique est désormais `validateWalletAddressFormat`, utilisé dans tous les fichiers consommateurs. La variable `signature` trompeuse a été renommée en `validated`.
->
-> Avant :
-> ```js
-> const signature = await requireWalletOwner({ req, res, address });
-> ```
-> Après :
-> ```js
-> const validated = await validateWalletAddressFormat({ req, res, address });
-> ```
-
----
-
 ### 28. Frontend `normalizeCurrencyCode` diverge du backend (IMPORTANT)
 
 **Le problème en simple** : Le fichier `xcannesMemoSchemas.js` est copié-collé entre le backend et le frontend. Mais la fonction `normalizeCurrencyCode` est **différente** dans chaque version :
@@ -418,30 +372,6 @@ Si `.env` a `XRPL_WS_URL=wss://s1.ripple.com` mais pas `XRPL_NETWORK`, les requ�
 
 ---
 
-### 30. Format des réponses d'erreur : 3 formats différents (MINEUR)
-
-**Le problème en simple** : Selon l'endpoint, les erreurs sont retournées dans des formats différents :
-
-```json
-// Format 1 — la majorité des routes wallet
-{ "error": "Failed to fetch balance" }
-
-// Format 2 — walletRoutes /balance, activationRoutes
-{ "error": "Account not found", "message": "This XRPL address is not activated" }
-
-// Format 3 — walletRelayRouter submit/autofill
-{ "error": "XRPL submission failed", "details": "tecUNFUNDED" }
-```
-
-Un client API doit gérer les 3 formats. C'est source de bugs côté frontend.
-
-**Ce qu'il faut faire** : Adopter un format unique, par exemple :
-```json
-{ "error": "CODE_ERREUR", "message": "Description humaine" }
-```
-Et migrer tous les endpoints progressivement.
-
----
 
 ### 31. XRP reserves hardcodées au lieu d'être lues du réseau (MINEUR)
 
@@ -455,21 +385,6 @@ Ces valeurs ont déjà changé par le passé sur le réseau XRPL (de 20 XRP à 1
 
 **Ce qu'il faut faire** : Lire les valeurs depuis le réseau via `server_info` → `validated_ledger.reserve_base_xrp` et `reserve_inc_xrp`. Cacher le résultat 5 minutes.
 
----
-
-### 32. `ACCEPTED_CURRENCIES` dupliqué en 3 endroits (MINEUR)
-
-La liste des tokens supportés est définie séparément dans :
-
-| Fichier | Variable | Contenu |
-|---|---|---|
-| `services/routes/walletRoutes.js` | `ACCEPTED_CURRENCIES` | `['RLUSD']` |
-| `utils/currency.js` | `XRPL_ASSET_CODES` | `['XRP', 'RLUSD']` |
-| `Xcannes-/src/utils/xcannesMemoSchemas.js` | `XRPL_ASSET_CODES` | `['XRP', 'RLUSD']` |
-
-Si un nouveau token est ajouté, il faut penser à modifier 3 fichiers.
-
-**Ce qu'il faut faire** : Centraliser dans `walletConstants.js` et importer partout.
 
 ---
 
@@ -511,7 +426,6 @@ Les types sont différents (number vs string), les noms de variables d'env sont 
 │                 PHASE 1 — SÉCURITÉ                         │
 │                                                             │
 │  🔴 #1  Challenges relay → Redis (ou limiter la Map)       │
-│  ✅ #2  requireWalletOwner renommé validateWalletAddressFormat │
 │  🟠 #3  postMessage("*") → restreindre au domaine          │
 │  🟠 #4  Rate limiting sur /wallet-relay/*                  │
 │  🟠 #5  Masquer les erreurs internes (error.message)       │

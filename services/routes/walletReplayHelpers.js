@@ -3,7 +3,7 @@
  * and on-chain replay payload builders.
  */
 
-const { xrplRequestOnServer } = require('../xrplClient');
+const { xrplRequest } = require('../xrplClient');
 const {
   xrplDateToJsDate,
   parsePaymentForAddress,
@@ -21,7 +21,6 @@ const {
   replayWalletTransactionsDetailed,
 } = require('../walletOnchainReplay');
 const {
-  XRPL_NETWORK,
   MOONPAY_TAG_RLUSD,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
@@ -166,7 +165,7 @@ async function paginateAccountTx(address, {
 
   while (collected.length < safeLimit && pagesUsed < safeMaxPages) {
     const pageLimit = Math.min(200, safeLimit - collected.length);
-    const response = await xrplRequestOnServer(XRPL_NETWORK, {
+    const response = await xrplRequest({
       command: 'account_tx',
       account: address,
       ledger_index_min: -1,
@@ -576,7 +575,7 @@ async function buildOnchainReplayPayload({
   const normalizedCurrency = currencyCode ? normalizeCurrencyCode(currencyCode) : null;
   const resolvedSinceDate = sinceDate || computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
 
-  const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
+  const accountLines = await xrplRequest({
     command: 'account_lines',
     account: address,
     ledger_index: 'validated',
@@ -589,7 +588,7 @@ async function buildOnchainReplayPayload({
   let xrpOnChain = null;
   if (normalizedCurrency === 'XRP') {
     try {
-      const accountInfo = await xrplRequestOnServer(XRPL_NETWORK, {
+      const accountInfo = await xrplRequest({
         command: 'account_info',
         account: address,
         ledger_index: 'validated',
@@ -804,7 +803,7 @@ async function buildOnchainCurrencyLinesPayload({
   sinceDate,
   allowFullReplay = true,
 } = {}) {
-  const accountLines = await xrplRequestOnServer(XRPL_NETWORK, {
+  const accountLines = await xrplRequest({
     command: 'account_lines',
     account: address,
     ledger_index: 'validated',

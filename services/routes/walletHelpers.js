@@ -11,7 +11,6 @@
 
 // ─── Re-exports from walletConstants ─────────────────────────────────────────
 const {
-  XRPL_NETWORK,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
   ACCEPTED_CURRENCIES,
@@ -38,13 +37,11 @@ const {
 
 // ─── Re-exports from external modules ────────────────────────────────────────
 const { isValidXrplAddress } = require('../../utils/xrplHelpers');
-const { xrplRequestOnServer } = require('../xrplClient');
 const { normalizeCurrencyCode } = require('../../utils/currency');
 
 // ─── Module exports ──────────────────────────────────────────────────────────
 module.exports = {
   // Constants
-  XRPL_NETWORK,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
   ACCEPTED_CURRENCIES,
@@ -57,7 +54,6 @@ module.exports = {
 
   // External modules re-exports
   isValidXrplAddress,
-  xrplRequestOnServer,
   normalizeCurrencyCode,
 
   // Parsing helpers

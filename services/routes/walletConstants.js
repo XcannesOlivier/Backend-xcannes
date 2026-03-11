@@ -12,16 +12,7 @@ function resolveIntEnv(name, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function resolveTtlEnv(name, fallback) {
-  const value = process.env[name];
-  if (value == null || value === '') return fallback;
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
-}
-
 // ─── Constants ───────────────────────────────────────────────────────────────
-
-const XRPL_NETWORK = process.env.XRPL_NETWORK || 'wss://xrplcluster.com';
 
 const MOONPAY_TAG_RLUSD_RAW = process.env.MOONPAY_TAG_RLUSD;
 const MOONPAY_TAG_RLUSD_PARSED = Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10);
@@ -45,7 +36,6 @@ module.exports = {
   resolveIntEnv,
 
   // Constants
-  XRPL_NETWORK,
   MOONPAY_TAG_RLUSD,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
