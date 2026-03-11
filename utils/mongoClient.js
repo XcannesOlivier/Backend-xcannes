@@ -53,6 +53,7 @@ class MongoDBClient {
       this.client.on('close', () => {
         console.warn('⚠️  MongoDB disconnected');
         this.isConnected = false;
+        this.connectionAttempts = 0; // Reset so next ensureConnected() gets a fresh retry budget
         this.dbs.clear();
         this.db = null;
         this.walletDb = null;
@@ -61,6 +62,7 @@ class MongoDBClient {
       this.client.on('error', (err) => {
         console.error('❌ MongoDB error:', err.message);
         this.isConnected = false;
+        this.connectionAttempts = 0; // Reset so next ensureConnected() gets a fresh retry budget
         this.dbs.clear();
         this.db = null;
         this.walletDb = null;

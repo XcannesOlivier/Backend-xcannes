@@ -145,7 +145,69 @@ async function createSubscriber(channels, handler, { pattern = false } = {}) {
   return subscriber;
 }
 
+// ─── Key-value CRUD (for challenge store, etc.) ────────────────────────────
+
+/**
+ * Set a key with a JSON-serializable value and a TTL in seconds.
+ * Returns true if stored in Redis, false if Redis unavailable.
+ */
+async function setWithTTL(key, value, ttlSeconds) {
+  const start = Date.now();
+  const cli = await getClient();
+  const payload = JSON.stringify(value);
+
+  if (cli) {
+    await cli.set(key, payload, { EX: ttlSeconds });
+    logCacheLatency('set', { durationMs: Date.now() - start, backend: 'redis', key });
+    return true;
+  }
+
+  warnRedisFallback('⚠️ Redis unavailable for SET');
+  logCacheLatency('set', { durationMs: Date.now() - start, backend: 'memory', key, degraded: true });
+  return false;
+}
+
+/**
+ * Get a key and JSON-parse the value. Returns null if not found or Redis unavailable.
+ */
+async function get(key) {
+  const start = Date.now();
+  const cli = await getClient();
+
+  if (cli) {
+    const raw = await cli.get(key);
+    logCacheLatency('get', { durationMs: Date.now() - start, backend: 'redis', key });
+    if (raw === null) return null;
+    try { return JSON.parse(raw); } catch { return raw; }
+  }
+
+  warnRedisFallback('⚠️ Redis unavailable for GET');
+  logCacheLatency('get', { durationMs: Date.now() - start, backend: 'memory', key, degraded: true });
+  return null;
+}
+
+/**
+ * Delete a key. Returns true if Redis available (regardless of whether key existed).
+ */
+async function del(key) {
+  const start = Date.now();
+  const cli = await getClient();
+
+  if (cli) {
+    await cli.del(key);
+    logCacheLatency('del', { durationMs: Date.now() - start, backend: 'redis', key });
+    return true;
+  }
+
+  warnRedisFallback('⚠️ Redis unavailable for DEL');
+  logCacheLatency('del', { durationMs: Date.now() - start, backend: 'memory', key, degraded: true });
+  return false;
+}
+
 module.exports = {
   publish,
   createSubscriber,
+  setWithTTL,
+  get,
+  del,
 };

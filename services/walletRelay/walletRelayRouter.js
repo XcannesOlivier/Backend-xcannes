@@ -4,8 +4,8 @@
  * Express router that handles the relay protocol between
  * the desktop browser and the mobile wallet (PWA or React Native).
  * 
- * This file lives in the PWA folder but is MOUNTED by the main apiServer.js
- * via a single line: app.use('/wallet-relay', require('./xcannes-wallet-pwa/relay/walletRelayRouter'));
+ * Mounted by apiServer.js:
+ *   app.use('/wallet-relay', require('./walletRelay/walletRelayRouter'));
  * 
  * NO seed, NO private key ever passes through here.
  * Only: challenge payloads, public addresses, and signed tx_blobs.
@@ -21,25 +21,59 @@
 const express = require('express');
 const crypto = require('crypto');
 const { verifySignature, isValidAddress, decode, convertHexToString } = require('xrpl');
+const redis = require('../../utils/cacheClient');
+const { createRateLimiter } = require('../routes/walletRateLimiters');
 const router = express.Router();
 
-// --- In-memory challenge store (with TTL cleanup) ---
-// In production, consider Redis for multi-instance support
+// --- Challenge store: Redis primary, in-memory fallback ---
+// Redis keys are prefixed with "relay:challenge:" and have a TTL managed by Redis.
+// The in-memory Map is ONLY used when Redis is unavailable.
 
-const challenges = new Map();
-const CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-const CLEANUP_INTERVAL_MS = 60 * 1000;  // Cleanup every minute
+const REDIS_KEY_PREFIX = 'relay:challenge:';
+const memoryFallback = new Map();
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;             // 5 minutes
+const CHALLENGE_TTL_SECONDS = Math.ceil(CHALLENGE_TTL_MS / 1000); // For Redis EX
+const POST_SUBMIT_TTL_SECONDS = 30;                   // Short TTL after submit (privacy)
+const MEMORY_FALLBACK_MAX = 10_000;
+const CLEANUP_INTERVAL_MS = 60 * 1000;
 
-// Periodic cleanup of expired challenges
+// Periodic cleanup of expired challenges (memory fallback only)
 const challengeCleanupTimer = setInterval(() => {
   const now = Date.now();
-  for (const [id, challenge] of challenges) {
+  for (const [id, challenge] of memoryFallback) {
     if (now > challenge.expiresAt) {
-      challenges.delete(id);
+      memoryFallback.delete(id);
     }
   }
 }, CLEANUP_INTERVAL_MS);
 if (typeof challengeCleanupTimer.unref === 'function') challengeCleanupTimer.unref();
+
+// --- Challenge store helpers (Redis with memory fallback) ---
+
+async function challengeSet(id, challenge, ttlSeconds = CHALLENGE_TTL_SECONDS) {
+  // Align expiresAt with the requested TTL (important for memory fallback cleanup)
+  challenge.expiresAt = Date.now() + ttlSeconds * 1000;
+
+  const stored = await redis.setWithTTL(`${REDIS_KEY_PREFIX}${id}`, challenge, ttlSeconds);
+  if (!stored) {
+    // Redis unavailable — use memory fallback
+    if (memoryFallback.size >= MEMORY_FALLBACK_MAX) return false;
+    memoryFallback.set(id, challenge);
+  }
+  return true;
+}
+
+async function challengeGet(id) {
+  const fromRedis = await redis.get(`${REDIS_KEY_PREFIX}${id}`);
+  if (fromRedis) return fromRedis;
+  // Fallback to memory
+  return memoryFallback.get(id) || null;
+}
+
+async function challengeDel(id) {
+  await redis.del(`${REDIS_KEY_PREFIX}${id}`);
+  memoryFallback.delete(id);
+}
 
 // WebSocket notifier — set by the main server
 let wsNotify = null;
@@ -76,6 +110,48 @@ function setXrplAutofill(autofillFn) {
 }
 
 // ==========================================
+// RATE LIMITERS — Relay endpoints
+// ==========================================
+
+const relayRateLimiters = {
+  challenge: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 20,
+    envWindowVar: 'RATE_LIMIT_RELAY_CHALLENGE_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_RELAY_CHALLENGE_MAX',
+    label: 'relay_challenge',
+  }),
+  submit: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 10,
+    envWindowVar: 'RATE_LIMIT_RELAY_SUBMIT_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_RELAY_SUBMIT_MAX',
+    label: 'relay_submit',
+  }),
+  connect: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 20,
+    envWindowVar: 'RATE_LIMIT_RELAY_CONNECT_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_RELAY_CONNECT_MAX',
+    label: 'relay_connect',
+  }),
+  autofill: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 30,
+    envWindowVar: 'RATE_LIMIT_RELAY_AUTOFILL_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_RELAY_AUTOFILL_MAX',
+    label: 'relay_autofill',
+  }),
+  status: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 60,
+    envWindowVar: 'RATE_LIMIT_RELAY_STATUS_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_RELAY_STATUS_MAX',
+    label: 'relay_status',
+  }),
+};
+
+// ==========================================
 // ROUTES
 // ==========================================
 
@@ -97,7 +173,7 @@ function setXrplAutofill(autofillFn) {
  *   expiresAt: number
  * }
  */
-router.post('/challenge', (req, res) => {
+router.post('/challenge', relayRateLimiters.challenge, async (req, res) => {
   try {
     const { type, txjson, action, returnAddress } = req.body;
 
@@ -126,7 +202,10 @@ router.post('/challenge', (req, res) => {
       expiresAt,
     };
 
-    challenges.set(challengeId, challenge);
+    const stored = await challengeSet(challengeId, challenge);
+    if (!stored) {
+      return res.status(429).json({ error: 'Too many active challenges. Try again later.' });
+    }
 
     // QR data that the mobile app will scan
     const qrData = JSON.stringify({
@@ -156,15 +235,15 @@ router.post('/challenge', (req, res) => {
  *   expiresAt: number
  * }
  */
-router.get('/challenge/:id', (req, res) => {
-  const challenge = challenges.get(req.params.id);
+router.get('/challenge/:id', relayRateLimiters.status, async (req, res) => {
+  const challenge = await challengeGet(req.params.id);
 
   if (!challenge) {
     return res.status(404).json({ error: 'Challenge not found or expired' });
   }
 
   if (Date.now() > challenge.expiresAt) {
-    challenges.delete(req.params.id);
+    await challengeDel(req.params.id);
     return res.status(410).json({ error: 'Challenge expired' });
   }
 
@@ -194,7 +273,7 @@ router.get('/challenge/:id', (req, res) => {
  *   publicKey: string
  * }
  */
-router.post('/connect', (req, res) => {
+router.post('/connect', relayRateLimiters.connect, async (req, res) => {
   try {
     const { challengeId, address, publicKey, signature, addresses } = req.body;
 
@@ -207,7 +286,7 @@ router.post('/connect', (req, res) => {
       return res.status(400).json({ error: 'Invalid XRPL address format' });
     }
 
-    const challenge = challenges.get(challengeId);
+    const challenge = await challengeGet(challengeId);
     if (!challenge) {
       return res.status(404).json({ error: 'Challenge not found or expired' });
     }
@@ -217,7 +296,7 @@ router.post('/connect', (req, res) => {
     }
 
     if (Date.now() > challenge.expiresAt) {
-      challenges.delete(challengeId);
+      await challengeDel(challengeId);
       return res.status(410).json({ error: 'Challenge expired' });
     }
 
@@ -280,6 +359,9 @@ router.post('/connect', (req, res) => {
       signedAt: Date.now(),
     };
 
+    // Persist updated challenge (short TTL — connection is done)
+    await challengeSet(challengeId, challenge, POST_SUBMIT_TTL_SECONDS);
+
     // Notify desktop via WebSocket
     if (wsNotify) {
       wsNotify(challengeId, 'connected', {
@@ -308,7 +390,7 @@ router.post('/connect', (req, res) => {
  *   address: string
  * }
  */
-router.post('/submit', async (req, res) => {
+router.post('/submit', relayRateLimiters.submit, async (req, res) => {
   try {
     const { challengeId, tx_blob, hash, address } = req.body;
 
@@ -345,7 +427,7 @@ router.post('/submit', async (req, res) => {
       return res.status(400).json({ error: 'Cannot decode transaction blob — submission rejected' });
     }
 
-    const challenge = challenges.get(challengeId);
+    const challenge = await challengeGet(challengeId);
     if (!challenge) {
       return res.status(404).json({ error: 'Challenge not found or expired' });
     }
@@ -355,7 +437,7 @@ router.post('/submit', async (req, res) => {
     }
 
     if (Date.now() > challenge.expiresAt) {
-      challenges.delete(challengeId);
+      await challengeDel(challengeId);
       return res.status(410).json({ error: 'Challenge expired' });
     }
 
@@ -367,6 +449,11 @@ router.post('/submit', async (req, res) => {
     if (challenge.returnAddress && challenge.returnAddress !== address) {
       return res.status(403).json({ error: 'Transaction address does not match expected address' });
     }
+
+    // Mark as submitting BEFORE the XRPL call to prevent duplicate submissions
+    // If a second request arrives during the await, it will see 'submitting' and be rejected (409)
+    challenge.status = 'submitting';
+    await challengeSet(challengeId, challenge);
 
     // Submit to XRPL
     let txResult = null;
@@ -385,14 +472,17 @@ router.post('/submit', async (req, res) => {
     }
 
     // Mark challenge as submitted
+    // SECURITY: tx_blob is NOT stored — no need to keep signed transaction data after submission
     challenge.status = 'submitted';
     challenge.result = {
       address,
-      tx_blob,
       hash,
       txResult,
       submittedAt: Date.now(),
     };
+
+    // Persist with short TTL — desktop just needs to read the result once
+    await challengeSet(challengeId, challenge, POST_SUBMIT_TTL_SECONDS);
 
     // Notify desktop via WebSocket
     if (wsNotify) {
@@ -424,7 +514,7 @@ router.post('/submit', async (req, res) => {
  * Body: { tx_blob: string, hash: string, address: string }
  * Returns: { success: boolean, txResult?: object }
  */
-router.post('/submit-blob', async (req, res) => {
+router.post('/submit-blob', relayRateLimiters.submit, async (req, res) => {
   const { tx_blob, hash, address } = req.body || {};
 
   if (!tx_blob || !address) {
@@ -490,7 +580,7 @@ router.post('/submit-blob', async (req, res) => {
  * Body: { txjson: object, address: string }
  * Returns: { txjson: object } — the enriched transaction ready to sign
  */
-router.post('/autofill', async (req, res) => {
+router.post('/autofill', relayRateLimiters.autofill, async (req, res) => {
   const { txjson, address } = req.body || {};
 
   if (!txjson || typeof txjson !== 'object') {
@@ -528,21 +618,35 @@ router.post('/autofill', async (req, res) => {
  *   result?: { address, publicKey, hash, txResult, ... }
  * }
  */
-router.get('/status/:id', (req, res) => {
-  const challenge = challenges.get(req.params.id);
+router.get('/status/:id', relayRateLimiters.status, async (req, res) => {
+  const challenge = await challengeGet(req.params.id);
 
   if (!challenge) {
     return res.status(404).json({ error: 'Challenge not found or expired' });
   }
 
   if (Date.now() > challenge.expiresAt && challenge.status === 'pending') {
-    challenges.delete(req.params.id);
+    await challengeDel(req.params.id);
     return res.json({ status: 'expired' });
   }
 
+  // SECURITY: Only return safe fields — never expose tx_blob or full publicKey
+  const safeResult = challenge.result ? {
+    address: challenge.result.address,
+    hash: challenge.result.hash,
+    txResult: challenge.result.txResult,
+    signedAt: challenge.result.signedAt,
+    submittedAt: challenge.result.submittedAt,
+    // For connect flow: include publicKey and addresses (needed by desktop)
+    ...(challenge.type === 'connect' && {
+      publicKey: challenge.result.publicKey,
+      addresses: challenge.result.addresses,
+    }),
+  } : null;
+
   res.json({
     status: challenge.status,
-    result: challenge.result,
+    result: safeResult,
   });
 });
 

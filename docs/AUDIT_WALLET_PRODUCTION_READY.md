@@ -1,6 +1,7 @@
 # AUDIT WALLET XCANNES — Production Readiness
 
 > **Date** : 10 mars 2026 (mise à jour : 11 mars 2026)  
+> **Dernière révision code** : 11 mars 2026  
 > **Périmètre** : Tout le système wallet (backend, frontend, app mobile, relay, configs, tests)  
 > **Objectif** : Identifier tout ce qu'il faut corriger pour un passage en production fiable et sécurisé  
 
@@ -25,90 +26,74 @@ Le socle est solide. Les choix d'architecture sont bons :
 
 ## PHASE 1 — Sécurité (à faire EN PREMIER)
 
-### 1. Challenges relay en mémoire (CRITIQUE)
+### 1. ✅ Challenges relay en mémoire (CORRIGÉ — 11/03/2026)
 
-**Le problème en simple** : Les "challenges" (les QR codes que le desktop montre et que le mobile scanne) sont stockés dans la mémoire RAM du serveur. Si tu lances plusieurs instances du serveur (PM2 cluster, ou load balancer), un challenge créé sur l'instance A sera invisible sur l'instance B. Résultat : le scan QR ne marchera pas la moitié du temps.
+**Le problème** : Les challenges étaient stockés en RAM (`new Map()`). Incompatible multi-instance, risque OOM.
 
-**Fichier** : `services/walletRelay/walletRelayRouter.js`  
-**Ligne** : `const challenges = new Map();`
+**Correctifs appliqués** :
+- Challenges migrés vers **Redis** (clés `relay:challenge:{id}` avec TTL natif via `EX`)
+- Fallback automatique vers un `Map` en mémoire si Redis est indisponible (plafonné à 10 000 entrées)
+- Ajout de `setWithTTL()`, `get()`, `del()` dans `utils/cacheClient.js`
+- 3 helpers dans le relay : `challengeSet()`, `challengeGet()`, `challengeDel()`
+- TTL standard : **5 min** pour les challenges en attente, **30 sec** après submit/connect (nettoyage rapide des données financières)
+- `expiresAt` est synchronisé avec le TTL Redis pour que le fallback mémoire respecte aussi les TTL courts
+- **Sécurité** : le `tx_blob` (transaction signée) n'est **plus stocké** dans le challenge après soumission XRPL — seuls `address`, `hash`, `txResult` sont conservés
+- **Anti-doublon** : le status passe à `'submitting'` **avant** l'appel XRPL, empêchant deux `/submit` concurrents de passer
+- **`/status/:id`** ne renvoie plus que les champs sûrs (pas de `tx_blob`, `publicKey` uniquement pour le flow `connect`)
 
-**Ce qu'il faut faire** :
-- Stocker les challenges dans Redis au lieu de la RAM
-- Ça règle aussi le problème de la taille non bornée du Map (voir #9)
-- Si le projet reste mono-instance pour l'instant, ajouter au minimum une limite de taille sur le Map (ex. : 10 000 max)
-
-**Impact si on ne corrige pas** : Le wallet ne fonctionne pas en multi-instance. En mono-instance, risque de consommation mémoire illimitée.
+**Fichiers modifiés** : `services/walletRelay/walletRelayRouter.js`, `utils/cacheClient.js`
 
 ---
 
-### 2. Pas de rate limiting sur le relay (IMPORTANT)
+### 2. ✅ Pas de rate limiting sur le relay (CORRIGÉ — 11/03/2026)
 
-**Le problème en simple** : Les endpoints du relay (`/wallet-relay/challenge`, `/connect`, `/submit`, `/submit-blob`, `/autofill`) n'ont aucune limite de requêtes. Un attaquant peut spammer `/challenge` pour remplir la mémoire ou tenter des soumissions de masse.
+**Le problème** : Aucun rate limiting sur les endpoints relay. DoS potentiel.
 
-**Fichier** : `services/walletRelay/walletRelayRouter.js`
+**Correctif appliqué** : 6 rate limiters ajoutés via la factory `createRateLimiter` existante :
 
-**Ce qu'il faut faire** :
-- Ajouter un rate limiter sur `/challenge` (ex. : 20 par minute par IP)
-- Ajouter un rate limiter sur `/submit` et `/submit-blob` (ex. : 10 par minute par IP)
-- Réutiliser la factory `createRateLimiter` de `walletRateLimiters.js`
+| Endpoint | Limite | Variable d'env |
+|---|---|---|
+| `POST /challenge` | 20/min/IP | `RATE_LIMIT_RELAY_CHALLENGE_MAX` |
+| `POST /connect` | 20/min/IP | `RATE_LIMIT_RELAY_CONNECT_MAX` |
+| `POST /submit` | 10/min/IP | `RATE_LIMIT_RELAY_SUBMIT_MAX` |
+| `POST /submit-blob` | 10/min/IP | (même limiter que submit) |
+| `POST /autofill` | 30/min/IP | `RATE_LIMIT_RELAY_AUTOFILL_MAX` |
+| `GET /status/:id` | 60/min/IP | `RATE_LIMIT_RELAY_STATUS_MAX` |
+| `GET /challenge/:id` | 60/min/IP | (même limiter que status) |
 
-**Impact si on ne corrige pas** : DoS potentiel sur le relay, remplissage de la mémoire.
+Toutes les limites sont configurables par variables d'environnement.
+
+**Fichier modifié** : `services/walletRelay/walletRelayRouter.js`
 
 ---
 
 
 ## PHASE 2 — Fiabilité (pour éviter les pannes en prod)
 
-### 3. MongoDB ne se reconnecte pas correctement (IMPORTANT)
 
-**Le problème en simple** : Quand MongoDB se déconnecte, le serveur passe en mode "cache mémoire" (c'est bien). Mais après 5 déconnexions, le compteur de tentatives ne revient jamais à zéro. Même si MongoDB revient, le serveur reste définitivement en mode dégradé.
+### 3. Rate limiters en mémoire — pas partagés entre instances (DOCUMENTÉ)
 
-**Fichier** : `utils/mongoClient.js`
+**Le problème** : Les compteurs de rate limiting sont en RAM par instance. En multi-instance, un attaquant peut faire N × la limite.
 
-**Ce qu'il faut faire** :
-- Remettre `connectionAttempts = 0` dans le handler de l'événement `close`
-- Ou implémenter un reconnect automatique avec timer (ex. : réessayer toutes les 30 secondes)
+**Statut** : Les rate limiters du relay (#2) et des routes wallet utilisent la factory `createRateLimiter` de `walletRateLimiters.js` avec des compteurs en mémoire. **C'est suffisant en mono-instance** (configuration actuelle : `instances: 1` dans `ecosystem.config.js`).
 
-**Impact si on ne corrige pas** : Après quelques incidents réseau, le wallet perd définitivement l'accès à MongoDB.
-
----
-
-### 4. Rate limiters en mémoire — pas partagés entre instances (IMPORTANT)
-
-**Le problème en simple** : Comme pour les challenges (#1), les compteurs de rate limiting sont dans la RAM de chaque instance. En multi-instance, un attaquant peut faire N × la limite en ciblant N instances.
+**⚠️ Limitation documentée** : Si on passe en multi-instance (`instances > 1`), il faudra migrer les compteurs vers Redis (`INCR` + `EXPIRE`). Les challenges sont déjà dans Redis (#1), seuls les rate limiters restent à migrer.
 
 **Fichier** : `services/routes/walletRateLimiters.js`
 
-**Ce qu'il faut faire** :
-- Si mono-instance : OK pour l'instant, mais documenter la limitation
-- Si multi-instance : migrer les compteurs vers Redis (un simple `INCR` + `EXPIRE`)
-
-**Impact si on ne corrige pas** : Rate limiting contournable en multi-instance.
-
 ---
 
-### 5. Le Map des challenges n'a pas de taille max (IMPORTANT)
+### 4. ✅ Le Map des challenges n'a pas de taille max (CORRIGÉ — 11/03/2026)
 
-**Le problème en simple** : Rien n'empêche un attaquant de créer des centaines de milliers de challenges en 5 minutes. Chaque challenge consomme de la mémoire. Le serveur peut tomber en OOM (Out of Memory).
+**Le problème** : Rien n'empêchait un attaquant de créer des centaines de milliers de challenges, provoquant un OOM.
 
-**Fichier** : `services/walletRelay/walletRelayRouter.js`
-
-**Ce qu'il faut faire** :
-- Ajouter un check avant `challenges.set()` :
-  ```js
-  if (challenges.size >= 10000) {
-    return res.status(429).json({ error: 'Too many active challenges. Try again later.' });
-  }
-  ```
-- Ceci est un palliatif en attendant la migration Redis (#1)
-
-**Impact si on ne corrige pas** : Crash du serveur par saturation mémoire.
+**Correctif appliqué** : Ajout d'un garde `if (challenges.size >= 10_000)` avant `challenges.set()` dans `services/walletRelay/walletRelayRouter.js` (ligne 118). Retourne HTTP 429 si la Map est saturée. Palliatif en attendant la migration Redis (#1/#9).
 
 ---
 
 ## PHASE 3 — Qualité de code & tests
 
-### 6. Code dupliqué dans les contextes wallet frontend (IMPORTANT)
+### 5. Code dupliqué dans les contextes wallet frontend (IMPORTANT)
 
 **Le problème en simple** : `NativeWalletContext.js` (567 lignes) et `PwaEmbeddedContext.js` (495 lignes) font presque la même chose. Les fonctions `fetchBalance`, `warmFullReplay`, `refreshCachedStatements` sont copiées-collées. Si tu corriges un bug dans l'un, tu risques d'oublier l'autre.
 
@@ -124,7 +109,7 @@ Le socle est solide. Les choix d'architecture sont bons :
 
 ---
 
-### 7. `walletStatement.test.js` — presque aucun test (IMPORTANT)
+### 6. `walletStatement.test.js` — presque aucun test (IMPORTANT)
 
 **Le problème en simple** : Le fichier `walletStatement.js` construit les relevés de compte — c'est ce que l'utilisateur voit. Pourtant il n'a qu'UN seul test. Un bug dans le calcul des soldes ou la catégorisation des transactions passerait inaperçu.
 
@@ -139,7 +124,7 @@ Le socle est solide. Les choix d'architecture sont bons :
 
 ---
 
-### 8. Aucun test pour le relay (IMPORTANT)
+### 7. Aucun test pour le relay (IMPORTANT)
 
 **Le problème en simple** : Le relay est la pièce la plus critique pour la sécurité (c'est lui qui vérifie les signatures et soumet les transactions). Pourtant aucun test automatisé ne vérifie :
 - Qu'un challenge expiré est bien rejeté
@@ -161,13 +146,13 @@ Le socle est solide. Les choix d'architecture sont bons :
 
 ## PHASE 4 — Améliorations futures (pas urgent)
 
-### 9. Migrer challenges + rate limiters vers Redis
-Nécessaire dès qu'on passe en multi-instance (PM2 cluster, Kubernetes, etc.). La migration est simple : `SET` avec `EX` (TTL) pour les challenges, `INCR` + `EXPIRE` pour les rate limiters.
+### 8. ✅ Challenges migrés vers Redis (FAIT — 11/03/2026) / Rate limiters restent en mémoire
+Les challenges sont dans Redis depuis le correctif #1. Les rate limiters restent en mémoire (suffisant en mono-instance). Si passage en multi-instance : migrer les compteurs rate-limit vers Redis (`INCR` + `EXPIRE`).
 
-### 10. Certificate pinning expire en décembre 2026
+### 9. Certificate pinning expire en décembre 2026
 Les pins SHA-256 dans `xcannes-wallet-native/security/` expirent le 2026-12-01. Il reste ~9 mois. Configurer un rappel calendrier pour renouveler avant cette date (sinon l'app mobile refusera toutes les connexions).
 
-### 11. Ajouter la couverture de tests (coverage)
+### 10. Ajouter la couverture de tests (coverage)
 Pas de mesure de couverture configurée. Ajouter :
 ```json
 "scripts": {
@@ -181,7 +166,7 @@ Pas de mesure de couverture configurée. Ajouter :
 > Des choses qui fonctionnent "par chance" mais qui peuvent casser dès qu'on touche à un fichier.
 
 
-### 12. MoonPay sandbox par défaut en production (CRITIQUE)
+### 11. MoonPay sandbox par défaut en production (CRITIQUE)
 
 **Le problème en simple** : Dans `ecosystem.config.js` :
 ```js
@@ -195,7 +180,7 @@ Si la variable d'environnement n'est pas définie au moment du `pm2 start`, Moon
 
 ---
 
-### 13. Frontend `normalizeCurrencyCode` diverge du backend (IMPORTANT)
+### 12. Frontend `normalizeCurrencyCode` diverge du backend (IMPORTANT)
 
 **Le problème en simple** : Le fichier `xcannesMemoSchemas.js` est copié-collé entre le backend et le frontend. Mais la fonction `normalizeCurrencyCode` est **différente** dans chaque version :
 
@@ -214,7 +199,7 @@ Si la variable d'environnement n'est pas définie au moment du `pm2 start`, Moon
 
 ---
 
-### 14. 42 `console.log` en production (MINEUR)
+### 13. 42 `console.log` en production (MINEUR)
 
 42 `console.log()` dans les fichiers `services/`. Les plus problématiques :
 
@@ -236,36 +221,35 @@ Si la variable d'environnement n'est pas définie au moment du `pm2 start`, Moon
 ┌─────────────────────────────────────────────────────────────┐
 │                 PHASE 1 — SÉCURITÉ                         │
 │                                                             │
-│  🔴 #1  Challenges relay → Redis (ou limiter la Map)       │             │
-│  🟠 #2  Rate limiting sur /wallet-relay/*                  │  │
+│  ✅ #1  Challenges relay → Redis + fallback mémoire        │
+│  ✅ #2  Rate limiting sur /wallet-relay/*                  │
 │                                                             │
 ├─────────────────────────────────────────────────────────────┤
 │                 PHASE 2 — FIABILITÉ                        │
 │                                                             │
-│  🟠 #3  MongoDB reconnexion (compteur jamais reset)        │
-│  🟠 #4  Rate limiters en mémoire (multi-instance)          │
-│  🟠 #5  Taille max du Map challenges                       │                           │
+│  📝 #3  Rate limiters: OK mono-instance, documenté         │
+│  ✅ #4  Map plafonnée à 10k (fallback)                     │
 │                                                             │
 ├─────────────────────────────────────────────────────────────┤
 │                 PHASE 3 — QUALITÉ                          │
 │                                                             │
-│  🟠 #6 Dédupliquer NativeWalletContext/PwaEmbedded        │
-│  🟠 #7 Tests walletStatement quasi vides                  │
-│  🟠 #8 Tests relay inexistants                            │
+│  🟠 #5 Dédupliquer NativeWalletContext/PwaEmbedded        │
+│  🟠 #6 Tests walletStatement quasi vides                  │
+│  🟠 #7 Tests relay inexistants                            │
 │                                                             │
 ├─────────────────────────────────────────────────────────────┤
 │                 PHASE 4 — FUTUR                            │
 │                                                             │
-│  💡 #9 Redis pour challenges + rate limiters              │
-│  💡 #10 Cert pinning expire dec 2026                       │
-│  💡 #11 Couverture de tests (c8)                           │                                                             │
+│  ✅ #8 Redis challenges (fait), rate limiters (à faire)   │
+│  💡 #9 Cert pinning expire dec 2026                       │
+│  💡 #10 Couverture de tests (c8)                           │
 │                                                             │
 ├─────────────────────────────────────────────────────────────┤
 │                 PHASE 5 — INCOHÉRENCES                     │
-│                                                             │        │
-│  🔴 #12 MoonPay sandbox par défaut en prod                 │
-│  🟠 #13 normalizeCurrencyCode frontend ≠ backend           │                 │
-│  🟡 #14 42 console.log en production                       │               │
+│                                                             │
+│  🔴 #11 MoonPay sandbox par défaut en prod                 │
+│  🟠 #12 normalizeCurrencyCode frontend ≠ backend           │
+│  🟡 #13 42 console.log en production                       │
 │                                                             │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -276,26 +260,29 @@ Si la variable d'environnement n'est pas définie au moment du `pm2 start`, Moon
 
 | Phase | Items | Statut | Effort restant | Priorité |
 |-------|-------|--------|----------------|----------|
-| Phase 1 — Sécurité | #1 à #2 | 1-1.5 jours | **Obligatoire avant production** |
-| Phase 2 — Fiabilité | #3 à #5 | 1 jour | **Obligatoire avant production** |
-| Phase 3 — Qualité | #6 à #8 | #10 ✅ | 2.5-3.5 jours | Fortement recommandé |
-| Phase 4 — Futur | #9 à #11  | 2 jours | Peut attendre |
-| Phase 5 — Incohérences | #12 à #14 | 1 jour (#12 critique) | **#14 obligatoire**, reste recommandé |
-| **Total** | **16 items** | **~8-10 jours** | |
+| Phase 1 — Sécurité | #1, #2 | ✅ **FAIT** | 0 | — |
+| Phase 2 — Fiabilité | #3, #4 | ✅ #4 fait, #3 documenté | 0 (sauf multi-instance) | — |
+| Phase 3 — Qualité | #5, #6, #7 | À faire | 2.5-3.5 jours | Fortement recommandé |
+| Phase 4 — Futur | #8, #9, #10 | #8 partiellement fait | 1-1.5 jours | Peut attendre |
+| Phase 5 — Incohérences | #11, #12, #13 | À faire | 1 jour | **#11 obligatoire** |
+| **Total** | **13 items** | **5 corrigés, 8 restants** | **~5-6 jours** | |
 
-> **Note** :  #12 (MoonPay sandbox) reste un **bug de config bloquant** à corriger en priorité.
+> **Note** :  #11 (MoonPay sandbox) reste un **bug de config bloquant** à corriger en priorité.
 
 ---
 
 ## Plan d'action recommandé (mise à jour 11/03/2026)
 
 ```
-Prochain  :  #12 MoonPay sandbox → production (critique, 30 min)
-Jour 1-2  :  Phase 1 restante (#1, #2)
-Jour 3    :  Phase 2 restante (#3, #4, #5)
-Jour 4-5  :  Phase 3 restante (#6, #7, #8 — tests et factorisation)
-Jour 6-7  :  Phase 5 restante (#13, #14)
-Semaine 3 :  Phase 4 (Améliorations futures)
+✅ FAIT  :  #1 Redis challenges + tx_blob filtré + anti-doublon
+✅ FAIT  :  #2 Rate limiting relay (6 endpoints)
+✅ FAIT  :  #4 Map plafonnée (fallback mémoire)
+Prochain :  #12 normalizeCurrencyCode frontend ≠ backend (~10 min)
+Ensuite  :  #11 MoonPay sandbox → crasher si non défini (~5 min)
+Jour 1   :  Phase 3 (#5 dédup contextes, #6 tests statement)
+Jour 2   :  Phase 3 (#7 tests relay)
+Jour 3   :  Phase 5 restante (#13 console.log)
+Semaine 2:  Phase 4 (#9 cert pinning, #10 coverage)
 ```
 
 ---
@@ -304,10 +291,18 @@ Semaine 3 :  Phase 4 (Améliorations futures)
 
 Le wallet est **fonctionnellement quasi-complet**. L'architecture est bonne (non-custodial, relay sécurisé, vérification crypto).
 
-Les 14 points se répartissent ainsi :
-- **2 critiques** (#1, #12)
-- **12 importants** — 7 restants 
-- **12 mineurs** — nettoyage et améliorations
-- **4 suggestions** — pour le futur
+**Depuis le 11/03/2026**, les correctifs de sécurité prioritaires sont en place :
+- ✅ Challenges dans Redis (multi-instance ready)
+- ✅ `tx_blob` jamais stocké après soumission (confidentialité)
+- ✅ `/status/:id` ne renvoie que les champs sûrs
+- ✅ Protection anti-doublon submit (`status = 'submitting'` avant appel XRPL)
+- ✅ Rate limiting sur tous les endpoints relay
+- ✅ TTL court (30s) après submit/connect
+
+Il reste **8 points** :
+- **1 critique** (#11 MoonPay sandbox)
+- **4 importants** (#5, #6, #7, #12)
+- **2 mineurs** (#13 console.log, #3 rate limiters multi-instance)
+- **2 suggestions** (#9 cert pinning, #10 coverage)
 
 ---
