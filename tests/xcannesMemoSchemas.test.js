@@ -8,6 +8,7 @@ const {
   buildConversionMemo,
   buildPayreqMemo,
   buildAllocationAdjustMemo,
+  buildMoonpayMemo,
 } = require('../utils/xcannesMemoSchemas');
 
 test('validateXcannesMemoPayload accepts a valid wallet_label memo (create)', () => {
@@ -233,4 +234,130 @@ test('builders return normalized payloads', () => {
     amountRlusd: 3,
   });
   assert.equal(alloc.schema, 'xcannes-allocation-v1');
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MOONPAY MEMO — previously 0 tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+test('buildMoonpayMemo produces a valid buy memo', () => {
+  const memo = buildMoonpayMemo({
+    side: 'buy',
+    currencyCode: 'EUR',
+    amount: 100,
+    amountRlusd: 95,
+  });
+  assert.ok(memo);
+  assert.equal(memo.xcannes, 'moonpay');
+  assert.equal(memo.schema, 'xcannes-moonpay-v1');
+  assert.equal(memo.v, 1);
+  assert.equal(memo.side, 'buy');
+  assert.equal(memo.provider, 'moonpay');
+  assert.equal(memo.currencyCode, 'EUR');
+  assert.equal(memo.amount, 100);
+  assert.equal(memo.amountRlusd, 95);
+});
+
+test('buildMoonpayMemo produces a valid sell memo', () => {
+  const memo = buildMoonpayMemo({
+    side: 'sell',
+    currencyCode: 'MAD',
+    amount: 500,
+    amountRlusd: 50,
+  });
+  assert.ok(memo);
+  assert.equal(memo.side, 'sell');
+  assert.equal(memo.currencyCode, 'MAD');
+});
+
+test('buildMoonpayMemo returns null for invalid side', () => {
+  assert.equal(buildMoonpayMemo({ side: 'invalid', amountRlusd: 10 }), null);
+  assert.equal(buildMoonpayMemo({ side: '', amountRlusd: 10 }), null);
+  assert.equal(buildMoonpayMemo({ amountRlusd: 10 }), null);
+});
+
+test('validateXcannesMemoPayload accepts moonpay memo in create mode', () => {
+  const payload = {
+    xcannes: 'moonpay',
+    schema: 'xcannes-moonpay-v1',
+    v: 1,
+    side: 'buy',
+    amountRlusd: 100,
+  };
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, true);
+  assert.equal(result.type, 'moonpay');
+  assert.equal(result.payload.side, 'buy');
+  assert.equal(result.payload.provider, 'moonpay');
+});
+
+test('validateXcannesMemoPayload rejects moonpay without side', () => {
+  const payload = {
+    xcannes: 'moonpay',
+    schema: 'xcannes-moonpay-v1',
+    v: 1,
+    amountRlusd: 100,
+  };
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('moonpay.side'));
+});
+
+test('validateXcannesMemoPayload rejects moonpay with bad side', () => {
+  const payload = {
+    xcannes: 'moonpay',
+    schema: 'xcannes-moonpay-v1',
+    v: 1,
+    side: 'exchange',
+    amountRlusd: 100,
+  };
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('moonpay.side'));
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// validateXcannesMemoPayload — edge cases
+// ═══════════════════════════════════════════════════════════════════════════════
+
+test('validateXcannesMemoPayload rejects non-object payload', () => {
+  assert.equal(validateXcannesMemoPayload(null).ok, false);
+  assert.equal(validateXcannesMemoPayload('string').ok, false);
+  assert.equal(validateXcannesMemoPayload(42).ok, false);
+  assert.equal(validateXcannesMemoPayload(undefined).ok, false);
+});
+
+test('validateXcannesMemoPayload rejects unknown memo type', () => {
+  const result = validateXcannesMemoPayload({
+    xcannes: 'unknown_type',
+    schema: 'xcannes-unknown-v1',
+    v: 1,
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('type'));
+});
+
+test('validateXcannesMemoPayload in parse mode infers type from fields', () => {
+  // Legacy payreq without xcannes field — inferred from targetCurrencyCode
+  const result = validateXcannesMemoPayload({
+    targetCurrencyCode: 'USD',
+    amountRlusd: 5,
+  }, { mode: 'parse' });
+  assert.equal(result.ok, true);
+  assert.equal(result.type, 'payreq');
+  assert.equal(result.legacy, true);
+});
+
+test('buildCurrencyLineMemo produces a valid activate memo', () => {
+  const memo = buildCurrencyLineMemo({ action: 'activate', currencyCode: 'mad' });
+  assert.ok(memo);
+  assert.equal(memo.xcannes, 'currency_line');
+  assert.equal(memo.schema, 'xcannes-currency-line-v1');
+  assert.equal(memo.action, 'activate');
+  assert.equal(memo.currencyCode, 'MAD');
+});
+
+test('buildCurrencyLineMemo normalizes currencyCode to uppercase', () => {
+  const memo = buildCurrencyLineMemo({ action: 'activate', currencyCode: 'eur' });
+  assert.equal(memo.currencyCode, 'EUR');
 });

@@ -901,3 +901,252 @@ test('anchorMode detailed replay emits movement AND activates new line', () => {
   assert.equal(conversion.toCurrencyCode, 'GBP');
   assert.equal(conversion.amountRlusd, 50);
 });
+
+// ═══════════════════════════════════════════════════════════
+// Moonpay memo replay tests
+// ═══════════════════════════════════════════════════════════
+
+test('replayWalletTransactionsDetailed processes moonpay BUY memo', () => {
+  const txs = [
+    {
+      txHash: 'MP_BUY_1',
+      ledgerIndex: 100,
+      memos: buildMemo({
+        xcannes: 'moonpay',
+        schema: 'xcannes-moonpay-v1',
+        v: 1,
+        side: 'buy',
+        currencyCode: 'RLUSD',
+        amountRlusd: 100,
+        amount: 100,
+        provider: 'MoonPay',
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs, { anchorMode: true });
+  const buyMovement = result.movements.find((m) => m.kind === 'MOONPAY_BUY');
+  assert.ok(buyMovement, 'MOONPAY_BUY movement should be emitted');
+  assert.equal(buyMovement.fromCurrencyCode, 'FIAT');
+  assert.equal(buyMovement.toCurrencyCode, 'RLUSD');
+  assert.equal(buyMovement.amountRlusd, 100);
+});
+
+test('replayWalletTransactionsDetailed processes moonpay SELL memo', () => {
+  const txs = [
+    {
+      txHash: 'MP_SELL_1',
+      ledgerIndex: 101,
+      memos: buildMemo({
+        xcannes: 'moonpay',
+        schema: 'xcannes-moonpay-v1',
+        v: 1,
+        side: 'sell',
+        currencyCode: 'RLUSD',
+        amountRlusd: 50,
+        amount: 50,
+        provider: 'MoonPay',
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs, { anchorMode: true });
+  const sellMovement = result.movements.find((m) => m.kind === 'MOONPAY_SELL');
+  assert.ok(sellMovement, 'MOONPAY_SELL movement should be emitted');
+  assert.equal(sellMovement.fromCurrencyCode, 'RLUSD');
+  assert.equal(sellMovement.toCurrencyCode, 'FIAT');
+  assert.equal(sellMovement.amountRlusd, 50);
+});
+
+test('replayWalletTransactionsDetailed ignores moonpay with invalid side', () => {
+  const txs = [
+    {
+      txHash: 'MP_BAD_1',
+      ledgerIndex: 102,
+      memos: buildMemo({
+        xcannes: 'moonpay',
+        schema: 'xcannes-moonpay-v1',
+        v: 1,
+        side: 'invalid',
+        currencyCode: 'RLUSD',
+        amountRlusd: 100,
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs, { anchorMode: true });
+  const moonpayMovements = result.movements.filter(
+    (m) => m.kind === 'MOONPAY_BUY' || m.kind === 'MOONPAY_SELL'
+  );
+  assert.equal(moonpayMovements.length, 0, 'Invalid side should emit no moonpay movement');
+});
+
+test('replayWalletTransactionsDetailed ignores moonpay with zero amountRlusd', () => {
+  const txs = [
+    {
+      txHash: 'MP_ZERO_1',
+      ledgerIndex: 103,
+      memos: buildMemo({
+        xcannes: 'moonpay',
+        schema: 'xcannes-moonpay-v1',
+        v: 1,
+        side: 'buy',
+        currencyCode: 'RLUSD',
+        amountRlusd: 0,
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs, { anchorMode: true });
+  const moonpayMovements = result.movements.filter(
+    (m) => m.kind === 'MOONPAY_BUY' || m.kind === 'MOONPAY_SELL'
+  );
+  assert.equal(moonpayMovements.length, 0, 'Zero amountRlusd should emit no moonpay movement');
+});
+
+// ═══════════════════════════════════════════════════════════
+// Dedup (seenTx) tests
+// ═══════════════════════════════════════════════════════════
+
+test('replayWalletTransactions deduplicates identical txHash', () => {
+  const txs = [
+    {
+      txHash: 'DEDUP_1',
+      ledgerIndex: 10,
+      memos: buildMemo({
+        xcannes: 'wallet_label',
+        schema: 'xcannes-wallet-label-v1',
+        v: 1,
+        label: 'FIRST',
+      }),
+    },
+    {
+      txHash: 'DEDUP_1',
+      ledgerIndex: 10,
+      memos: buildMemo({
+        xcannes: 'wallet_label',
+        schema: 'xcannes-wallet-label-v1',
+        v: 1,
+        label: 'DUPLICATE',
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  // The second tx with same hash should be skipped — label remains FIRST
+  assert.equal(state.walletLabel, 'FIRST');
+});
+
+test('replayWalletTransactionsDetailed deduplicates identical txHash in movements', () => {
+  const txs = [
+    {
+      txHash: 'DEDUP_M1',
+      ledgerIndex: 10,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'EUR',
+      }),
+    },
+    {
+      txHash: 'DEDUP_M1',
+      ledgerIndex: 10,
+      memos: buildMemo({
+        xcannes: 'currency_line',
+        schema: 'xcannes-currency-line-v1',
+        v: 1,
+        action: 'activate',
+        currencyCode: 'GBP',
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs, { anchorMode: true });
+  // Second tx should be skipped — only EUR line, no GBP
+  assert.ok(result.state.lines.has('EUR'), 'EUR should be activated');
+  assert.ok(!result.state.lines.has('GBP'), 'GBP should NOT be activated (dedup)');
+});
+
+// ═══════════════════════════════════════════════════════════
+// extractXcannesMemoEntries edge cases
+// ═══════════════════════════════════════════════════════════
+
+test('extractXcannesMemoEntries handles corrupt hex (odd-length MemoData)', () => {
+  const memos = [
+    {
+      Memo: {
+        MemoData: 'ABC',  // odd-length hex — invalid
+        MemoType: toHex('XCANNES'),
+        MemoFormat: toHex('application/json'),
+      },
+    },
+  ];
+
+  const entries = extractXcannesMemoEntries(memos);
+  assert.equal(entries.length, 0, 'Corrupt hex should yield no entries');
+});
+
+test('extractXcannesMemoEntries handles non-JSON MemoData', () => {
+  const memos = [
+    {
+      Memo: {
+        MemoData: toHex('not JSON at all'),
+        MemoType: toHex('XCANNES'),
+        MemoFormat: toHex('application/json'),
+      },
+    },
+  ];
+
+  const entries = extractXcannesMemoEntries(memos);
+  assert.equal(entries.length, 0, 'Non-JSON data should yield no entries');
+});
+
+test('extractXcannesMemoEntries handles empty MemoData', () => {
+  const memos = [
+    {
+      Memo: {
+        MemoData: '',
+        MemoType: toHex('XCANNES'),
+        MemoFormat: toHex('application/json'),
+      },
+    },
+  ];
+
+  const entries = extractXcannesMemoEntries(memos);
+  assert.equal(entries.length, 0, 'Empty MemoData should yield no entries');
+});
+
+test('extractXcannesMemoEntries handles null/undefined memos array', () => {
+  assert.equal(extractXcannesMemoEntries(null).length, 0);
+  assert.equal(extractXcannesMemoEntries(undefined).length, 0);
+  assert.equal(extractXcannesMemoEntries('not-an-array').length, 0);
+});
+
+test('extractXcannesMemoEntries handles memo without Memo wrapper', () => {
+  const memos = [{ notMemo: { MemoData: toHex('{}') } }];
+  const entries = extractXcannesMemoEntries(memos);
+  assert.equal(entries.length, 0, 'Entry without Memo key should be ignored');
+});
+
+test('extractXcannesMemoEntries accepts lowercase memo key', () => {
+  const memos = [
+    {
+      memo: {
+        MemoData: toHex(JSON.stringify({
+          xcannes: 'wallet_label',
+          schema: 'xcannes-wallet-label-v1',
+          v: 1,
+          label: 'LOWER',
+        })),
+        MemoType: toHex('XCANNES'),
+        MemoFormat: toHex('application/json'),
+      },
+    },
+  ];
+
+  const entries = extractXcannesMemoEntries(memos);
+  assert.equal(entries.length, 1, 'Lowercase memo key should be accepted');
+  assert.equal(entries[0].payload.label, 'LOWER');
+});

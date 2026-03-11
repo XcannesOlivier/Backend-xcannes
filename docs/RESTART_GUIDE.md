@@ -108,3 +108,19 @@ node -e "const WebSocket=require('ws'); const ws=new WebSocket('wss://ws.xcannes
 
 - Toujours utiliser `--update-env` si un `.env` a change.
 - Vercel ne redemarre pas le backend: les services PM2 restent sur le VPS.
+
+---
+
+## 10) Tests et couverture de code
+
+### Lancer les tests
+```bash
+npm test
+```
+
+### Lancer les tests avec rapport de couverture (c8)
+```bash
+XRPL_WS_URL=wss://s1.ripple.com npm run test:coverage
+```
+
+Le rapport affiche le % de lignes, branches et fonctions couvertes par fichier.

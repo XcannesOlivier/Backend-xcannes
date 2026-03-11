@@ -347,7 +347,7 @@ function broadcastToChannel(channel, data) {
 // Connexions clients
 wss.on('connection', (ws, req) => {
   const clientIp = req.socket.remoteAddress;
-  console.log(`🟢 Client connected from ${clientIp}`);
+  wsDebugLog(`🟢 Client connected from ${clientIp}`);
 
   ws.isAlive = true;
   clients.set(ws, {
@@ -500,7 +500,7 @@ wss.on('connection', (ws, req) => {
   };
 
   ws.on('close', () => {
-    console.log(`👋 Client disconnected: ${clientIp}`);
+    wsDebugLog(`👋 Client disconnected: ${clientIp}`);
     cleanupClientSubscriptions();
   });
 
@@ -540,8 +540,9 @@ setInterval(() => {
   });
 }, 30000);
 
-// Stats (1 min)
+// Stats (1 min) — conditionné à WS_DEBUG pour éviter le bruit en prod
 setInterval(() => {
+  if (!WS_DEBUG) return;
   const { clients: clientCount, subscriptions } = getSubscriptionStats();
   console.log(JSON.stringify({
     type: 'WS_STATS',

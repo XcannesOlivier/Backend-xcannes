@@ -115,7 +115,7 @@ async function fetchCurrencyRates(baseCurrency, useFallback = false) {
  */
 async function updateAllPairs() {
   const timestamp = new Date().toISOString();
-  console.log(`\n[${timestamp}] 🔄 Updating exchange rates...`);
+  if (VERBOSE_LOGS) console.log(`\n[${timestamp}] 🔄 Updating exchange rates...`);
 
   // Grouper les paires par devise de base pour minimiser les requêtes
   const pairsByBase = FOREX_PAIRS.reduce((acc, pair) => {
@@ -187,7 +187,7 @@ async function updateAllPairs() {
     }
   }
 
-  console.log(`\n📊 Result: ${successCount} success, ${errorCount} errors`);
+  if (VERBOSE_LOGS) console.log(`\n📊 Result: ${successCount} success, ${errorCount} errors`);
 }
 
 /**
