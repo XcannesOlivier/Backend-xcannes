@@ -357,21 +357,6 @@ Si la variable d'environnement n'est pas définie au moment du `pm2 start`, Moon
 
 ---
 
-### 29. Deux systèmes XRPL_NETWORK indépendants (IMPORTANT)
-
-**Le problème en simple** : Les requêtes wallet utilisent deux configurations de serveur XRPL séparées et incohérentes :
-
-| Système | Où c'est défini | Variable d'env | Fallback |
-|---|---|---|---|
-| `XRPL_NETWORK` | `walletConstants.js` | `XRPL_NETWORK` | `wss://xrplcluster.com` |
-| `XRPL_SERVERS[]` | `xrplClient.js` | `XRPL_WS_URL` + fallbacks | Aucun (crash si non défini) |
-
-Si `.env` a `XRPL_WS_URL=wss://s1.ripple.com` mais pas `XRPL_NETWORK`, les requêtes wallet iront à `wss://xrplcluster.com` (fallback walletConstants) tandis que le streaming WebSocket ira à `wss://s1.ripple.com`. Les deux serveurs pourraient avoir un état ledger légèrement différent.
-
-**Ce qu'il faut faire** : Unifier en une seule source — `XRPL_WS_URL` — et la lire partout.
-
----
-
 
 ### 31. XRP reserves hardcodées au lieu d'être lues du réseau (MINEUR)
 
@@ -471,8 +456,7 @@ Les types sont différents (number vs string), les noms de variables d'env sont 
 │  🔴 #25 Ecosystem prod → HTTP + IP brute                   │
 │  🔴 #26 MoonPay sandbox par défaut en prod                 │
 │  🟠 #27 Aliases dépréciés = seuls noms utilisés            │
-│  🟠 #28 normalizeCurrencyCode frontend ≠ backend           │
-│  🟠 #29 Deux systèmes XRPL_NETWORK indépendants           │
+│  🟠 #28 normalizeCurrencyCode frontend ≠ backend           │              │
 │  🟡 #30 3 formats d'erreur différents                      │
 │  🟡 #31 XRP reserves hardcodées                            │
 │  🟡 #32 ACCEPTED_CURRENCIES dupliqué × 3                   │

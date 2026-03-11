@@ -268,11 +268,25 @@ async function xrplRequestOnServer(url, command, attempt = 0) {
 
 // ─── Convenience wrapper ─────────────────────────────────────────────────────
 // xrplRequest(command) — single entry point for all wallet routes.
-// Uses the primary XRPL_WS_URL so callers never need to know the server URL.
+// Tries each configured XRPL server in order (primary → fallbacks).
+// Each server gets its own retry cycle (MAX_RETRIES with backoff).
+// If all servers fail, the last error is thrown.
 // ─────────────────────────────────────────────────────────────────────────────
 
-function xrplRequest(command) {
-  return xrplRequestOnServer(XRPL_SERVERS[0], command);
+async function xrplRequest(command) {
+  let lastError;
+  for (let i = 0; i < XRPL_SERVERS.length; i++) {
+    const url = XRPL_SERVERS[i];
+    try {
+      return await xrplRequestOnServer(url, command);
+    } catch (err) {
+      lastError = err;
+      if (i < XRPL_SERVERS.length - 1) {
+        console.warn(`⚠️ XRPL request failed on ${url}, falling back to ${XRPL_SERVERS[i + 1]}`);
+      }
+    }
+  }
+  throw lastError;
 }
 
 function getPoolStatus() {
