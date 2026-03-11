@@ -258,24 +258,8 @@ La seule source de taux de change acceptée est `'FAWAZ'`. Pas extensible, mais 
 
 ---
 
-## PHASE 5 — Code mort (nettoyage)
 
-> Code qui est exporté/défini mais que **personne n'utilise**. Ça embrouille les développeurs et alourdit le projet.
-
-
----
-
-### 17. ~~Exports morts dans `xcannesMemoSchemas.js`~~ ✅ CORRIGÉ
-
-> **Corrigé le 11 mars 2026**
-
-**Ce qui a été fait** :
-- `inferXcannesMemoType` retirée des exports publics (reste utilisée en interne par `validateXcannesMemoPayload`)
-- `buildCurrencyLineMemo` marquée `@internal` (conservée pour les tests)
-
----
-
-## PHASE 6 — Incohérences (source de bugs silencieux)
+## PHASE 5 — Incohérences (source de bugs silencieux)
 
 > Des choses qui fonctionnent "par chance" mais qui peuvent casser dès qu'on touche à un fichier.
 

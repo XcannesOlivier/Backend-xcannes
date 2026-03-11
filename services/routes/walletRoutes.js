@@ -26,6 +26,30 @@ const {
   parseBooleanParam,
 } = require('./walletHelpers');
 
+// ── XRPL reserves cache (server_info, TTL 5 min) ────────────────────────────
+const RESERVES_CACHE_TTL_MS = 5 * 60 * 1000;
+let _reservesCache = { base: 1, inc: 0.2, ts: 0 };
+
+async function getXrplReserves() {
+  if (Date.now() - _reservesCache.ts < RESERVES_CACHE_TTL_MS) {
+    return _reservesCache;
+  }
+  try {
+    const info = await xrplRequest({ command: 'server_info' });
+    const ledger = info.result?.info?.validated_ledger;
+    if (ledger) {
+      _reservesCache = {
+        base: Number(ledger.reserve_base_xrp) || 1,
+        inc:  Number(ledger.reserve_inc_xrp)  || 0.2,
+        ts:   Date.now(),
+      };
+    }
+  } catch (err) {
+    console.warn('⚠️ server_info failed for reserves, using cached/fallback:', err.message);
+  }
+  return _reservesCache;
+}
+
 // ── GET /wallet/balance ──────────────────────────────────────────────────────
 
 router.get('/balance', rateLimiters.balance, async (req, res) => {
@@ -64,12 +88,11 @@ router.get('/balance', rateLimiters.balance, async (req, res) => {
         return ACCEPTED_CURRENCIES.has(token.currency);
       });
 
-    // XRP available for fees = balance - base reserve (1 XRP) - owner reserve (0.2 × OwnerCount)
-    const XRP_BASE_RESERVE = 1;
-    const XRP_OWNER_RESERVE = 0.2;
+    // XRP available for fees = balance - base reserve - owner reserve (× OwnerCount)
+    const reserves = await getXrplReserves();
     const XRP_LOW_THRESHOLD = 0.2;
     const ownerCount = Number.parseInt(accountInfo.result.account_data.OwnerCount, 10) || 0;
-    const xrpReserved = XRP_BASE_RESERVE + XRP_OWNER_RESERVE * ownerCount;
+    const xrpReserved = reserves.base + reserves.inc * ownerCount;
     const xrpAvailable = xrpBalance - xrpReserved;
     const xrpLowAlert = Number.isFinite(xrpAvailable) && xrpAvailable <= XRP_LOW_THRESHOLD;
 

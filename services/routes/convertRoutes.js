@@ -14,6 +14,7 @@ const {
   normalizeCurrencyCode,
   validateWalletAddressFormat,
   buildOnchainCurrencyLinesPayload,
+  FX_ACCEPTED_SOURCES,
 } = require('./walletHelpers');
 
 // ── POST /wallet/convert ─────────────────────────────────────────────────────
@@ -71,17 +72,17 @@ router.post('/convert', rateLimiters.walletCurrencyLines, async (req, res) => {
   const normalizeOptionalFxSource = (value) => {
     if (value == null || value === '') return null;
     const normalized = normalizeCurrencyCode(value);
-    if (normalized !== 'FAWAZ') return NaN;
+    if (!FX_ACCEPTED_SOURCES.has(normalized)) return NaN;
     return normalized;
   };
 
   const resolvedFromFxSource = normalizeOptionalFxSource(fromFxSource);
-  if (resolvedFromFxSource !== null && resolvedFromFxSource !== 'FAWAZ') {
+  if (resolvedFromFxSource !== null && !FX_ACCEPTED_SOURCES.has(resolvedFromFxSource)) {
     return res.status(400).json({ error: 'Invalid fromFxSource value' });
   }
 
   const resolvedToFxSource = normalizeOptionalFxSource(toFxSource);
-  if (resolvedToFxSource !== null && resolvedToFxSource !== 'FAWAZ') {
+  if (resolvedToFxSource !== null && !FX_ACCEPTED_SOURCES.has(resolvedToFxSource)) {
     return res.status(400).json({ error: 'Invalid toFxSource value' });
   }
 

@@ -16,6 +16,7 @@ const {
   validateWalletAddressFormat,
   buildOnchainCurrencyLinesPayload,
   parseBooleanParam,
+  FX_ACCEPTED_SOURCES,
 } = require('./walletHelpers');
 
 // ── GET /wallet/currency-lines ───────────────────────────────────────────────
@@ -82,7 +83,7 @@ router.post('/currency-lines', rateLimiters.walletCurrencyLines, async (req, res
 
   const resolvedFxSource =
     fxSource == null || fxSource === '' ? null : normalizeCurrencyCode(fxSource);
-  if (resolvedFxSource !== null && resolvedFxSource !== 'FAWAZ') {
+  if (resolvedFxSource !== null && !FX_ACCEPTED_SOURCES.has(resolvedFxSource)) {
     return res.status(400).json({ error: 'Invalid fxSource value' });
   }
 

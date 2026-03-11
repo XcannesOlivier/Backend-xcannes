@@ -37,7 +37,7 @@ module.exports = {
     redirectUrl: process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:2500',
 
     // Tag XRPL pour identifier les achats MoonPay on-chain (fallback XRP)
-    walletAddressTag: process.env.MOONPAY_TAG_XRP || process.env.MOONPAY_TAG || '589',
+    walletAddressTag: Number(process.env.MOONPAY_TAG_XRP || process.env.MOONPAY_TAG || 589),
   },
 
   // MongoDB configuration
@@ -52,8 +52,7 @@ module.exports = {
   // CORS configuration
   cors: {
     origin: [
-      'http://localhost:2500',
-      'http://149.28.238.173:2500',
+      ...(process.env.NODE_ENV !== 'production' ? ['http://localhost:2500'] : []),
       process.env.NEXT_PUBLIC_APP_URL,
     ].filter(Boolean),
     credentials: true,

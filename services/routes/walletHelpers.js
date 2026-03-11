@@ -14,6 +14,7 @@ const {
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
   ACCEPTED_CURRENCIES,
+  FX_ACCEPTED_SOURCES,
 } = require('./walletConstants');
 
 // ─── Re-exports from walletRateLimiters ──────────────────────────────────────
@@ -45,6 +46,7 @@ module.exports = {
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
   ACCEPTED_CURRENCIES,
+  FX_ACCEPTED_SOURCES,
 
   // Rate limiters
   rateLimiters,

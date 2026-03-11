@@ -101,7 +101,7 @@ module.exports = {
         "NODE_ENV": "production",
         "PORT": "2500",
         "NEXT_PUBLIC_ENVIRONMENT": "production",
-        "NEXT_PUBLIC_XCANNES_API_URL": "http://149.28.238.173:3001"
+        "NEXT_PUBLIC_XCANNES_API_URL": "https://api.xcannes.com"
       }
     }
   ]
