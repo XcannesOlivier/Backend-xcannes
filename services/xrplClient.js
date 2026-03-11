@@ -21,6 +21,14 @@ let currentServerUrl = null;
 const clientPool = new Map();
 const connectionPromises = new Map();
 
+// ─── Stream disconnect callbacks (used by websocketEnhanced for auto-reconnect) ─
+const _streamDisconnectCallbacks = [];
+function onStreamDisconnect(callback) {
+  if (typeof callback === 'function') {
+    _streamDisconnectCallbacks.push(callback);
+  }
+}
+
 const XRPL_LATENCY_LOG_ENABLED = (process.env.LOG_XRPL_LATENCY || process.env.LOG_LATENCY) === 'true';
 
 function logXRPLLatency(payload) {
@@ -84,9 +92,14 @@ async function connectXRPL() {
           
           client.on('disconnected', (code) => {
             console.warn(`⚠️ XRPL WebSocket disconnected (${code}).`);
+            client = null; // Force new client creation on reconnect (enables server rotation)
             connectingPromise = null;
             // Passer au serveur suivant pour la prochaine reconnexion
             currentServerIndex = (currentServerIndex + 1) % XRPL_SERVERS.length;
+            // Notifier les listeners (websocketEnhanced auto-reconnect)
+            for (const cb of _streamDisconnectCallbacks) {
+              try { cb(code); } catch (e) { console.warn('⚠️ Stream disconnect callback error:', e?.message); }
+            }
           });
           
           client.on('error', (err) => {
@@ -301,6 +314,7 @@ function getPoolStatus() {
 
 module.exports = {
   connectXRPL,
+  onStreamDisconnect,
   xrplRequest,
   getPoolStatus,
 };

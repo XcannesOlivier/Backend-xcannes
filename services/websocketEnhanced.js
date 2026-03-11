@@ -1,10 +1,11 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const http = require('http');
 const WebSocket = require('ws');
-const { connectXRPL } = require('./xrplClient');
+const { connectXRPL, onStreamDisconnect } = require('./xrplClient');
 const { isValidXrplAddress } = require('../utils/xrplHelpers');
 const { xrplDateToJsDate } = require('./xrplPayments');
 const { createSubscriber } = require('../utils/cacheClient');
+const { sleep } = require('../utils/async');
 const {
   buildServiceOriginChecker,
 } = require('../utils/originPolicy');
@@ -104,6 +105,7 @@ async function ensureWalletStreamClient() {
     });
     walletStreamAttached = true;
   }
+  startXrplHealthcheck();
   return client;
 }
 
@@ -133,6 +135,74 @@ async function unsubscribeWalletAccount(address) {
   }
 }
 
+// ─── XRPL Stream auto-reconnect + re-subscribe ──────────────────────────────
+let xrplReconnecting = false;
+const XRPL_HEALTHCHECK_INTERVAL_MS = 30_000;
+let xrplHealthcheckTimer = null;
+
+function startXrplHealthcheck() {
+  if (xrplHealthcheckTimer) return;
+  xrplHealthcheckTimer = setInterval(async () => {
+    if (!xrplStreamClient || !xrplStreamClient.isConnected()) {
+      wsDebugWarn('⚠️ XRPL healthcheck: stream not connected');
+      return;
+    }
+    try {
+      await xrplStreamClient.request({ command: 'ping' });
+    } catch (err) {
+      console.warn('⚠️ XRPL healthcheck ping failed:', err?.message);
+      // The disconnect event from xrplClient will trigger auto-reconnect
+    }
+  }, XRPL_HEALTHCHECK_INTERVAL_MS);
+}
+
+onStreamDisconnect(async (code) => {
+  if (xrplReconnecting) return;
+  xrplReconnecting = true;
+  console.warn(`🔄 XRPL stream lost (code ${code}), auto-reconnecting...`);
+
+  // Reset stream state — new client needs fresh listeners
+  walletStreamAttached = false;
+  xrplStreamClient = null;
+
+  // Clear healthcheck timer — it will restart via ensureWalletStreamClient()
+  if (xrplHealthcheckTimer) {
+    clearInterval(xrplHealthcheckTimer);
+    xrplHealthcheckTimer = null;
+  }
+
+  // Snapshot accounts to re-subscribe (XRPL server lost our subscriptions)
+  const accountsToResubscribe = Array.from(walletSubscribedAccounts);
+  walletSubscribedAccounts.clear();
+
+  let retryDelay = 2000;
+  const MAX_RECONNECT_DELAY = 30_000;
+
+  while (true) {
+    try {
+      await sleep(retryDelay);
+      const newClient = await ensureWalletStreamClient();
+
+      // Re-subscribe all wallet accounts
+      for (const address of accountsToResubscribe) {
+        try {
+          await newClient.request({ command: 'subscribe', accounts: [address] });
+          walletSubscribedAccounts.add(address);
+          wsDebugLog(`📡 XRPL re-subscribed account ${address}`);
+        } catch (err) {
+          wsDebugWarn(`⚠️ XRPL re-subscribe failed: ${address}`, err?.message);
+        }
+      }
+
+      console.log(`✅ XRPL stream reconnected, ${walletSubscribedAccounts.size}/${accountsToResubscribe.length} accounts re-subscribed`);
+      xrplReconnecting = false;
+      return;
+    } catch (err) {
+      console.warn(`⚠️ XRPL reconnect failed, retrying in ${retryDelay}ms...`, err?.message);
+      retryDelay = Math.min(retryDelay * 2, MAX_RECONNECT_DELAY);
+    }
+  }
+});
 
 // Monitoring
 function createResilientSubscriber(channels, handler, options = {}) {
@@ -504,6 +574,10 @@ process.on('SIGINT', async () => {
     } catch (err) {
       console.warn(`⚠️ Error stopping status server: ${err.message}`);
     }
+  }
+  if (xrplHealthcheckTimer) {
+    clearInterval(xrplHealthcheckTimer);
+    xrplHealthcheckTimer = null;
   }
   if (xrplStreamClient && xrplStreamClient.isConnected()) {
     await xrplStreamClient.disconnect().catch((err) => {
