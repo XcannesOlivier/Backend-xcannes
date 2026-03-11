@@ -3,7 +3,8 @@
 > **Date** : 11 mars 2026  
 > **Périmètre** : Backend (`services/`, `utils/`, `moonpay-service/`), Frontend (`Xcannes-/src/`), Configs PM2 (`ecosystem*.js`)  
 > **Objectif** : Identifier toutes les valeurs écrites en dur qui devraient être configurables via variables d'environnement  
-> **Contexte** : Fait suite à la correction du point #8 de l'audit production (`.env.example` incomplet)
+> **Contexte** : Fait suite à la correction du point #8 de l'audit production (`.env.example` incomplet)  
+> **Statut** : ✅ **Tous les points corrigés** — H1 à H8 + cosmétiques
 
 ---
 
@@ -21,72 +22,44 @@ Scan exhaustif de :
 
 ---
 
-## CRITIQUE — À corriger
+## CRITIQUE — Corrigé ✅
 
-### H1. IP brute dans la whitelist CORS de moonpay-service
+### H1. IP brute dans la whitelist CORS de moonpay-service ✅
 
-**Fichier** : `moonpay-service/config/moonpay.config.js` (L55-56)
+**Corrections appliquées** :
 
-```js
-cors: {
-  origin: [
-    'http://localhost:2500',
-    'http://149.28.238.173:2500',   // ← IP brute, pas un domaine
-    process.env.NEXT_PUBLIC_APP_URL,
-  ].filter(Boolean),
-}
-```
+| Fichier | Avant | Après |
+|---------|-------|-------|
+| `moonpay-service/config/moonpay.config.js` | IP `149.28.238.173:2500` dans tableau CORS | Supprimée — `NEXT_PUBLIC_APP_URL` suffit |
+| `ecosystem.dev.config.js` (L25-26) | `http://149.28.238.173:2500` | `http://localhost:2500` |
+| `.env.example` | IP dans `ALLOWED_ORIGINS` | Retirée |
+| `.env` | IP dans `ALLOWED_ORIGINS` | Retirée |
+| `Xcannes-/.env.local` (L21-22) | `http://149.28.238.173:2500` | `https://xcannes.com` |
+| `Xcannes-/next.config.js` (L61) | Fallback IP `149.28.238.173:3001` | `http://localhost:3001` |
 
-**Aussi dans** : `ecosystem.dev.config.js` (L25-26)
-```js
-NEXT_PUBLIC_SITE_URL: "http://149.28.238.173:2500",
-NEXT_PUBLIC_RETURN_URL_WEB: "http://149.28.238.173:2500",
-```
-
-**Problème** : L'IP brute en HTTP ne marchera pas depuis un site HTTPS (mixed content). Si l'IP change, il faut modifier le code source au lieu d'une variable d'env.
-
-**Correction** : Utiliser uniquement `process.env.NEXT_PUBLIC_APP_URL` et les URLs localhost pour le dev :
-```js
-cors: {
-  origin: [
-    'http://localhost:2500',
-    process.env.NEXT_PUBLIC_APP_URL,
-  ].filter(Boolean),
-}
-```
+**Vérification** : Zéro occurrence de `149.28.238.173` dans le code source (hors `docs/` et `logs/`).
 
 ---
 
-### H2. Config PM2 prod pointe vers HTTP + IP brute
+### H2. Config PM2 prod pointe vers HTTP + IP brute ✅
 
-**Fichier** : `ecosystem.config.js` (L104)
+**Correction appliquée** : `ecosystem.config.js` (L104)
 
 ```js
+// Avant
 "NEXT_PUBLIC_XCANNES_API_URL": "http://149.28.238.173:3001"
-```
-
-**Problème** : Le frontend de production tape sur l'API en HTTP via une IP. Les navigateurs bloquent le mixed content (HTTPS → HTTP). Le certificat SSL ne couvre pas une adresse IP.
-
-**Correction** :
-```js
+// Après
 "NEXT_PUBLIC_XCANNES_API_URL": "https://api.xcannes.com"
 ```
 
-> ⚠️ Ce point est identique au **#18 de l'audit production**.
+> Croisement : identique au **#18 de l'audit production**.
 
 ---
 
-### H3. Domaine hardcodé dans le payment URI du wallet
+### H3. Domaine hardcodé dans le payment URI du wallet ✅
 
-**Fichier** : `Xcannes-/src/components/wallet/modals/WalletActivationRequestModal.jsx` (L25)
+**Correction appliquée** : `Xcannes-/src/components/wallet/modals/WalletActivationRequestModal.jsx` (L25-26)
 
-```jsx
-return `https://xcannes.com/wallet?pay=${walletAddress}&amount=${drops}`;
-```
-
-**Problème** : Si le domaine change, ou en environnement de dev/staging, l'URI générée pointe toujours vers la production.
-
-**Correction** :
 ```jsx
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://xcannes.com";
 return `${siteUrl}/wallet?pay=${walletAddress}&amount=${drops}`;
@@ -94,94 +67,89 @@ return `${siteUrl}/wallet?pay=${walletAddress}&amount=${drops}`;
 
 ---
 
-### H4. `postMessage(msg, "*")` — wildcard origin
+### H4. `postMessage(msg, "*")` — wildcard origin ✅
 
-**Fichiers** :
-- `Xcannes-/src/context/PwaEmbeddedContext.js` (L54)
-- `Xcannes-/src/components/wallet/hooks/usePaymentRequestScanner.js` (L54)
+**Corrections appliquées** :
 
-```js
-window.parent.postMessage(msg, "*");
-```
+| Fichier | Après |
+|---------|-------|
+| `Xcannes-/src/context/PwaEmbeddedContext.js` (L50-56) | Constante `APP_ORIGIN` = `NEXT_PUBLIC_SITE_URL \|\| "https://xcannes.com"` → `postMessage(msg, APP_ORIGIN)` |
+| `Xcannes-/src/components/wallet/hooks/usePaymentRequestScanner.js` (L54-55) | `postMessage({...}, appOrigin)` avec même variable |
 
-**Problème** : Le `"*"` permet à n'importe quel site iframe-parent de recevoir les messages du wallet. Un site malveillant qui intègre le wallet en iframe pourrait intercepter les données.
+**Vérification** : Zéro occurrence de `postMessage(*, "*")` dans `Xcannes-/src/`.
 
-**Correction** :
-```js
-const APP_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://xcannes.com";
-window.parent.postMessage(msg, APP_ORIGIN);
-```
-
-> ⚠️ Ce point est identique au **#2 de l'audit production**.
+> Croisement : identique au **#2 de l'audit production**.
 
 ---
 
-## IMPORTANT — Fonctionnel mais fragile
+## IMPORTANT — Corrigé ✅
 
-### H5. Réserves XRP hardcodées
+### H5. Réserves XRP hardcodées ✅
 
-**Fichier** : `services/routes/walletRoutes.js` (L68-69)
+**Correction appliquée** : `services/routes/walletRoutes.js` (L29-51)
 
-```js
-const XRP_BASE_RESERVE = 1;      // Hardcodé
-const XRP_OWNER_RESERVE = 0.2;   // Hardcodé
-```
+Ajout d'une fonction `getXrplReserves()` qui :
+- Appelle `server_info` → `validated_ledger.reserve_base_xrp` / `reserve_inc_xrp`
+- Cache le résultat pendant 5 minutes (`RESERVES_CACHE_TTL_MS`)
+- En cas d'échec, utilise la dernière valeur connue ou les fallbacks (1 / 0.2)
 
-**Problème** : Les réserves XRPL ont déjà changé 3 fois dans l'histoire du réseau (20 → 10 → 1 XRP). Si elles changent à nouveau, le wallet affichera de mauvaises réserves.
+Les anciennes constantes `XRP_BASE_RESERVE` et `XRP_OWNER_RESERVE` ont été **supprimées**.
 
-**Correction recommandée** : Lire depuis `server_info` → `validated_ledger.reserve_base_xrp` / `reserve_inc_xrp` avec cache de 5 minutes.
-
-> ⚠️ Identique au **#21 de l'audit production**.
+> Croisement : identique au **#21 de l'audit production**.
 
 ---
 
-### H6. Source FX `'FAWAZ'` hardcodée (4 occurrences)
+### H6. Source FX `'FAWAZ'` hardcodée (4 occurrences) ✅
 
-**Fichiers** :
-- `services/routes/convertRoutes.js` (L74, L79, L84)
-- `services/routes/currencyLinesRoutes.js` (L85)
+**Correction appliquée** :
 
-```js
-if (normalized !== 'FAWAZ') return NaN;
-```
+- `walletConstants.js` : Ajout `FX_ACCEPTED_SOURCES` = `Set` depuis `process.env.FX_ACCEPTED_SOURCES || 'FAWAZ'`
+- `walletHelpers.js` : Re-export de `FX_ACCEPTED_SOURCES`
+- `convertRoutes.js` (×3) et `currencyLinesRoutes.js` (×1) : `!== 'FAWAZ'` → `!FX_ACCEPTED_SOURCES.has(...)`
 
-**Problème** : Pas extensible. Si une deuxième source FX est ajoutée, il faut modifier du code au lieu d'une config.
+**Env var** : `FX_ACCEPTED_SOURCES=FAWAZ` ajoutée à `.env.example`.
 
-**Correction** : Extraire dans une constante ou un enum, configurable via env var `FX_ACCEPTED_SOURCES=FAWAZ`.
-
-> ⚠️ Identique au **#16 de l'audit production**.
+> Croisement : identique au **#16 de l'audit production**.
 
 ---
 
-### H7. Tags MoonPay — types incohérents
+### H7. Tags MoonPay — types incohérents ✅
 
-**Fichiers** :
-- `moonpay-service/config/moonpay.config.js` (L40) : `walletAddressTag: process.env.MOONPAY_TAG_XRP || '589'` → **string**
-- `services/routes/walletConstants.js` (L19-21) : `MOONPAY_TAG_RLUSD` → **number** (590)
+**Correction appliquée** : `moonpay-service/config/moonpay.config.js` (L40)
 
-**Problème** : Le tag XRP est un `string` ('589'), le tag RLUSD est un `number` (590). Lors d'une comparaison stricte (`===`), `589 !== '589'`.
-
-**Correction** : Homogénéiser en `Number` partout :
 ```js
-walletAddressTag: Number(process.env.MOONPAY_TAG_XRP || 589),
+// Avant (string)
+walletAddressTag: process.env.MOONPAY_TAG_XRP || '589'
+// Après (number, cohérent avec MOONPAY_TAG_RLUSD)
+walletAddressTag: Number(process.env.MOONPAY_TAG_XRP || process.env.MOONPAY_TAG || 589)
 ```
 
-> ⚠️ Identique au **#23 de l'audit production**.
+La conversion en `String` pour l'API MoonPay se fait au bon moment dans `moonpayClient.js` (L127).
+
+> Croisement : identique au **#23 de l'audit production**.
 
 ---
 
-### H8. URLs localhost dans les whitelists CORS de production
+### H8. URLs localhost dans les whitelists CORS de production ✅
 
-**Fichiers** :
-- `services/websocketEnhanced.js` (L27) : `'http://localhost:2500'`
-- `moonpay-service/config/moonpay.config.js` (L55) : `'http://localhost:2500'`
+**Corrections appliquées** :
 
-**Problème** : Les URLs localhost sont mélangées avec les URLs de production dans le même tableau CORS. En production, ces origines ne devraient pas être autorisées.
+| Fichier | Après |
+|---------|-------|
+| `moonpay-service/config/moonpay.config.js` (L54) | `...(process.env.NODE_ENV !== 'production' ? ['http://localhost:2500'] : [])` |
+| `services/websocketEnhanced.js` (L27-30) | Déjà correct — utilise `buildServiceOriginChecker` qui exclut localhost en prod via `originPolicy.js` |
 
-**Correction** : Conditionner au `NODE_ENV` :
-```js
-...(process.env.NODE_ENV !== 'production' ? ['http://localhost:2500'] : []),
-```
+---
+
+## COSMÉTIQUE — Corrigé ✅
+
+| Valeur | Fichier | Action |
+|--------|---------|--------|
+| `contact@xcannes.com` (×3) | `Xcannes-/src/pages/api/contact.js` | ✅ Extrait vers `process.env.CONTACT_EMAIL \|\| "contact@xcannes.com"` |
+| `ssl0.ovh.net` / port 587 | `Xcannes-/src/pages/api/contact.js` | ✅ Extrait vers `SMTP_HOST` / `SMTP_PORT` env vars |
+| `support@xcannes.com` | `Xcannes-/src/pages/disclaimer.jsx` | Laissé — contenu légal |
+| `canonical="https://xcannes.com/..."` | Pages SEO | Laissé — standard SEO |
+| `#8B5CF6` (couleur MoonPay) | `moonpay.config.js` | Laissé — cosmétique thème |
 
 ---
 
@@ -193,8 +161,8 @@ Ces valeurs lisent `process.env` en priorité. Le hardcodé ne sert que de fallb
 |--------|---------|---------|---------|
 | `RLUSD_ISSUER` | `services/routes/walletConstants.js` (L23) | `process.env.RLUSD_ISSUER \|\| 'rMxCKbE...'` | ✅ OK |
 | `RLUSD_ISSUER` frontend | `Xcannes-/src/utils/xrpl.js` (L3) | `process.env.NEXT_PUBLIC_RLUSD_ISSUER \|\| 'rMxCKbE...'` | ✅ OK |
-| `MOONPAY_TAG_RLUSD` fallback 590 | `services/routes/walletConstants.js` (L17-21) | Lit `process.env` → parse → fallback | ✅ OK |
-| `MOONPAY_TAG_XRP` fallback '589' | `moonpay-service/config/moonpay.config.js` (L40) | `process.env \|\| '589'` | ⚠️ Type string (voir H7) |
+| `MOONPAY_TAG_RLUSD` fallback 590 | `services/routes/walletConstants.js` (L17-21) | Lit `process.env` → parse → fallback Number | ✅ OK |
+| `MOONPAY_TAG_XRP` fallback 589 | `moonpay-service/config/moonpay.config.js` (L40) | `Number(process.env \|\| 589)` | ✅ OK (H7 corrigé) |
 | Wallet spread address | `Xcannes-/src/utils/walletSpread.js` (L8-9) | `process.env.NEXT_PUBLIC_XCANNES_SPREAD_WALLET_ADDRESS \|\| 'rGt44...'` | ✅ OK |
 | Wallet activation address | `Xcannes-/src/utils/walletSpread.js` (L12-13) | `process.env.NEXT_PUBLIC_XCANNES_ACTIVATION_WALLET_ADDRESS \|\| spread` | ✅ OK |
 | `FRONTEND_URL` | `services/apiServer.js` (L22) | Triple fallback : `FRONTEND_URL \|\| NEXT_PUBLIC_RETURN_URL_WEB \|\| 'https://xcannes.com'` | ✅ OK |
@@ -204,46 +172,35 @@ Ces valeurs lisent `process.env` en priorité. Le hardcodé ne sert que de fallb
 
 ---
 
-## COSMÉTIQUE — Pas urgent
-
-| Valeur | Fichier | Note |
-|--------|---------|------|
-| `contact@xcannes.com` (×3) | `Xcannes-/src/pages/api/contact.js` (L45, L52, L53) | Email SMTP sender/dest. Pourrait être `CONTACT_EMAIL` en env var. Pas critique |
-| `support@xcannes.com` | `Xcannes-/src/pages/disclaimer.jsx` (L441) | Contenu légal, lien mailto. OK hardcodé |
-| `canonical="https://xcannes.com/..."` | `Xcannes-/src/pages/success.js` (L22), `contact.jsx` (L56) | URLs SEO canoniques — standard d'être hardcodées |
-| `xcannes.com` dans disclaimer | `Xcannes-/src/pages/disclaimer.jsx` (×5) | Contenu juridique, normal |
-| `#8B5CF6` (couleur MoonPay) | `moonpay-service/config/moonpay.config.js` (L33) | Thème widget, cosmétique |
-
----
-
 ## Résumé
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ CRITIQUE (4)                                                     │
+│ CRITIQUE (4)                                        ✅ CORRIGÉ   │
 │                                                                  │
-│  🔴 H1  IP brute dans CORS moonpay-service + ecosystem dev      │
-│  🔴 H2  Ecosystem prod → HTTP + IP (= audit #18)                │
-│  🔴 H3  URL xcannes.com hardcodée dans payment URI              │
-│  🔴 H4  postMessage("*") wildcard (= audit #2)                  │
+│  ✅ H1  IP brute éliminée (6 fichiers)                           │
+│  ✅ H2  Ecosystem prod → https://api.xcannes.com                 │
+│  ✅ H3  Payment URI → NEXT_PUBLIC_SITE_URL                       │
+│  ✅ H4  postMessage → APP_ORIGIN (2 fichiers)                    │
 │                                                                  │
 ├──────────────────────────────────────────────────────────────────┤
-│ IMPORTANT (4)                                                    │
+│ IMPORTANT (4)                                       ✅ CORRIGÉ   │
 │                                                                  │
-│  🟠 H5  Réserves XRP hardcodées 1 / 0.2 (= audit #21)          │
-│  🟠 H6  Source FX 'FAWAZ' hardcodée ×4 (= audit #16)            │
-│  🟠 H7  Tags MoonPay types incohérents (= audit #23)            │
-│  🟠 H8  localhost dans whitelist CORS prod                       │
+│  ✅ H5  Réserves XRP → server_info + cache 5 min                 │
+│  ✅ H6  Source FX → FX_ACCEPTED_SOURCES (Set + env var)           │
+│  ✅ H7  Tags MoonPay → Number() homogène                         │
+│  ✅ H8  localhost CORS → conditionné NODE_ENV                     │
+│                                                                  │
+├──────────────────────────────────────────────────────────────────┤
+│ COSMÉTIQUE (2/5)                                    ✅ CORRIGÉ   │
+│                                                                  │
+│  ✅ Emails SMTP → CONTACT_EMAIL + SMTP_HOST/PORT env vars         │
+│  ─  Disclaimer, SEO, couleur widget → laissés (légitime)         │
 │                                                                  │
 ├──────────────────────────────────────────────────────────────────┤
 │ OK — Fallbacks (10)                                              │
 │                                                                  │
-│  ✅ process.env.XXX || 'valeur_par_défaut' — correct             │
-│                                                                  │
-├──────────────────────────────────────────────────────────────────┤
-│ COSMÉTIQUE (5)                                                   │
-│                                                                  │
-│  🟡 Emails, URLs SEO, contenu légal, couleur widget             │
+│  ✅ process.env.XXX || 'valeur_par_défaut' — tous cohérents       │
 │                                                                  │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -254,23 +211,35 @@ Ces valeurs lisent `process.env` en priorité. Le hardcodé ne sert que de fallb
 
 | Point hardcodé | Point audit prod | Statut |
 |----------------|-----------------|--------|
-| H1 (IP CORS moonpay) | **Nouveau** | À corriger |
-| H2 (ecosystem HTTP+IP) | #18 | À corriger |
-| H3 (payment URI) | **Nouveau** | À corriger |
-| H4 (postMessage "*") | #2 | À corriger |
-| H5 (réserves XRP) | #21 | Planifié |
-| H6 (source FAWAZ) | #16 | Planifié |
-| H7 (tags types) | #23 | Planifié |
-| H8 (localhost CORS) | **Nouveau** | À corriger |
-
-**3 nouveaux problèmes** identifiés par cet audit (H1, H3, H8) qui n'étaient pas dans l'audit production initial.
+| H1 (IP CORS moonpay) | **Nouveau** | ✅ Corrigé |
+| H2 (ecosystem HTTP+IP) | #18 | ✅ Corrigé |
+| H3 (payment URI) | **Nouveau** | ✅ Corrigé |
+| H4 (postMessage "*") | #2 | ✅ Corrigé |
+| H5 (réserves XRP) | #21 | ✅ Corrigé |
+| H6 (source FAWAZ) | #16 | ✅ Corrigé |
+| H7 (tags types) | #23 | ✅ Corrigé |
+| H8 (localhost CORS) | **Nouveau** | ✅ Corrigé |
 
 ---
 
-## Estimation
+## Variables d'environnement ajoutées
 
-| Priorité | Items | Effort |
-|----------|-------|--------|
-| Critique (H1-H4) | 4 | ~1h |
-| Important (H5-H8) | 4 | ~2-3h |
-| **Total** | **8** | **~3-4h** |
+| Variable | Fichier `.env.example` | Valeur par défaut | Utilisée par |
+|----------|----------------------|-------------------|--------------|
+| `FX_ACCEPTED_SOURCES` | ✅ Ajoutée | `FAWAZ` | `walletConstants.js` → `convertRoutes.js`, `currencyLinesRoutes.js` |
+| `CONTACT_EMAIL` | ✅ Ajoutée | `contact@xcannes.com` | `Xcannes-/src/pages/api/contact.js` |
+| `SMTP_HOST` | ✅ Ajoutée | `ssl0.ovh.net` | `Xcannes-/src/pages/api/contact.js` |
+| `SMTP_PORT` | ✅ Ajoutée | `587` | `Xcannes-/src/pages/api/contact.js` |
+
+---
+
+## Code mort supprimé
+
+| Code supprimé | Fichier | Remplacé par |
+|---------------|---------|--------------|
+| `const XRP_BASE_RESERVE = 1` | `walletRoutes.js` | `getXrplReserves().base` |
+| `const XRP_OWNER_RESERVE = 0.2` | `walletRoutes.js` | `getXrplReserves().inc` |
+| `'http://149.28.238.173:2500'` (CORS) | `moonpay.config.js` | `process.env.NEXT_PUBLIC_APP_URL` |
+| `"http://149.28.238.173:3001"` (PM2) | `ecosystem.config.js` | `"https://api.xcannes.com"` |
+| `"http://149.28.238.173:2500"` (PM2 dev) | `ecosystem.dev.config.js` | `"http://localhost:2500"` |
+| `|| '589'` (string tag) | `moonpay.config.js` | `Number(... \|\| 589)` |
