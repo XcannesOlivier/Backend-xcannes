@@ -20,6 +20,11 @@ class MongoDBClient {
     this.uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
     this.marketDbName = process.env.MONGODB_DB_NAME || 'xcannes_dex';
     this.walletDbName = process.env.MONGODB_WALLET_DB_NAME || 'xcannes_wallet';
+
+    // Avertir si MongoDB est sans auth en production
+    if (process.env.NODE_ENV === 'production' && this.uri.includes('localhost')) {
+      console.warn('⚠️  MongoDB pointe vers localhost en production — configurer MONGODB_URI avec auth + TLS');
+    }
   }
 
   async ensureConnected() {
