@@ -52,13 +52,12 @@ function movementToTransaction(movement) {
   const type = delta < 0 ? 'debit' : 'credit';
 
   const kind = normalizeKind(movement?.kind);
-  const isAdjustment = Boolean(movement?.adjustment);
   const isInternalAllocation =
     kind === 'ALLOCATE' ||
     kind.startsWith('ALLOCATE_') ||
     kind === 'DEALLOCATE' ||
     kind.startsWith('DEALLOCATE_');
-  if (isInternalAllocation && !isAdjustment) return null;
+  if (isInternalAllocation) return null;
   const from = normalizeCurrencyCode(movement?.fromCurrencyCode);
   const to = normalizeCurrencyCode(movement?.toCurrencyCode);
 
@@ -77,12 +76,7 @@ function movementToTransaction(movement) {
   if (kind === 'WALLET_LABEL') return null;
 
   let description = '';
-  if (isAdjustment) {
-    const noteRaw = movement?.note;
-    const note = noteRaw != null ? String(noteRaw).trim() : '';
-    description = note || 'RLUSD adjustment (external to XCANNES)';
-    category = 'operation';
-  } else if (kind === 'PAYMENT_IN') {
+  if (kind === 'PAYMENT_IN') {
     description = `Payment received (RLUSD → ${to || ''})`.trim();
   } else if (kind === 'PAYMENT_OUT') {
     description = `Payment sent (${from || ''} → RLUSD)`.trim();

@@ -265,15 +265,6 @@ function extractLineAnchors(entry) {
     for (const state of lineStates) {
       addAnchor(state?.currencyCode ?? state?.currency, state?.allocatedRlusdAfter);
     }
-  } else if (entry.type === 'allocation_adjust') {
-    const adjustments = Array.isArray(payload?.adjustments) ? payload.adjustments : null;
-    if (adjustments && adjustments.length > 0) {
-      for (const adjustment of adjustments) {
-        addAnchor(adjustment?.currencyCode ?? adjustment?.currency, adjustment?.allocatedRlusdAfter);
-      }
-    } else {
-      addAnchor(payload?.currencyCode ?? payload?.currency, payload?.allocatedRlusdAfter);
-    }
   } else if (entry.type === 'payreq') {
     addAnchor(payload?.targetCurrencyCode ?? payload?.targetCurrency, payload?.allocatedRlusdAfter);
   } else if (entry.type === 'currency_line') {
@@ -500,81 +491,12 @@ function applyMoonpayMemo(state, payload, meta = {}, options = {}) {
   return true;
 }
 
-function resolveAllocationActionSign(action) {
-  const normalized = String(action || '').trim().toLowerCase();
-  if (normalized === 'allocate') return 1;
-  if (normalized === 'deallocate') return -1;
-  return 0;
-}
-
-function applyAllocationAdjustMemo(state, payload, meta = {}, options = {}) {
-  if (!state || !payload) return false;
-
-  const defaultAction = String(payload?.action || '').trim().toLowerCase();
-  const adjustments = Array.isArray(payload?.adjustments) ? payload.adjustments : [];
-
-  const applyEntry = (currencyCode, amountValue, actionOverride, index) => {
-    const code = normalizeCurrencyCode(currencyCode);
-    const amount = parseNumber(amountValue);
-    if (!code || !Number.isFinite(amount)) return false;
-
-    const action = actionOverride ? String(actionOverride).trim().toLowerCase() : defaultAction;
-    const sign = resolveAllocationActionSign(action);
-    if (!sign) return false;
-
-    adjustLineAllocation(state, code, sign * amount, meta, options);
-    if (typeof options.emitMovement === 'function') {
-      const kind = sign > 0 ? 'ALLOCATE_SET' : 'DEALLOCATE_SET';
-      const fromCurrencyCode = sign > 0 ? 'RLUSD' : code;
-      const toCurrencyCode = sign > 0 ? code : 'RLUSD';
-      const movement = buildMovement({
-        kind,
-        fromCurrencyCode,
-        toCurrencyCode,
-        amountRlusd: amount,
-        fxRate: null,
-        fxSource: null,
-        note: payload?.reason || null,
-        meta,
-        index,
-      });
-      if (movement) {
-        movement.adjustment = true;
-        movement.includeInTransactions = true;
-        options.emitMovement(movement);
-      }
-    }
-    return true;
-  };
-
-  if (adjustments.length > 0) {
-    let applied = false;
-    for (let idx = 0; idx < adjustments.length; idx += 1) {
-      const entry = adjustments[idx];
-      if (
-        applyEntry(
-          entry?.currencyCode || entry?.currency,
-          entry?.amountRlusd ?? entry?.amount,
-          entry?.action,
-          idx
-        )
-      ) {
-        applied = true;
-      }
-    }
-    return applied;
-  }
-
-  return applyEntry(payload?.currencyCode, payload?.amountRlusd, payload?.action, 0);
-}
-
 function applyMemoEntry(state, entry, meta = {}, options = {}) {
   if (!state || !entry) return false;
   if (entry.type === 'wallet_label') return applyWalletLabelMemo(state, entry.payload, meta, options);
   if (entry.type === 'currency_line') return applyCurrencyLineMemo(state, entry.payload, meta, options);
   if (entry.type === 'conversion') return applyConversionMemo(state, entry.payload, meta, options);
   if (entry.type === 'payreq') return applyPayreqMemo(state, entry.payload, meta, options);
-  if (entry.type === 'allocation_adjust') return applyAllocationAdjustMemo(state, entry.payload, meta, options);
   if (entry.type === 'moonpay') return applyMoonpayMemo(state, entry.payload, meta, options);
   return false;
 }

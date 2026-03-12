@@ -7,7 +7,6 @@ const {
   buildCurrencyLineMemo,
   buildConversionMemo,
   buildPayreqMemo,
-  buildAllocationAdjustMemo,
   buildMoonpayMemo,
 } = require('../utils/xcannesMemoSchemas');
 
@@ -161,21 +160,6 @@ test('conversion memo accepts lineStates anchors', () => {
   assert.equal(result.payload.lineStates.length, 2);
 });
 
-test('allocation_adjust adjustments array validates each entry', () => {
-  const payload = {
-    xcannes: 'allocation_adjust',
-    schema: 'xcannes-allocation-v1',
-    v: 1,
-    action: 'deallocate',
-    adjustments: [{ currencyCode: 'eur', amountRlusd: 12.5 }],
-  };
-
-  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
-  assert.equal(result.ok, true);
-  assert.equal(result.payload.adjustments.length, 1);
-  assert.equal(result.payload.adjustments[0].currencyCode, 'EUR');
-});
-
 test('payreq memo accepts allocatedRlusdAfter anchor', () => {
   const payload = {
     xcannes: 'payreq',
@@ -227,13 +211,6 @@ test('builders return normalized payloads', () => {
     amountRlusd: 5,
   });
   assert.equal(payreq.schema, 'xcannes-payreq-v1');
-
-  const alloc = buildAllocationAdjustMemo({
-    action: 'allocate',
-    currencyCode: 'usd',
-    amountRlusd: 3,
-  });
-  assert.equal(alloc.schema, 'xcannes-allocation-v1');
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════

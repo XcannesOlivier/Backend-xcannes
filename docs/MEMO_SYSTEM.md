@@ -6,7 +6,7 @@ Le wallet Xcannes repose sur un principe fondamental : **zéro base de données,
 
 ---
 
-## Les 6 types de memos
+## Les 5 types de memos
 
 Chaque action utilisateur produit un payload JSON typé, préfixé par `xcannes` et versionné via un `schema`.
 
@@ -110,30 +110,9 @@ Paiement RLUSD à/d'un autre utilisateur, taggé vers une devise cible.
 - **Notification** : un bandeau orange informe l'utilisateur quand la devise de paiement diffère de la devise demandée
 - **Memo** : le `targetCurrencyCode` contient toujours la devise **demandée** par le destinataire, pas celle utilisée pour payer
 
-### 5. `allocation_adjust` — Ajustement manuel d'allocation
+### 5. `moonpay` — Achat / vente fiat via MoonPay
 
-Réallouer manuellement du RLUSD entre le pool libre et une ligne de devise.
-
-```json
-{
-  "xcannes": "allocation_adjust",
-  "schema": "allocation_adjust_v1",
-  "v": 1,
-  "action": "allocate",
-  "currencyCode": "EUR",
-  "amountRlusd": 50,
-  "allocatedRlusdAfter": 400.00,
-  "reason": "Rebalancing"
-}
-```
-
-Supporte aussi les ajustements batch via le champ `adjustments[]`.
-
-- **Transaction** : self-payment 1 drop XRP + memo
-- **Actions** : `allocate` (pool → ligne) ou `deallocate` (ligne → pool)
-- **Fichiers** : `WalletDashboardAdjustModal.jsx`
-
-### 6. `moonpay` — Achat / vente fiat via MoonPay
+> **Note** : L'ancien type `allocation_adjust` (ajustement manuel d'allocation) a été **supprimé le 12 mars 2026**. Il n'avait jamais été exposé côté UI. Un nouveau système de réconciliation automatique est prévu pour le remplacer.
 
 Entrée ou sortie de fiat via MoonPay.
 
@@ -191,7 +170,7 @@ Injecté dans tx.Memos → signé via Xcannes Wallet (PWA / Native) → soumis a
 
 | Fichier | Rôle |
 |---------|------|
-| `Xcannes-/src/utils/xcannesMemoSchemas.js` | 6 schemas, validation, builders (`buildConversionMemo`, etc.) |
+| `Xcannes-/src/utils/xcannesMemoSchemas.js` | 5 schemas, validation, builders (`buildConversionMemo`, etc.) |
 | `Xcannes-/src/utils/xrplMemo.js` | Encodage hex, `buildXrplJsonMemo()`, décodage |
 | `utils/xcannesMemoSchemas.js` | Version back-end (identique, partagée via copie) |
 
@@ -223,7 +202,6 @@ Quand un utilisateur ouvre son wallet, le serveur :
        ├─ currency_line  → applyCurrencyLineMemo()    → state.lines[code].active = true (legacy)
        ├─ conversion     → applyConversionMemo()      → ±allocatedRlusd sur 2 lignes (auto-active)
        ├─ payreq         → applyPayreqMemo()          → ±allocatedRlusd sur 1 ligne (auto-active)
-       ├─ allocation_adj → applyAllocationAdjustMemo() → ±allocatedRlusd
        └─ moonpay        → applyMoonpayMemo()         → mouvement enregistré
        │
        ▼
@@ -253,7 +231,7 @@ Les anchors sont le **mécanisme de sécurité** contre la dérive cumulative.
 
 ### Principe
 
-Chaque memo `conversion`, `allocation_adjust` et `payreq` peut embarquer un champ `allocatedRlusdAfter` (ou `lineStates[]`) qui donne l'**état absolu** de la ligne après l'opération :
+Chaque memo `conversion` et `payreq` peut embarquer un champ `allocatedRlusdAfter` (ou `lineStates[]`) qui donne l'**état absolu** de la ligne après l'opération :
 
 ```json
 "lineStates": [
@@ -373,9 +351,9 @@ Le taux et sa source sont enregistrés dans le memo (`fxRate`, `fxSource`) pour 
 
 | Fichier | Lignes | Rôle |
 |---------|--------|------|
-| `Xcannes-/src/utils/xcannesMemoSchemas.js` | ~566 | Schemas, validation, builders (front) |
+| `Xcannes-/src/utils/xcannesMemoSchemas.js` | ~500 | Schemas, validation, builders (front) |
 | `Xcannes-/src/utils/xrplMemo.js` | ~215 | Encodage/décodage hex XRPL (front) |
-| `utils/xcannesMemoSchemas.js` | ~566 | Schemas, validation (back — copie) |
+| `utils/xcannesMemoSchemas.js` | ~460 | Schemas, validation (back — copie) |
 | `services/walletOnchainReplay.js` | ~870 | Replay : reconstruction complète de l'état |
 | `services/walletStatement.js` | — | Relevés par devise avec soldes courants |
 | `Xcannes-/src/utils/walletSpread.js` | — | Calcul du spread, construction tx spread |
@@ -386,6 +364,6 @@ Le taux et sa source sont enregistrés dans le memo (`fxRate`, `fxSource`) pour 
 
 | Fichier | Couverture |
 |---------|------------|
-| `tests/xcannesMemoSchemas.test.js` | Validation des 6 schemas, builders, edge cases |
+| `tests/xcannesMemoSchemas.test.js` | Validation des 5 schemas, builders, edge cases |
 | `tests/walletOnchainReplay.test.js` | Replay complet, anchors, invariants, déduplication |
 | `tests/walletStatement.test.js` | Relevés, soldes courants |

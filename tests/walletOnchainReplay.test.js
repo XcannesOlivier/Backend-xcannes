@@ -377,12 +377,13 @@ test('replayWalletTransactions accepts XRPL asset conversion without gross/base/
     {
       txHash: 'X1',
       ledgerIndex: 1,
+      direction: 'receive',
       memos: buildMemo({
-        xcannes: 'allocation_adjust',
-        schema: 'xcannes-allocation-v1',
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
         v: 1,
-        action: 'allocate',
-        currencyCode: 'XRP',
+        origin: 'payreq',
+        targetCurrencyCode: 'XRP',
         amountRlusd: 20,
       }),
     },
@@ -575,128 +576,6 @@ test('replayWalletTransactionsDetailed emits CONVERSION movement', () => {
   assert.equal(conversion.amountRlusd, 100);
 });
 
-test('replayWalletTransactions applies allocation_adjust per currency', () => {
-  const txs = [
-    {
-      txHash: 'F1',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
-    {
-      txHash: 'F2',
-      ledgerIndex: 2,
-      direction: 'receive',
-      memos: buildMemo({
-        xcannes: 'payreq',
-        schema: 'xcannes-payreq-v1',
-        v: 1,
-        origin: 'payreq',
-        targetCurrencyCode: 'EUR',
-        amountRlusd: 100,
-      }),
-    },
-    {
-      txHash: 'F3',
-      ledgerIndex: 3,
-      memos: buildMemo({
-        xcannes: 'allocation_adjust',
-        schema: 'xcannes-allocation-v1',
-        v: 1,
-        action: 'deallocate',
-        currencyCode: 'EUR',
-        amountRlusd: 30,
-        reason: 'external_rlusd_spend',
-      }),
-    },
-  ];
-
-  const state = replayWalletTransactions(txs);
-  const eur = state.lines.get('EUR');
-  assert.ok(eur);
-  assert.equal(eur.allocatedRlusd, 70);
-});
-
-test('replayWalletTransactions applies allocation_adjust adjustments array', () => {
-  const txs = [
-    {
-      txHash: 'G1',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
-    {
-      txHash: 'G2',
-      ledgerIndex: 2,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'USD',
-      }),
-    },
-    {
-      txHash: 'G3',
-      ledgerIndex: 3,
-      direction: 'receive',
-      memos: buildMemo({
-        xcannes: 'payreq',
-        schema: 'xcannes-payreq-v1',
-        v: 1,
-        origin: 'payreq',
-        targetCurrencyCode: 'EUR',
-        amountRlusd: 50,
-      }),
-    },
-    {
-      txHash: 'G4',
-      ledgerIndex: 4,
-      direction: 'receive',
-      memos: buildMemo({
-        xcannes: 'payreq',
-        schema: 'xcannes-payreq-v1',
-        v: 1,
-        origin: 'payreq',
-        targetCurrencyCode: 'USD',
-        amountRlusd: 20,
-      }),
-    },
-    {
-      txHash: 'G5',
-      ledgerIndex: 5,
-      memos: buildMemo({
-        xcannes: 'allocation_adjust',
-        schema: 'xcannes-allocation-v1',
-        v: 1,
-        action: 'deallocate',
-        adjustments: [
-          { currencyCode: 'EUR', amountRlusd: 10 },
-          { currencyCode: 'USD', amountRlusd: 5 },
-        ],
-      }),
-    },
-  ];
-
-  const state = replayWalletTransactions(txs);
-  const eur = state.lines.get('EUR');
-  const usd = state.lines.get('USD');
-  assert.ok(eur);
-  assert.ok(usd);
-  assert.equal(eur.allocatedRlusd, 40);
-  assert.equal(usd.allocatedRlusd, 15);
-});
-
 test('replayWalletTransactions tracks last* on state changes only (option B)', () => {
   const txs = [
     {
@@ -761,35 +640,6 @@ test('replayWalletTransactions updates last* for conversion base and quote', () 
   assert.equal(eur.lastTxHash, 'C10');
   assert.equal(usd.lastLedgerIndex, 10);
   assert.equal(usd.lastTxHash, 'C10');
-});
-
-test('replayWalletTransactions updates last* for allocation_adjust adjustments', () => {
-  const txs = [
-    {
-      txHash: 'A10',
-      ledgerIndex: 5,
-      memos: buildMemo({
-        xcannes: 'allocation_adjust',
-        schema: 'xcannes-allocation-v1',
-        v: 1,
-        action: 'allocate',
-        adjustments: [
-          { currencyCode: 'EUR', amountRlusd: 10 },
-          { currencyCode: 'MXN', amountRlusd: 5 },
-        ],
-      }),
-    },
-  ];
-
-  const state = replayWalletTransactions(txs);
-  const eur = state.lines.get('EUR');
-  const mxn = state.lines.get('MXN');
-  assert.ok(eur);
-  assert.ok(mxn);
-  assert.equal(eur.lastLedgerIndex, 5);
-  assert.equal(eur.lastTxHash, 'A10');
-  assert.equal(mxn.lastLedgerIndex, 5);
-  assert.equal(mxn.lastTxHash, 'A10');
 });
 
 // ── Anchor auto-activation regression tests ──────────────────────────────────

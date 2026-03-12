@@ -263,22 +263,6 @@ test('MOONPAY_BUY produces category=receive, MOONPAY_SELL produces category=send
   assert.ok(result.transactions[1].description.includes('bank account'));
 });
 
-test('internal allocations (ALLOCATE/DEALLOCATE) are filtered out unless adjustment=true', () => {
-  const result = buildCurrencyStatement({
-    currencyCode: 'EUR',
-    currentBalanceRlusd: 100,
-    movements: [
-      { kind: 'ALLOCATE', fromCurrencyCode: 'RLUSD', toCurrencyCode: 'EUR', amountRlusd: 10 },
-      { kind: 'DEALLOCATE', fromCurrencyCode: 'EUR', toCurrencyCode: 'RLUSD', amountRlusd: 5 },
-      { kind: 'ALLOCATE', fromCurrencyCode: 'RLUSD', toCurrencyCode: 'EUR', amountRlusd: 8, adjustment: true, note: 'Manual fix' },
-    ],
-  });
-  // Only the adjustment one should appear
-  assert.equal(result.transactions.length, 1);
-  assert.equal(result.transactions[0].category, 'operation');
-  assert.ok(result.transactions[0].description.includes('Manual fix'));
-});
-
 test('WALLET_LABEL, CURRENCY_LINE_ACTIVATE, XRPL_TRUSTLINE_ADD are hidden', () => {
   const result = buildCurrencyStatement({
     currencyCode: 'RLUSD',
