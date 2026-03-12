@@ -495,12 +495,68 @@ function applyMoonpayMemo(state, payload, meta = {}, options = {}) {
   return true;
 }
 
+function applyReconcileMemo(state, payload, meta = {}, options = {}) {
+  if (!state || !payload) return false;
+
+  const deficit = parseNumber(payload?.deficit);
+  if (!Number.isFinite(deficit) || deficit <= 0) return false;
+
+  const operations = Array.isArray(payload?.operations) ? payload.operations : [];
+  if (operations.length === 0) return false;
+
+  // Apply each deduction from the reconcile memo
+  for (const op of operations) {
+    const code = normalizeCurrencyCode(op?.currencyCode);
+    const amount = parseNumber(op?.deductedRlusd);
+    if (!code || !Number.isFinite(amount) || amount <= 0) continue;
+    adjustLineAllocation(state, code, -amount, meta, options);
+  }
+
+  // Apply line-state anchors if provided (definitive post-reconcile state)
+  const lineStates = Array.isArray(payload?.lineStates) ? payload.lineStates : [];
+  if (lineStates.length > 0) {
+    for (const ls of lineStates) {
+      const code = normalizeCurrencyCode(ls?.currencyCode);
+      const amount = parseNumber(ls?.allocatedRlusdAfter);
+      if (!code || !Number.isFinite(amount) || amount < 0) continue;
+      const line = ensureLine(state, code);
+      if (!line) continue;
+      line.allocatedRlusd = roundRlusd(amount);
+      line.anchorSeen = true;
+      if (line.allocatedRlusd > 0 && !line.active) line.active = true;
+      line.lastLedgerIndex = Number.isFinite(meta?.ledgerIndex) ? meta.ledgerIndex : line.lastLedgerIndex;
+      line.lastTxHash = meta?.txHash || line.lastTxHash;
+    }
+  }
+
+  // Emit a movement for the statement
+  if (typeof options.emitMovement === 'function') {
+    const movement = buildMovement({
+      kind: 'RECONCILE',
+      fromCurrencyCode: 'RLUSD',
+      toCurrencyCode: 'EXTERNAL',
+      amountRlusd: deficit,
+      fxRate: null,
+      fxSource: null,
+      note: 'External spend reconciliation',
+      meta,
+    });
+    if (movement) {
+      movement.reconcileOperations = operations;
+      options.emitMovement(movement);
+    }
+  }
+
+  return true;
+}
+
 function applyMemoEntry(state, entry, meta = {}, options = {}) {
   if (!state || !entry) return false;
   if (entry.type === 'wallet_label') return applyWalletLabelMemo(state, entry.payload, meta, options);
   if (entry.type === 'conversion') return applyConversionMemo(state, entry.payload, meta, options);
   if (entry.type === 'payreq') return applyPayreqMemo(state, entry.payload, meta, options);
   if (entry.type === 'moonpay') return applyMoonpayMemo(state, entry.payload, meta, options);
+  if (entry.type === 'reconcile') return applyReconcileMemo(state, entry.payload, meta, options);
   return false;
 }
 

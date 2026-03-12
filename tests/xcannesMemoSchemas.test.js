@@ -7,6 +7,7 @@ const {
   buildConversionMemo,
   buildPayreqMemo,
   buildMoonpayMemo,
+  buildReconcileMemo,
   MEMO_FORMAT_VERSION,
   MEMO_MAX_JSON_BYTES,
   toV2Compact,
@@ -555,4 +556,120 @@ test('normal-sized memos pass the size guard', () => {
   });
   assert.ok(payreq);
   assert.equal(payreq.xc, 'pr');
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// RECONCILE MEMO — external spend reconciliation
+// ═══════════════════════════════════════════════════════════════════════════════
+
+test('buildReconcileMemo produces a valid reconcile memo', () => {
+  const memo = buildReconcileMemo({
+    deficit: 50,
+    operations: [
+      { currencyCode: 'USD', deductedRlusd: 30 },
+      { currencyCode: 'EUR', deductedRlusd: 20 },
+    ],
+    lineStates: [
+      { currencyCode: 'USD', allocatedRlusdAfter: 70 },
+      { currencyCode: 'EUR', allocatedRlusdAfter: 80 },
+    ],
+  });
+  assert.ok(memo);
+  assert.equal(memo.xc, 'rc');
+  assert.equal(memo.v, 2);
+  assert.equal(memo.d, 50);
+  assert.deepEqual(memo.ops, [['USD', 30], ['EUR', 20]]);
+  assert.deepEqual(memo.ls, [['USD', 70], ['EUR', 80]]);
+});
+
+test('buildReconcileMemo returns null without operations', () => {
+  assert.equal(buildReconcileMemo({ deficit: 50, operations: [] }), null);
+  assert.equal(buildReconcileMemo({ deficit: 50 }), null);
+});
+
+test('buildReconcileMemo returns null without deficit', () => {
+  assert.equal(buildReconcileMemo({
+    deficit: 0,
+    operations: [{ currencyCode: 'USD', deductedRlusd: 10 }],
+  }), null);
+  assert.equal(buildReconcileMemo({
+    operations: [{ currencyCode: 'USD', deductedRlusd: 10 }],
+  }), null);
+});
+
+test('validateXcannesMemoPayload accepts reconcile memo in create mode', () => {
+  const payload = {
+    xcannes: 'reconcile',
+    v: 2,
+    deficit: 50,
+    operations: [
+      { currencyCode: 'USD', deductedRlusd: 30 },
+      { currencyCode: 'EUR', deductedRlusd: 20 },
+    ],
+  };
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, true);
+  assert.equal(result.type, 'reconcile');
+  assert.equal(result.payload.deficit, 50);
+  assert.equal(result.payload.operations.length, 2);
+});
+
+test('validateXcannesMemoPayload rejects reconcile without deficit', () => {
+  const payload = {
+    xcannes: 'reconcile',
+    v: 2,
+    operations: [{ currencyCode: 'USD', deductedRlusd: 10 }],
+  };
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('reconcile.deficit'));
+});
+
+test('validateXcannesMemoPayload rejects reconcile without operations', () => {
+  const payload = {
+    xcannes: 'reconcile',
+    v: 2,
+    deficit: 50,
+  };
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('reconcile.operations'));
+});
+
+test('v2 round-trip: buildReconcileMemo → parse → long keys', () => {
+  const compact = buildReconcileMemo({
+    deficit: 75.5,
+    operations: [
+      { currencyCode: 'USD', deductedRlusd: 50 },
+      { currencyCode: 'EUR', deductedRlusd: 25.5 },
+    ],
+    lineStates: [
+      { currencyCode: 'USD', allocatedRlusdAfter: 150 },
+      { currencyCode: 'EUR', allocatedRlusdAfter: 74.5 },
+    ],
+  });
+
+  assert.equal(compact.xc, 'rc');
+  assert.equal(compact.v, 2);
+  assert.equal(compact.d, 75.5);
+  assert.deepEqual(compact.ops, [['USD', 50], ['EUR', 25.5]]);
+  assert.deepEqual(compact.ls, [['USD', 150], ['EUR', 74.5]]);
+
+  const parsed = validateXcannesMemoPayload(compact, { mode: 'parse' });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.type, 'reconcile');
+  assert.equal(parsed.payload.deficit, 75.5);
+  assert.equal(parsed.payload.operations.length, 2);
+  assert.equal(parsed.payload.operations[0].currencyCode, 'USD');
+  assert.equal(parsed.payload.operations[0].deductedRlusd, 50);
+  assert.equal(parsed.payload.operations[1].currencyCode, 'EUR');
+  assert.equal(parsed.payload.operations[1].deductedRlusd, 25.5);
+  assert.equal(parsed.payload.lineStates.length, 2);
+  assert.equal(parsed.payload.lineStates[0].currencyCode, 'USD');
+  assert.equal(parsed.payload.lineStates[0].allocatedRlusdAfter, 150);
+});
+
+test('inferXcannesMemoType recognizes reconcile xc:rc', () => {
+  const type = inferXcannesMemoType({ xc: 'rc', v: 2, d: 50 });
+  assert.equal(type, 'reconcile');
 });

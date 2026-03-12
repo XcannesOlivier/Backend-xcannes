@@ -13,6 +13,7 @@ const { normalizeCurrencyCode, decodeXrplCurrencyHex } = require('../../utils/cu
 const {
   extractRlusdBalanceFromAccountLines,
   computeCurrencyLineSummary,
+  computeReconciliation,
 } = require('../walletCurrencyLines');
 const { buildCurrencyStatement } = require('../walletStatement');
 const {
@@ -769,6 +770,9 @@ async function buildOnchainReplayPayload({
         : null;
   }
 
+  // ── Reconciliation detection ──────────────────────────────────────────
+  const reconciliation = computeReconciliation(rlusdOnChain, lines);
+
   return {
     address,
     currencyCode: normalizedCurrency,
@@ -789,6 +793,7 @@ async function buildOnchainReplayPayload({
     rawTransactions: includeRaw ? rawTransactions || [] : undefined,
     balanceAfterRlusdNext,
     replayMeta: includeReplayMeta ? replayMeta : undefined,
+    reconciliation: reconciliation || undefined,
   };
 }
 
@@ -847,10 +852,14 @@ async function buildOnchainCurrencyLinesPayload({
     feeRlusd: effectiveState.totalConversionFeesRlusd || 0,
   });
 
+  // ── Reconciliation detection ──────────────────────────────────────────
+  const reconciliation = computeReconciliation(rlusdOnChain, lines);
+
   return {
     address,
     ...summary,
     lines,
+    reconciliation: reconciliation || undefined,
   };
 }
 

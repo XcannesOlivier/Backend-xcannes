@@ -70,6 +70,7 @@ function movementToTransaction(movement) {
   if (kind === 'XRPL_PAYMENT_IN') category = 'receive';
   if (kind === 'XRPL_PAYMENT_OUT') category = 'send';
   if (kind === 'XRPL_FEES_TOTAL') category = 'fee';
+  if (kind === 'RECONCILE') category = 'reconcile';
   // Trustline operations are system-only, not shown to users.
   if (kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE') return null;
   if (kind === 'WALLET_LABEL') return null;
@@ -92,6 +93,8 @@ function movementToTransaction(movement) {
   } else if (kind === 'MOONPAY_SELL') {
     description = 'Sale to bank account'.trim();
     category = 'send';
+  } else if (kind === 'RECONCILE') {
+    description = 'External spend adjustment';
   } else {
     description = `Conversion ${from || ''} → ${to || ''}`.trim();
   }
