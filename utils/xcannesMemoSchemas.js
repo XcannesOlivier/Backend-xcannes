@@ -9,6 +9,7 @@
 
 const XCANNES_MEMO_TYPE = 'XCANNES';
 const XCANNES_MEMO_FORMAT = 'application/json';
+const XCANNES_MEMO_FORMAT_ZLIB = 'application/x-xcannes-zlib';
 const MEMO_FORMAT_VERSION = 2;
 
 // Valid memo types
@@ -29,6 +30,8 @@ const V2_SIDE_LONG_TO_SHORT = { buy: 'b', sell: 's' };
 // "spread" origin = conversion fee transaction.
 const VALID_ORIGINS = new Set(['payreq', 'manual', 'spread']);
 const VALID_MOONPAY_SIDES = new Set(['sell', 'buy']);
+// Maximum JSON byte length for memo payload (XRPL practical limit ~1 KB).
+const MEMO_MAX_JSON_BYTES = 900;
 const { XRPL_ASSET_CODES, normalizeCurrencyCode: _normalizeCurrencyBase } = require('./currency');
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -456,6 +459,17 @@ function buildXcannesMemoPayload(type, data = {}, options = {}) {
 
   // Produce v2 compact payload for on-chain use
   result.compactPayload = toV2Compact(type, result.payload);
+
+  // Size guard — reject memo payloads that exceed XRPL practical limit
+  try {
+    const json = JSON.stringify(result.compactPayload ?? result.payload);
+    if (json.length > MEMO_MAX_JSON_BYTES) {
+      return { ok: false, errors: ['memo_too_large'], type };
+    }
+  } catch {
+    return { ok: false, errors: ['memo_serialize_error'], type };
+  }
+
   return result;
 }
 
@@ -484,7 +498,9 @@ function buildMoonpayMemo(data) {
 module.exports = {
   XCANNES_MEMO_TYPE,
   XCANNES_MEMO_FORMAT,
+  XCANNES_MEMO_FORMAT_ZLIB,
   MEMO_FORMAT_VERSION,
+  MEMO_MAX_JSON_BYTES,
   VALID_MEMO_TYPES,
   validateXcannesMemoPayload,
   buildWalletLabelMemo,

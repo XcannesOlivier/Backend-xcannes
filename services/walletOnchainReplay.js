@@ -1,10 +1,12 @@
 const {
   XCANNES_MEMO_TYPE,
   XCANNES_MEMO_FORMAT,
+  XCANNES_MEMO_FORMAT_ZLIB,
   validateXcannesMemoPayload,
 } = require('../utils/xcannesMemoSchemas');
 const { recordMemoMetric } = require('../utils/memoMetrics');
 const { normalizeCurrencyCode, XRPL_ASSET_CODES } = require('../utils/currency');
+const zlib = require('zlib');
 
 function decodeHexToUtf8Detailed(hex) {
   const raw = String(hex || '').trim();
@@ -40,10 +42,64 @@ function isXcannesMemo(memo, { allowMissingType = true } = {}) {
 
   const memoFormat = decodeMemoFieldHex(memo.MemoFormat);
   if (memoFormat) {
-    if (memoFormat.toLowerCase() !== XCANNES_MEMO_FORMAT) return false;
+    const fmt = memoFormat.toLowerCase();
+    if (fmt !== XCANNES_MEMO_FORMAT && fmt !== XCANNES_MEMO_FORMAT_ZLIB) return false;
   }
 
   return true;
+}
+
+/**
+ * Decode MemoData hex → JSON string.
+ * Supports two formats:
+ *   - application/json          → hex → UTF-8 → JSON string
+ *   - application/x-xcannes-zlib → hex → inflate → UTF-8 → JSON string
+ * Falls back to raw string if hex decode fails (legacy plain JSON).
+ */
+function decodeMemoData(memo) {
+  const memoFormat = decodeMemoFieldHex(memo.MemoFormat).toLowerCase();
+  const isZlib = memoFormat === XCANNES_MEMO_FORMAT_ZLIB;
+
+  if (isZlib) {
+    // Zlib-compressed binary: hex → Buffer → inflate → UTF-8
+    const raw = String(memo.MemoData || '').trim();
+    if (!raw) { recordMemoMetric('memo_decode_empty'); return null; }
+    if (!/^[0-9A-Fa-f]+$/.test(raw) || raw.length % 2 !== 0) {
+      recordMemoMetric('memo_decode_invalid_hex');
+      return null;
+    }
+    try {
+      const compressed = Buffer.from(raw, 'hex');
+      const inflated = zlib.inflateSync(compressed);
+      recordMemoMetric('memo_decode_zlib_ok');
+      return inflated.toString('utf8');
+    } catch {
+      recordMemoMetric('memo_decode_zlib_error');
+      return null;
+    }
+  }
+
+  // Legacy: hex → UTF-8 (application/json or missing format)
+  const decoded = decodeHexToUtf8Detailed(memo.MemoData);
+  if (decoded.ok && decoded.value) {
+    return decoded.value;
+  }
+
+  // Fallback: raw MemoData might be plain JSON (not hex-encoded)
+  const raw = String(memo.MemoData || '').trim();
+  if (raw.startsWith('{') && raw.endsWith('}')) {
+    recordMemoMetric('memo_decode_plain');
+    return raw;
+  }
+
+  if (decoded.reason === 'empty') {
+    recordMemoMetric('memo_decode_empty');
+  } else if (decoded.reason === 'decode_error') {
+    recordMemoMetric('memo_decode_error');
+  } else {
+    recordMemoMetric('memo_decode_invalid_hex');
+  }
+  return null;
 }
 
 function extractXcannesMemoEntries(memos, options = {}) {
@@ -54,26 +110,9 @@ function extractXcannesMemoEntries(memos, options = {}) {
     const memo = entry?.Memo || entry?.memo || null;
     if (!isXcannesMemo(memo, options)) continue;
 
-    const decoded = decodeHexToUtf8Detailed(memo.MemoData);
-    let text = '';
-    if (decoded.ok && decoded.value) {
-      text = decoded.value;
-    } else {
-      const raw = String(memo.MemoData || '').trim();
-      if (raw.startsWith('{') && raw.endsWith('}')) {
-        text = raw;
-        recordMemoMetric('memo_decode_plain');
-      } else {
-        if (decoded.reason === 'empty') {
-          recordMemoMetric('memo_decode_empty');
-        } else if (decoded.reason === 'decode_error') {
-          recordMemoMetric('memo_decode_error');
-        } else {
-          recordMemoMetric('memo_decode_invalid_hex');
-        }
-        continue;
-      }
-    }
+    const text = decodeMemoData(memo);
+    if (!text) continue;
+
     const trimmed = text.trim();
     if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
       recordMemoMetric('memo_json_invalid');

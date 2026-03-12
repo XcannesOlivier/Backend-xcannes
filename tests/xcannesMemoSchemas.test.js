@@ -8,6 +8,7 @@ const {
   buildPayreqMemo,
   buildMoonpayMemo,
   MEMO_FORMAT_VERSION,
+  MEMO_MAX_JSON_BYTES,
   toV2Compact,
   inferXcannesMemoType,
 } = require('../utils/xcannesMemoSchemas');
@@ -505,4 +506,53 @@ test('v2 payreq omits displayCurrencyCode when same as target', () => {
     displayCurrencyCode: 'EUR',
   });
   assert.equal(compact.dc, undefined); // omitted (equals target)
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MEMO SIZE GUARD
+// ═══════════════════════════════════════════════════════════════════════════════
+
+test('MEMO_MAX_JSON_BYTES is exported and equals 900', () => {
+  assert.equal(MEMO_MAX_JSON_BYTES, 900);
+});
+
+test('buildPayreqMemo rejects memo with note exceeding size limit', () => {
+  const hugeNote = 'A'.repeat(1000);
+  const result = buildPayreqMemo({
+    origin: 'manual',
+    targetCurrencyCode: 'EUR',
+    amountRlusd: 10,
+    note: hugeNote,
+  });
+  assert.equal(result, null);
+});
+
+test('buildConversionMemo rejects memo with too many lineStates', () => {
+  const lineStates = [];
+  for (let i = 0; i < 100; i++) {
+    lineStates.push({ currencyCode: `C${String(i).padStart(3, '0')}`, allocatedRlusdAfter: i * 10 });
+  }
+  const result = buildConversionMemo({
+    base: 'EUR',
+    quote: 'USD',
+    amountRlusd: 50,
+    amountRlusdGross: 51,
+    lineStates,
+  });
+  assert.equal(result, null);
+});
+
+test('normal-sized memos pass the size guard', () => {
+  const label = buildWalletLabelMemo({ label: 'Alice' });
+  assert.ok(label);
+  assert.equal(label.xc, 'wl');
+
+  const payreq = buildPayreqMemo({
+    origin: 'payreq',
+    targetCurrencyCode: 'EUR',
+    amountRlusd: 100,
+    note: 'Loyer mars',
+  });
+  assert.ok(payreq);
+  assert.equal(payreq.xc, 'pr');
 });

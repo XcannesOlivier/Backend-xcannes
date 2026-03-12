@@ -15,9 +15,10 @@ const router = express.Router();
 
 const {
   XCANNES_MEMO_TYPE,
-  XCANNES_MEMO_FORMAT,
+  XCANNES_MEMO_FORMAT_ZLIB,
   buildWalletLabelMemo,
 } = require('../../utils/xcannesMemoSchemas');
+const zlib = require('zlib');
 
 const { xrplRequest } = require('../xrplClient');
 const {
@@ -50,6 +51,7 @@ function stringToHex(str) {
 
 /**
  * Build the Memos array for a wallet_label memo.
+ * Uses zlib deflate compression for on-chain privacy.
  * @param {{ label: string, defaultCurrency?: string }} data
  * @returns {Array|null} XRPL Memos array or null if build fails
  */
@@ -57,12 +59,15 @@ function buildWalletLabelMemos(data) {
   const payload = buildWalletLabelMemo(data);
   if (!payload) return null;
 
+  const json = JSON.stringify(payload);
+  const compressed = zlib.deflateSync(Buffer.from(json, 'utf8'));
+
   return [
     {
       Memo: {
         MemoType: stringToHex(XCANNES_MEMO_TYPE),
-        MemoFormat: stringToHex(XCANNES_MEMO_FORMAT),
-        MemoData: stringToHex(JSON.stringify(payload)),
+        MemoFormat: stringToHex(XCANNES_MEMO_FORMAT_ZLIB),
+        MemoData: compressed.toString('hex').toUpperCase(),
       },
     },
   ];
