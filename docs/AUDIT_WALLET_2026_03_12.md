@@ -317,12 +317,12 @@ Exécutés via `node --test tests` (Node.js test runner natif).
 |---|---|---|
 | `walletRelayRouter.test.js` | ~30 | Challenge lifecycle complet (create, fetch, connect, submit, submit-blob, autofill, status, ping) |
 | `walletStatement.test.js` | ~25 | `buildCurrencyStatement` — deltas, running balance, catégories tx |
-| `walletOnchainReplay.test.js` | ~40 | Memo extraction, replay complet (label, currency_line, payreq, conversion) |
+| `walletOnchainReplay.test.js` | ~33 | Memo extraction, replay complet (label, payreq, conversion, moonpay) |
 | `walletCurrencyLines.test.js` | ~15 | Extraction RLUSD, compute summary |
 | `xrplPayments.test.js` | ~20 | Date XRPL, parsing payments, `shouldTrackPayment` |
 | `normalizeCurrencyCode.test.js` | ~20 | Normalisation devises + hex decode |
 | `decodeXrplCurrencyHex.test.js` | ~15 | Decode hex 40-char XRPL |
-| `xcannesMemoSchemas.test.js` | ~25 | Validation schemas memo (5 types) |
+| `xcannesMemoSchemas.test.js` | ~22 | Validation schemas memo (4 types) |
 | `originPolicy.test.js` | ~15 | CORS origin checker |
 | `walletRateLimiters.test.js` | ~10 | Rate limit IP + cleanup |
 | `walletDbHelpers.test.js` | ~8 | Validation adresse format |

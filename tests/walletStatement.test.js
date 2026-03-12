@@ -7,10 +7,10 @@ const { buildCurrencyStatement } = require('../services/walletStatement');
 // EXISTING TESTS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-test('buildCurrencyStatement excludes currency line operations when no fee movement exists', () => {
+test('buildCurrencyStatement excludes system operations with zero amounts', () => {
   const movements = [
     {
-      kind: 'CURRENCY_LINE_ACTIVATE',
+      kind: 'WALLET_LABEL',
       fromCurrencyCode: 'RLUSD',
       toCurrencyCode: 'XCANNES',
       amountRlusd: 0,
@@ -263,13 +263,12 @@ test('MOONPAY_BUY produces category=receive, MOONPAY_SELL produces category=send
   assert.ok(result.transactions[1].description.includes('bank account'));
 });
 
-test('WALLET_LABEL, CURRENCY_LINE_ACTIVATE, XRPL_TRUSTLINE_ADD are hidden', () => {
+test('WALLET_LABEL, XRPL_TRUSTLINE_ADD are hidden', () => {
   const result = buildCurrencyStatement({
     currencyCode: 'RLUSD',
     currentBalanceRlusd: 100,
     movements: [
       { kind: 'WALLET_LABEL', fromCurrencyCode: '', toCurrencyCode: 'RLUSD', amountRlusd: 0.001, includeInTransactions: true },
-      { kind: 'CURRENCY_LINE_ACTIVATE', fromCurrencyCode: '', toCurrencyCode: 'RLUSD', amountRlusd: 0.001, includeInTransactions: true },
       { kind: 'XRPL_TRUSTLINE_ADD', fromCurrencyCode: '', toCurrencyCode: 'RLUSD', amountRlusd: 0.001, includeInTransactions: true },
     ],
   });

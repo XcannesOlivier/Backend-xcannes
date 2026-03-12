@@ -115,41 +115,8 @@ test('replayWalletTransactions preserves defaultCurrency from wallet_label memo'
   assert.equal(state.defaultCurrency, 'EUR');
 });
 
-test('replayWalletTransactions applies currency_line activate', () => {
-  const txs = [
-    {
-      txHash: 'B1',
-      ledgerIndex: 5,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'eur',
-      }),
-    },
-  ];
-
-  const state = replayWalletTransactions(txs);
-  const line = state.lines.get('EUR');
-  assert.ok(line);
-  assert.equal(line.active, true);
-  assert.equal(line.allocatedRlusd, 0);
-});
-
 test('replayWalletTransactions applies payreq receive + conversion allocations', () => {
   const txs = [
-    {
-      txHash: 'C1',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
     {
       txHash: 'C2',
       ledgerIndex: 2,
@@ -195,17 +162,6 @@ test('replayWalletTransactions applies payreq receive + conversion allocations',
 test('replayWalletTransactions applies manual payreq receive when line active', () => {
   const txs = [
     {
-      txHash: 'M1',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
-    {
       txHash: 'M2',
       ledgerIndex: 2,
       direction: 'receive',
@@ -228,17 +184,6 @@ test('replayWalletTransactions applies manual payreq receive when line active', 
 
 test('replayWalletTransactions debits line on spread payreq send', () => {
   const txs = [
-    {
-      txHash: 'S1',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
     {
       txHash: 'S2',
       ledgerIndex: 2,
@@ -275,17 +220,6 @@ test('replayWalletTransactions debits line on spread payreq send', () => {
 
 test('replayWalletTransactions uses amountBase * fxRate when amountRlusdGross is missing', () => {
   const txs = [
-    {
-      txHash: 'C4',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
     {
       txHash: 'C5',
       ledgerIndex: 2,
@@ -326,17 +260,6 @@ test('replayWalletTransactions uses amountBase * fxRate when amountRlusdGross is
 
 test('replayWalletTransactions ignores conversion missing gross and base/fxRate for non-XRPL pair', () => {
   const txs = [
-    {
-      txHash: 'C7',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
     {
       txHash: 'C8',
       ledgerIndex: 2,
@@ -437,17 +360,6 @@ test('replayWalletTransactions auto-activates line on payreq receive', () => {
 test('replayWalletTransactionsDetailed emits PAYMENT_IN movement when line active', () => {
   const txs = [
     {
-      txHash: 'H1',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
-    {
       txHash: 'H2',
       ledgerIndex: 2,
       direction: 'receive',
@@ -468,27 +380,6 @@ test('replayWalletTransactionsDetailed emits PAYMENT_IN movement when line activ
   assert.equal(paymentIn.fromCurrencyCode, 'RLUSD');
   assert.equal(paymentIn.toCurrencyCode, 'EUR');
   assert.equal(paymentIn.amountRlusd, 25);
-});
-
-test('replayWalletTransactionsDetailed does not emit currency line fee movement', () => {
-  const txs = [
-    {
-      txHash: 'CL1',
-      ledgerIndex: 1,
-      direction: 'send',
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
-  ];
-
-  const result = replayWalletTransactionsDetailed(txs);
-  const movement = result.movements.find((m) => m.kind === 'CURRENCY_LINE_ACTIVATE');
-  assert.equal(movement, undefined);
 });
 
 test('replayWalletTransactionsDetailed auto-activates line on payreq receive', () => {
@@ -578,17 +469,6 @@ test('replayWalletTransactionsDetailed emits CONVERSION movement', () => {
 
 test('replayWalletTransactions tracks last* on state changes only (option B)', () => {
   const txs = [
-    {
-      txHash: 'L1',
-      ledgerIndex: 1,
-      memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
-        v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
-      }),
-    },
     {
       txHash: 'L3',
       ledgerIndex: 3,
@@ -893,30 +773,27 @@ test('replayWalletTransactionsDetailed deduplicates identical txHash in movement
       txHash: 'DEDUP_M1',
       ledgerIndex: 10,
       memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
+        xcannes: 'wallet_label',
+        schema: 'xcannes-wallet-label-v1',
         v: 1,
-        action: 'activate',
-        currencyCode: 'EUR',
+        label: 'FIRST',
       }),
     },
     {
       txHash: 'DEDUP_M1',
       ledgerIndex: 10,
       memos: buildMemo({
-        xcannes: 'currency_line',
-        schema: 'xcannes-currency-line-v1',
+        xcannes: 'wallet_label',
+        schema: 'xcannes-wallet-label-v1',
         v: 1,
-        action: 'activate',
-        currencyCode: 'GBP',
+        label: 'SECOND',
       }),
     },
   ];
 
   const result = replayWalletTransactionsDetailed(txs, { anchorMode: true });
-  // Second tx should be skipped — only EUR line, no GBP
-  assert.ok(result.state.lines.has('EUR'), 'EUR should be activated');
-  assert.ok(!result.state.lines.has('GBP'), 'GBP should NOT be activated (dedup)');
+  // Second tx should be skipped — label remains FIRST
+  assert.equal(result.state.walletLabel, 'FIRST');
 });
 
 // ═══════════════════════════════════════════════════════════

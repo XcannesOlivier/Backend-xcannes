@@ -72,7 +72,6 @@ function movementToTransaction(movement) {
   if (kind === 'XRPL_FEES_TOTAL') category = 'fee';
   // Trustline operations are system-only, not shown to users.
   if (kind === 'XRPL_TRUSTLINE_ADD' || kind === 'XRPL_TRUSTLINE_REMOVE') return null;
-  if (kind === 'CURRENCY_LINE_ACTIVATE') return null;
   if (kind === 'WALLET_LABEL') return null;
 
   let description = '';

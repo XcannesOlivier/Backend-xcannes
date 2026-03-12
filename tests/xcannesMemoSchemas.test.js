@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const {
   validateXcannesMemoPayload,
   buildWalletLabelMemo,
-  buildCurrencyLineMemo,
   buildConversionMemo,
   buildPayreqMemo,
   buildMoonpayMemo,
@@ -193,10 +192,6 @@ test('builders return normalized payloads', () => {
   assert.equal(label.v, 1);
   assert.equal(label.xcannes, 'wallet_label');
 
-  const line = buildCurrencyLineMemo({ action: 'activate', currencyCode: 'eur' });
-  assert.equal(line.schema, 'xcannes-currency-line-v1');
-  assert.equal(line.currencyCode, 'EUR');
-
   const conversion = buildConversionMemo({
     base: 'EUR',
     quote: 'USD',
@@ -323,18 +318,4 @@ test('validateXcannesMemoPayload in parse mode infers type from fields', () => {
   assert.equal(result.ok, true);
   assert.equal(result.type, 'payreq');
   assert.equal(result.legacy, true);
-});
-
-test('buildCurrencyLineMemo produces a valid activate memo', () => {
-  const memo = buildCurrencyLineMemo({ action: 'activate', currencyCode: 'mad' });
-  assert.ok(memo);
-  assert.equal(memo.xcannes, 'currency_line');
-  assert.equal(memo.schema, 'xcannes-currency-line-v1');
-  assert.equal(memo.action, 'activate');
-  assert.equal(memo.currencyCode, 'MAD');
-});
-
-test('buildCurrencyLineMemo normalizes currencyCode to uppercase', () => {
-  const memo = buildCurrencyLineMemo({ action: 'activate', currencyCode: 'eur' });
-  assert.equal(memo.currencyCode, 'EUR');
 });

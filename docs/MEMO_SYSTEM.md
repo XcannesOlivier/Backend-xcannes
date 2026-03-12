@@ -29,24 +29,7 @@ Déclenché lors de l'activation initiale ou du renommage du wallet.
 - **Sur TrustSet RLUSD** : lors de l'activation initiale via le `WalletSetupDropdown` (Step 2), le `wallet_label` est attaché directement au memo de la transaction TrustSet. Cela permet au système de détecter le nom du wallet dès l'activation de la trustline, sans transaction supplémentaire.
 - **Fichiers** : `useWalletLabel.js`, `WalletDashboard.jsx`, `WalletSetupDropdown.jsx`
 
-### 2. `currency_line` — Activation d'une devise (legacy)
-
-Historiquement, activer une ligne de devise nécessitait un memo on-chain. Ce memo reste supporté par le replay pour la rétrocompatibilité, mais **les lignes sont désormais activées automatiquement et gratuitement** lors de la première opération (conversion, paiement reçu, etc.).
-
-```json
-{
-  "xcannes": "currency_line",
-  "schema": "currency_line_v1",
-  "v": 1,
-  "action": "activate",
-  "currencyCode": "EUR"
-}
-```
-
-- **Transaction** : self-payment 1 drop XRP + memo (legacy uniquement)
-- **Effet replay** : marque la ligne active dans `state.lines` (redondant avec l'auto-activation)
-
-### 3. `conversion` — Swap entre devises virtuelles
+### 2. `conversion` — Swap entre devises virtuelles
 
 Conversion d'une allocation RLUSD d'une devise vers une autre (ex. EUR → GBP).
 
@@ -75,7 +58,7 @@ Conversion d'une allocation RLUSD d'une devise vers une autre (ex. EUR → GBP).
 - **Effet replay** : débite `base`, crédite `quote` via `adjustLineAllocation()`
 - **Fichiers** : `useSwapConversion.js`
 
-### 4. `payreq` — Envoi ou réception de paiement
+### 3. `payreq` — Envoi ou réception de paiement
 
 Paiement RLUSD à/d'un autre utilisateur, taggé vers une devise cible.
 
@@ -110,9 +93,7 @@ Paiement RLUSD à/d'un autre utilisateur, taggé vers une devise cible.
 - **Notification** : un bandeau orange informe l'utilisateur quand la devise de paiement diffère de la devise demandée
 - **Memo** : le `targetCurrencyCode` contient toujours la devise **demandée** par le destinataire, pas celle utilisée pour payer
 
-### 5. `moonpay` — Achat / vente fiat via MoonPay
-
-> **Note** : L'ancien type `allocation_adjust` (ajustement manuel d'allocation) a été **supprimé le 12 mars 2026**. Il n'avait jamais été exposé côté UI. Un nouveau système de réconciliation automatique est prévu pour le remplacer.
+### 4. `moonpay` — Achat / vente fiat via MoonPay
 
 Entrée ou sortie de fiat via MoonPay.
 
@@ -199,7 +180,6 @@ Quand un utilisateur ouvre son wallet, le serveur :
 4. applyMemoEntry(state, entry, meta)
        │
        ├─ wallet_label   → applyWalletLabelMemo()    → state.walletLabel
-       ├─ currency_line  → applyCurrencyLineMemo()    → state.lines[code].active = true (legacy)
        ├─ conversion     → applyConversionMemo()      → ±allocatedRlusd sur 2 lignes (auto-active)
        ├─ payreq         → applyPayreqMemo()          → ±allocatedRlusd sur 1 ligne (auto-active)
        └─ moonpay        → applyMoonpayMemo()         → mouvement enregistré
@@ -284,7 +264,6 @@ Le système de relevés (`walletStatement.js`) construit un historique par devis
 | Type | Raison |
 |------|--------|
 | `WALLET_LABEL` | Opération système (nommage), aucun impact financier |
-| `CURRENCY_LINE_ACTIVATE` | Legacy, aucun impact financier |
 | `XRPL_TRUSTLINE_ADD` / `XRPL_TRUSTLINE_REMOVE` | Opération système, utilisé uniquement pour la validation interne de la trustline RLUSD |
 
 ### Règles de mappage XRP / RLUSD

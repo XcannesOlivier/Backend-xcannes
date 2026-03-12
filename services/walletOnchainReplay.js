@@ -192,30 +192,6 @@ function applyWalletLabelMemo(state, payload, meta = {}, options = {}) {
   return true;
 }
 
-function applyCurrencyLineMemo(state, payload, meta = {}, options = {}) {
-  if (!state || !payload) return false;
-  const action = String(payload?.action || '').trim().toLowerCase();
-  const currencyCode = normalizeCurrencyCode(payload?.currencyCode);
-  if (!action || !currencyCode) return false;
-
-  const line = ensureLine(state, currencyCode);
-  if (!line) return false;
-
-  if (action === 'activate') {
-    line.active = true;
-  } else {
-    // Legacy 'delete' memos (if any exist on-chain) are silently ignored.
-    return false;
-  }
-
-  line.lastLedgerIndex = Number.isFinite(meta?.ledgerIndex)
-    ? meta.ledgerIndex
-    : line.lastLedgerIndex;
-  line.lastTxHash = meta?.txHash || line.lastTxHash;
-
-  return true;
-}
-
 function adjustLineAllocation(state, currencyCode, delta, meta = {}, options = {}) {
   const normalized = normalizeCurrencyCode(currencyCode);
   const line = ensureLine(state, normalized);
@@ -267,8 +243,6 @@ function extractLineAnchors(entry) {
     }
   } else if (entry.type === 'payreq') {
     addAnchor(payload?.targetCurrencyCode ?? payload?.targetCurrency, payload?.allocatedRlusdAfter);
-  } else if (entry.type === 'currency_line') {
-    addAnchor(payload?.currencyCode ?? payload?.currency, payload?.allocatedRlusdAfter);
   }
 
   return anchors.size > 0 ? anchors : null;
@@ -494,7 +468,6 @@ function applyMoonpayMemo(state, payload, meta = {}, options = {}) {
 function applyMemoEntry(state, entry, meta = {}, options = {}) {
   if (!state || !entry) return false;
   if (entry.type === 'wallet_label') return applyWalletLabelMemo(state, entry.payload, meta, options);
-  if (entry.type === 'currency_line') return applyCurrencyLineMemo(state, entry.payload, meta, options);
   if (entry.type === 'conversion') return applyConversionMemo(state, entry.payload, meta, options);
   if (entry.type === 'payreq') return applyPayreqMemo(state, entry.payload, meta, options);
   if (entry.type === 'moonpay') return applyMoonpayMemo(state, entry.payload, meta, options);

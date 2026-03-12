@@ -9,7 +9,7 @@
 
 Le wallet Xcannes utilise un système **100% on-chain** basé sur des memos XRPL. Chaque action utilisateur produit un payload JSON typé, encodé en hexadécimal et attaché à une transaction XRPL. L'état complet du wallet est reconstruit (replay) en rejouant chronologiquement toutes les transactions.
 
-**5 types de memos** sont définis dans `XCANNES_MEMO_SCHEMAS`.
+**4 types de memos** sont définis dans `XCANNES_MEMO_SCHEMAS`.
 
 ---
 
@@ -18,12 +18,9 @@ Le wallet Xcannes utilise un système **100% on-chain** basé sur des memos XRPL
 | # | Type | Schema | Version | Description |
 |---|------|--------|---------|-------------|
 | 1 | `wallet_label` | `xcannes-wallet-label-v1` | 1 | Nommage du wallet (activation initiale ou renommage) |
-| 2 | `currency_line` | `xcannes-currency-line-v1` | 1 | Activation d'une ligne de devise (legacy) |
-| 3 | `conversion` | `xcannes-convert-v1` | 1 | Swap FX entre devises virtuelles |
-| 4 | `payreq` | `xcannes-payreq-v1` | 1 | Envoi ou réception de paiement RLUSD |
-| 5 | `moonpay` | `xcannes-moonpay-v1` | 1 | Achat / vente fiat via MoonPay |
-
-> **Note** : Le type `allocation_adjust` (`xcannes-allocation-v1`) a été **supprimé le 12 mars 2026**. Le schema, le builder, le replay, les anchors, les tests et les relevés associés ont été intégralement retirés du code. Un nouveau système de réconciliation automatique est prévu pour le remplacer.
+| 2 | `conversion` | `xcannes-convert-v1` | 1 | Swap FX entre devises virtuelles |
+| 3 | `payreq` | `xcannes-payreq-v1` | 1 | Envoi ou réception de paiement RLUSD |
+| 4 | `moonpay` | `xcannes-moonpay-v1` | 1 | Achat / vente fiat via MoonPay |
 
 ---
 
@@ -59,37 +56,7 @@ Le wallet Xcannes utilise un système **100% on-chain** basé sur des memos XRPL
 
 ---
 
-### 3.2 `currency_line` — Activation de ligne de devise (LEGACY)
-
-**Payload JSON** :
-```json
-{
-  "xcannes": "currency_line",
-  "schema": "xcannes-currency-line-v1",
-  "v": 1,
-  "action": "activate",
-  "currencyCode": "EUR",
-  "allocatedRlusdAfter": 0
-}
-```
-
-| Champ | Requis | Validation |
-|-------|--------|------------|
-| `action` | ✅ | Valeurs autorisées : `activate` |
-| `currencyCode` | ✅ | Code devise normalisé |
-| `allocatedRlusdAfter` | ❌ | Nombre ≥ 0 (anchor) |
-
-**Statut** : ⚠️ **LEGACY** — Les lignes sont désormais auto-activées lors de la première opération. Ce type reste supporté par le replay pour la rétrocompatibilité.
-
-**Création frontend** : Aucun composant n'appelle `buildCurrencyLineMemo()` — le builder est exporté uniquement pour les tests.
-
-**Création backend** : Aucune route ne crée ce type de memo.
-
-**Replay backend** : `applyCurrencyLineMemo()` → marque `line.active = true`. L'action `'delete'` est ignorée silencieusement.
-
----
-
-### 3.3 `conversion` — Swap FX entre devises
+### 3.2 `conversion` — Swap FX entre devises
 
 **Payload JSON** :
 ```json
@@ -139,7 +106,7 @@ Le wallet Xcannes utilise un système **100% on-chain** basé sur des memos XRPL
 
 ---
 
-### 3.4 `payreq` — Paiement envoyé / reçu
+### 3.3 `payreq` — Paiement envoyé / reçu
 
 **Payload JSON** :
 ```json
@@ -187,28 +154,7 @@ Le wallet Xcannes utilise un système **100% on-chain** basé sur des memos XRPL
 
 ---
 
-### 3.5 `allocation_adjust` — **SUPPRIMÉ** _(12 mars 2026)_
-
-> **Ce type de memo a été intégralement supprimé du code le 12 mars 2026.**
->
-> L'ancien système `allocation_adjust` permettait de réconcilier manuellement les lignes de devises virtuelles après une dépense RLUSD externe (hors Xcannes). Il supportait les modes simple et batch (`adjustments[]`), avec les actions `allocate` et `deallocate`.
->
-> **Raison de la suppression** : le système d'ajustement manuel n'a jamais été exposé côté UI (aucun composant frontend, aucune route backend). Le code était complet côté backend (schema, builder, replay, anchors, statements, tests) mais constituait du code mort. Il sera remplacé par un nouveau mécanisme de réconciliation automatique.
->
-> **Éléments supprimés** :
-> - Schema `xcannes-allocation-v1` et `VALID_ALLOC_ACTIONS` (backend + frontend)
-> - `normalizeAllocationAdjustPayload()` (backend + frontend)
-> - `buildAllocationAdjustMemo()` (backend + frontend + export `xrplMemo.js`)
-> - `resolveAllocationActionSign()` et `applyAllocationAdjustMemo()` (`walletOnchainReplay.js`)
-> - Support `allocation_adjust` dans `extractLineAnchors()` et `applyMemoEntry()`
-> - Bypass `adjustment: true` dans `walletStatement.js` (les allocations internes sont désormais toujours filtrées)
-> - 6 tests associés supprimés (2 schemas, 3 replay, 1 statement)
->
-> **Infrastructure conservée** : `adjustLineAllocation()` reste en place (utilisé par `conversion` et `payreq`).
-
----
-
-### 3.5 `moonpay` — Achat / vente fiat via MoonPay
+### 3.4 `moonpay` — Achat / vente fiat via MoonPay
 
 **Payload JSON** :
 ```json
@@ -248,7 +194,6 @@ Le wallet Xcannes utilise un système **100% on-chain** basé sur des memos XRPL
 | Type de memo | Frontend PWA | Backend API | Wallet Native |
 |---|---|---|---|
 | `wallet_label` | ✅ `useWalletActivation.js` | ✅ `activationRoutes.js` | ❌ (signe seulement) |
-| `currency_line` | ❌ (legacy, jamais appelé) | ❌ | ❌ |
 | `conversion` | ✅ `useSwapConversion.js` | ❌ | ❌ |
 | `payreq` | ✅ `useSendTransaction.js` | ❌ | ❌ |
 | `moonpay` | ✅ `useSendTransaction.js` (sell) | ❌ | ❌ |
@@ -290,7 +235,6 @@ Injecté dans tx.Memos → signé par Wallet (PWA/Native) → soumis au XRPL
    └─ validateXcannesMemoPayload(mode: 'parse', allowLegacy: true)
 4. applyMemoEntry(state, entry, meta)
    ├─ wallet_label   → state.walletLabel
-   ├─ currency_line  → state.lines[code].active (legacy)
    ├─ conversion     → ±allocatedRlusd sur 2 lignes
    ├─ payreq         → ±allocatedRlusd sur 1 ligne
    └─ moonpay        → mouvement enregistré (pas d'alloc)
@@ -303,9 +247,7 @@ Injecté dans tx.Memos → signé par Wallet (PWA/Native) → soumis au XRPL
 
 ### 7.1 Fonctionnalités non implémentées côté frontend
 
-| Fonction | Statut |
-|----------|--------|
-| `buildCurrencyLineMemo` | Exporté pour tests uniquement. Legacy — les lignes sont auto-activées. |
+_(Aucune fonctionnalité en attente.)_
 
 ### 7.2 Heuristique MoonPay Buy (legacy)
 
@@ -317,7 +259,7 @@ Le replay backend détecte les achats MoonPay **sans memo explicite** via un `mo
 
 ### 7.4 Système d'anchors
 
-Les types `conversion`, `payreq` et `currency_line` supportent le champ `allocatedRlusdAfter` (ou `lineStates[]`), qui sert de point d'ancrage absolu pour recalibrer l'allocation lors du replay. Ce mécanisme protège contre la dérive cumulative.
+Les types `conversion` et `payreq` supportent le champ `allocatedRlusdAfter` (ou `lineStates[]`), qui sert de point d'ancrage absolu pour recalibrer l'allocation lors du replay. Ce mécanisme protège contre la dérive cumulative.
 
 ### 7.5 Tolérance legacy (parsing vs. création)
 
@@ -336,7 +278,7 @@ Différences mineures :
 - Le frontend utilise une implémentation locale de `normalizeCurrencyCode` (avec décodage hex XRPL browser-compatible)
 - Le backend utilise `require('./currency')` pour `normalizeCurrencyCode` et `XRPL_ASSET_CODES`
 
-Les 5 schemas, les builders et les règles de validation sont **identiques** entre les deux fichiers.
+Les 4 schemas, les builders et les règles de validation sont **identiques** entre les deux fichiers.
 
 ---
 
@@ -344,17 +286,17 @@ Les 5 schemas, les builders et les règles de validation sont **identiques** ent
 
 | Fichier | Rôle |
 |---------|------|
-| `Xcannes-/src/utils/xcannesMemoSchemas.js` | 5 schemas, validation, builders (front) |
+| `Xcannes-/src/utils/xcannesMemoSchemas.js` | 4 schemas, validation, builders (front) |
 | `Xcannes-/src/utils/xrplMemo.js` | Encodage hex XRPL, `buildXrplJsonMemo()` (front) |
 | `Xcannes-/src/utils/walletSpread.js` | Calcul du spread 1%, construction tx spread |
 | `Xcannes-/src/components/wallet/hooks/useWalletActivation.js` | Création memo `wallet_label` |
 | `Xcannes-/src/components/wallet/hooks/useSwapConversion.js` | Création memo `conversion` |
 | `Xcannes-/src/components/wallet/hooks/useSendTransaction.js` | Création memos `payreq` + `moonpay` (sell) |
-| `utils/xcannesMemoSchemas.js` | 5 schemas, validation, builders (back) |
+| `utils/xcannesMemoSchemas.js` | 4 schemas, validation, builders (back) |
 | `utils/memoMetrics.js` | Métriques de décodage/encodage des memos |
 | `services/walletOnchainReplay.js` | Replay complet : extraction, validation, application |
 | `services/walletStatement.js` | Relevés par devise avec soldes courants |
 | `services/routes/activationRoutes.js` | Route `prepare-activation` (création `wallet_label` serveur) |
-| `tests/xcannesMemoSchemas.test.js` | Tests des 5 schemas + builders |
+| `tests/xcannesMemoSchemas.test.js` | Tests des 4 schemas + builders |
 | `tests/activationRoutes.test.js` | Tests d'activation avec round-trip hex |
 | `tests/walletOnchainReplay.test.js` | Tests du replay complet |
