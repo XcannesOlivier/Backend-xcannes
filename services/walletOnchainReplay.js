@@ -86,24 +86,15 @@ function extractXcannesMemoEntries(memos, options = {}) {
         recordMemoMetric('memo_json_invalid');
         continue;
       }
-      const validation = validateXcannesMemoPayload(payload, {
-        mode: 'parse',
-        allowLegacy: options.allowLegacySchema !== false,
-      });
+      const validation = validateXcannesMemoPayload(payload, { mode: 'parse' });
       if (!validation.ok) {
         recordMemoMetric('memo_schema_invalid');
         continue;
-      }
-      if (validation.legacy) {
-        recordMemoMetric('memo_legacy_accepted');
       }
       recordMemoMetric('memo_parsed_ok');
       entries.push({
         type: validation.type,
         payload: validation.payload,
-        schema: validation.schema,
-        version: validation.version,
-        legacy: validation.legacy,
         memoType: decodeMemoFieldHex(memo.MemoType),
         memoFormat: decodeMemoFieldHex(memo.MemoFormat),
       });

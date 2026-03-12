@@ -7,13 +7,15 @@ const {
   buildConversionMemo,
   buildPayreqMemo,
   buildMoonpayMemo,
+  MEMO_FORMAT_VERSION,
+  toV2Compact,
+  inferXcannesMemoType,
 } = require('../utils/xcannesMemoSchemas');
 
 test('validateXcannesMemoPayload accepts a valid wallet_label memo (create)', () => {
   const payload = {
     xcannes: 'wallet_label',
-    schema: 'xcannes-wallet-label-v1',
-    v: 1,
+    v: 2,
     label: 'MON WALLET',
   };
 
@@ -26,8 +28,7 @@ test('validateXcannesMemoPayload accepts a valid wallet_label memo (create)', ()
 test('validateXcannesMemoPayload rejects wallet_label without label', () => {
   const payload = {
     xcannes: 'wallet_label',
-    schema: 'xcannes-wallet-label-v1',
-    v: 1,
+    v: 2,
   };
 
   const result = validateXcannesMemoPayload(payload, { mode: 'create' });
@@ -38,8 +39,7 @@ test('validateXcannesMemoPayload rejects wallet_label without label', () => {
 test('payreq memo requires origin in create mode', () => {
   const payload = {
     xcannes: 'payreq',
-    schema: 'xcannes-payreq-v1',
-    v: 1,
+    v: 2,
     targetCurrencyCode: 'EUR',
     amountRlusd: 10,
   };
@@ -53,8 +53,7 @@ test('payreq memo accepts manual/spread origins in create mode', () => {
   for (const origin of ['manual', 'spread']) {
     const payload = {
       xcannes: 'payreq',
-      schema: 'xcannes-payreq-v1',
-      v: 1,
+      v: 2,
       origin,
       targetCurrencyCode: 'EUR',
       amountRlusd: 10,
@@ -69,8 +68,7 @@ test('payreq memo accepts manual/spread origins in create mode', () => {
 test('payreq memo rejects unknown origin in create mode', () => {
   const payload = {
     xcannes: 'payreq',
-    schema: 'xcannes-payreq-v1',
-    v: 1,
+    v: 2,
     origin: 'foo',
     targetCurrencyCode: 'EUR',
     amountRlusd: 10,
@@ -81,25 +79,20 @@ test('payreq memo rejects unknown origin in create mode', () => {
   assert.ok(result.errors.includes('payreq.origin'));
 });
 
-test('payreq legacy payload is accepted in parse mode', () => {
+test('payreq without xc/xcannes marker is rejected in parse mode', () => {
   const payload = {
     targetCurrencyCode: 'EUR',
     amountRlusd: 10,
   };
 
   const result = validateXcannesMemoPayload(payload, { mode: 'parse' });
-  assert.equal(result.ok, true);
-  assert.equal(result.type, 'payreq');
-  assert.equal(result.legacy, true);
-  assert.equal(result.payload.schema, 'xcannes-payreq-v1');
-  assert.equal(result.payload.v, 1);
+  assert.equal(result.ok, false);
 });
 
 test('conversion memo rejects non-positive amountRlusd', () => {
   const payload = {
     xcannes: 'conversion',
-    schema: 'xcannes-convert-v1',
-    v: 1,
+    v: 2,
     base: 'EUR',
     quote: 'USD',
     amountRlusd: 0,
@@ -113,8 +106,7 @@ test('conversion memo rejects non-positive amountRlusd', () => {
 test('conversion memo rejects missing gross and base/fxRate for non-XRPL pair', () => {
   const payload = {
     xcannes: 'conversion',
-    schema: 'xcannes-convert-v1',
-    v: 1,
+    v: 2,
     base: 'EUR',
     quote: 'USD',
     amountRlusd: 12,
@@ -128,8 +120,7 @@ test('conversion memo rejects missing gross and base/fxRate for non-XRPL pair', 
 test('conversion memo allows missing gross/base/fxRate for XRPL assets', () => {
   const payload = {
     xcannes: 'conversion',
-    schema: 'xcannes-convert-v1',
-    v: 1,
+    v: 2,
     base: 'XRP',
     quote: 'RLUSD',
     amountRlusd: 5,
@@ -142,8 +133,7 @@ test('conversion memo allows missing gross/base/fxRate for XRPL assets', () => {
 test('conversion memo accepts lineStates anchors', () => {
   const payload = {
     xcannes: 'conversion',
-    schema: 'xcannes-convert-v1',
-    v: 1,
+    v: 2,
     base: 'EUR',
     quote: 'USD',
     amountRlusd: 12,
@@ -162,8 +152,7 @@ test('conversion memo accepts lineStates anchors', () => {
 test('payreq memo accepts allocatedRlusdAfter anchor', () => {
   const payload = {
     xcannes: 'payreq',
-    schema: 'xcannes-payreq-v1',
-    v: 1,
+    v: 2,
     origin: 'manual',
     targetCurrencyCode: 'EUR',
     amountRlusd: 10,
@@ -177,20 +166,21 @@ test('payreq memo accepts allocatedRlusdAfter anchor', () => {
 
 test('buildWalletLabelMemo includes defaultCurrency when provided', () => {
   const withCurrency = buildWalletLabelMemo({ label: 'John', defaultCurrency: 'eur' });
-  assert.equal(withCurrency.xcannes, 'wallet_label');
-  assert.equal(withCurrency.label, 'John');
-  assert.equal(withCurrency.defaultCurrency, 'EUR');
+  assert.equal(withCurrency.xc, 'wl');
+  assert.equal(withCurrency.l, 'John');
+  assert.equal(withCurrency.dc, 'EUR');
+  assert.equal(withCurrency.v, 2);
 
   const withoutCurrency = buildWalletLabelMemo({ label: 'Jane' });
-  assert.equal(withoutCurrency.label, 'Jane');
-  assert.equal(withoutCurrency.defaultCurrency, undefined);
+  assert.equal(withoutCurrency.l, 'Jane');
+  assert.equal(withoutCurrency.dc, undefined);
 });
 
-test('builders return normalized payloads', () => {
+test('builders return v2 compact payloads', () => {
   const label = buildWalletLabelMemo({ label: 'Test' });
-  assert.equal(label.schema, 'xcannes-wallet-label-v1');
-  assert.equal(label.v, 1);
-  assert.equal(label.xcannes, 'wallet_label');
+  assert.equal(label.xc, 'wl');
+  assert.equal(label.v, 2);
+  assert.equal(label.schema, undefined); // v2 has no schema field
 
   const conversion = buildConversionMemo({
     base: 'EUR',
@@ -198,14 +188,19 @@ test('builders return normalized payloads', () => {
     amountRlusd: 12,
     amountRlusdGross: 12,
   });
-  assert.equal(conversion.schema, 'xcannes-convert-v1');
+  assert.equal(conversion.xc, 'cv');
+  assert.equal(conversion.b, 'EUR');
+  assert.equal(conversion.q, 'USD');
+  assert.equal(conversion.r, 12);
 
   const payreq = buildPayreqMemo({
     origin: 'payreq',
     targetCurrencyCode: 'EUR',
     amountRlusd: 5,
   });
-  assert.equal(payreq.schema, 'xcannes-payreq-v1');
+  assert.equal(payreq.xc, 'pr');
+  assert.equal(payreq.tc, 'EUR');
+  assert.equal(payreq.o, 'p'); // short origin
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -220,14 +215,12 @@ test('buildMoonpayMemo produces a valid buy memo', () => {
     amountRlusd: 95,
   });
   assert.ok(memo);
-  assert.equal(memo.xcannes, 'moonpay');
-  assert.equal(memo.schema, 'xcannes-moonpay-v1');
-  assert.equal(memo.v, 1);
-  assert.equal(memo.side, 'buy');
-  assert.equal(memo.provider, 'moonpay');
-  assert.equal(memo.currencyCode, 'EUR');
-  assert.equal(memo.amount, 100);
-  assert.equal(memo.amountRlusd, 95);
+  assert.equal(memo.xc, 'mp');
+  assert.equal(memo.v, 2);
+  assert.equal(memo.sd, 'b');   // short side
+  assert.equal(memo.c, 'EUR');
+  assert.equal(memo.a, 100);
+  assert.equal(memo.r, 95);
 });
 
 test('buildMoonpayMemo produces a valid sell memo', () => {
@@ -238,8 +231,8 @@ test('buildMoonpayMemo produces a valid sell memo', () => {
     amountRlusd: 50,
   });
   assert.ok(memo);
-  assert.equal(memo.side, 'sell');
-  assert.equal(memo.currencyCode, 'MAD');
+  assert.equal(memo.sd, 's');   // short side
+  assert.equal(memo.c, 'MAD');
 });
 
 test('buildMoonpayMemo returns null for invalid side', () => {
@@ -251,8 +244,7 @@ test('buildMoonpayMemo returns null for invalid side', () => {
 test('validateXcannesMemoPayload accepts moonpay memo in create mode', () => {
   const payload = {
     xcannes: 'moonpay',
-    schema: 'xcannes-moonpay-v1',
-    v: 1,
+    v: 2,
     side: 'buy',
     amountRlusd: 100,
   };
@@ -266,8 +258,7 @@ test('validateXcannesMemoPayload accepts moonpay memo in create mode', () => {
 test('validateXcannesMemoPayload rejects moonpay without side', () => {
   const payload = {
     xcannes: 'moonpay',
-    schema: 'xcannes-moonpay-v1',
-    v: 1,
+    v: 2,
     amountRlusd: 100,
   };
   const result = validateXcannesMemoPayload(payload, { mode: 'create' });
@@ -278,8 +269,7 @@ test('validateXcannesMemoPayload rejects moonpay without side', () => {
 test('validateXcannesMemoPayload rejects moonpay with bad side', () => {
   const payload = {
     xcannes: 'moonpay',
-    schema: 'xcannes-moonpay-v1',
-    v: 1,
+    v: 2,
     side: 'exchange',
     amountRlusd: 100,
   };
@@ -302,20 +292,217 @@ test('validateXcannesMemoPayload rejects non-object payload', () => {
 test('validateXcannesMemoPayload rejects unknown memo type', () => {
   const result = validateXcannesMemoPayload({
     xcannes: 'unknown_type',
-    schema: 'xcannes-unknown-v1',
-    v: 1,
+    v: 2,
   });
   assert.equal(result.ok, false);
   assert.ok(result.errors.includes('type'));
 });
 
-test('validateXcannesMemoPayload in parse mode infers type from fields', () => {
-  // Legacy payreq without xcannes field — inferred from targetCurrencyCode
+test('validateXcannesMemoPayload in parse mode requires xc or xcannes marker', () => {
   const result = validateXcannesMemoPayload({
     targetCurrencyCode: 'USD',
     amountRlusd: 5,
   }, { mode: 'parse' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('type'));
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// V2 COMPACT FORMAT — round-trip tests
+// ═══════════════════════════════════════════════════════════════════════════════
+
+test('v2 round-trip: buildConversionMemo → parse → long keys', () => {
+  const compact = buildConversionMemo({
+    base: 'EUR',
+    quote: 'GBP',
+    amountRlusd: 117.5,
+    amountRlusdGross: 118.69,
+    amountBase: 100,
+    fxRate: 1.175,
+    fxSource: 'FAWAZ',
+    spreadRlusd: 1.19,
+    lineStates: [
+      { currencyCode: 'EUR', allocatedRlusdAfter: 350 },
+      { currencyCode: 'GBP', allocatedRlusdAfter: 317.5 },
+    ],
+  });
+
+  // Verify compact format
+  assert.equal(compact.xc, 'cv');
+  assert.equal(compact.v, 2);
+  assert.equal(compact.b, 'EUR');
+  assert.equal(compact.q, 'GBP');
+  assert.equal(compact.r, 117.5);
+  assert.equal(compact.ab, 100);
+  assert.equal(compact.fx, 1.175);
+  assert.equal(compact.sp, 1.19);
+  assert.equal(compact.rg, 118.69); // amountRlusdGross compacted
+  assert.equal(compact.fs, undefined); // FAWAZ is default, omitted
+  assert.deepEqual(compact.ls, [['EUR', 350], ['GBP', 317.5]]);
+  assert.equal(compact.schema, undefined); // no schema in v2
+
+  // Parse it back — should produce long-key normalized payload
+  const parsed = validateXcannesMemoPayload(compact, { mode: 'parse' });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.type, 'conversion');
+  assert.equal(parsed.payload.base, 'EUR');
+  assert.equal(parsed.payload.quote, 'GBP');
+  assert.equal(parsed.payload.amountRlusd, 117.5);
+  assert.equal(parsed.payload.amountRlusdGross, 118.69); // survives round-trip
+  assert.equal(parsed.payload.amountBase, 100);
+  assert.equal(parsed.payload.fxRate, 1.175);
+  assert.equal(parsed.payload.spreadRlusd, 1.19);
+  assert.equal(parsed.payload.lineStates.length, 2);
+  assert.equal(parsed.payload.lineStates[0].currencyCode, 'EUR');
+  assert.equal(parsed.payload.lineStates[0].allocatedRlusdAfter, 350);
+});
+
+test('v2 round-trip: buildPayreqMemo → parse → long keys', () => {
+  const compact = buildPayreqMemo({
+    origin: 'payreq',
+    targetCurrencyCode: 'EUR',
+    amountRlusd: 100,
+    displayAmount: 92.59,
+    fxRate: 1.08,
+    fxSource: 'FAWAZ',
+    allocatedRlusdAfter: 350,
+    note: 'Loyer',
+  });
+
+  assert.equal(compact.xc, 'pr');
+  assert.equal(compact.o, 'p');    // short origin
+  assert.equal(compact.tc, 'EUR');
+  assert.equal(compact.r, 100);
+  assert.equal(compact.da, 92.59);
+  assert.equal(compact.n, 'Loyer');
+  assert.equal(compact.fs, undefined); // FAWAZ omitted
+
+  const parsed = validateXcannesMemoPayload(compact, { mode: 'parse' });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.type, 'payreq');
+  assert.equal(parsed.payload.origin, 'payreq');   // expanded back to long
+  assert.equal(parsed.payload.targetCurrencyCode, 'EUR');
+  assert.equal(parsed.payload.amountRlusd, 100);
+  assert.equal(parsed.payload.allocatedRlusdAfter, 350);
+  assert.equal(parsed.payload.note, 'Loyer');
+});
+
+test('v2 round-trip: buildWalletLabelMemo → parse → long keys', () => {
+  const compact = buildWalletLabelMemo({ label: 'Mon Wallet', defaultCurrency: 'EUR' });
+
+  assert.equal(compact.xc, 'wl');
+  assert.equal(compact.l, 'Mon Wallet');
+  assert.equal(compact.dc, 'EUR');
+
+  const parsed = validateXcannesMemoPayload(compact, { mode: 'parse' });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.type, 'wallet_label');
+  assert.equal(parsed.payload.label, 'Mon Wallet');
+  assert.equal(parsed.payload.defaultCurrency, 'EUR');
+});
+
+test('v2 round-trip: buildMoonpayMemo → parse → long keys', () => {
+  const compact = buildMoonpayMemo({
+    side: 'buy',
+    currencyCode: 'EUR',
+    amount: 185.19,
+    amountRlusd: 200,
+  });
+
+  assert.equal(compact.xc, 'mp');
+  assert.equal(compact.sd, 'b');
+  assert.equal(compact.c, 'EUR');
+
+  const parsed = validateXcannesMemoPayload(compact, { mode: 'parse' });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.type, 'moonpay');
+  assert.equal(parsed.payload.side, 'buy');    // expanded
+  assert.equal(parsed.payload.currencyCode, 'EUR');
+  assert.equal(parsed.payload.amountRlusd, 200);
+});
+
+test('v2 compact is significantly smaller than v1', () => {
+  const compact = buildConversionMemo({
+    base: 'EUR',
+    quote: 'GBP',
+    amountRlusd: 117.5,
+    amountRlusdGross: 118.69,
+    amountBase: 100,
+    fxRate: 1.175,
+    fxSource: 'FAWAZ',
+    spreadRlusd: 1.19,
+    lineStates: [
+      { currencyCode: 'EUR', allocatedRlusdAfter: 350 },
+      { currencyCode: 'GBP', allocatedRlusdAfter: 317.5 },
+    ],
+  });
+
+  const compactJson = JSON.stringify(compact);
+  // v1 equivalent would be ~280+ chars; v2 should be under 130
+  assert.ok(compactJson.length < 130, `v2 compact JSON too large: ${compactJson.length} chars`);
+});
+
+test('inferXcannesMemoType recognizes v2 short markers', () => {
+  assert.equal(inferXcannesMemoType({ xc: 'wl', v: 2 }), 'wallet_label');
+  assert.equal(inferXcannesMemoType({ xc: 'cv', v: 2 }), 'conversion');
+  assert.equal(inferXcannesMemoType({ xc: 'pr', v: 2 }), 'payreq');
+  assert.equal(inferXcannesMemoType({ xc: 'mp', v: 2 }), 'moonpay');
+});
+
+test('v2 payreq origin short-codes expand correctly', () => {
+  for (const [short, long] of [['p', 'payreq'], ['m', 'manual'], ['s', 'spread']]) {
+    const compact = { xc: 'pr', v: 2, tc: 'EUR', r: 10, o: short };
+    const parsed = validateXcannesMemoPayload(compact, { mode: 'parse' });
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.payload.origin, long);
+  }
+});
+
+test('v2 moonpay side short-codes expand correctly', () => {
+  const buy = validateXcannesMemoPayload({ xc: 'mp', v: 2, sd: 'b', r: 100 }, { mode: 'parse' });
+  assert.equal(buy.ok, true);
+  assert.equal(buy.payload.side, 'buy');
+
+  const sell = validateXcannesMemoPayload({ xc: 'mp', v: 2, sd: 's', r: 50 }, { mode: 'parse' });
+  assert.equal(sell.ok, true);
+  assert.equal(sell.payload.side, 'sell');
+});
+
+test('long-key payload with xcannes marker parses correctly', () => {
+  const payload = {
+    xcannes: 'conversion',
+    v: 2,
+    base: 'EUR',
+    quote: 'USD',
+    amountRlusd: 100,
+    amountRlusdGross: 101,
+  };
+  const result = validateXcannesMemoPayload(payload, { mode: 'parse' });
   assert.equal(result.ok, true);
-  assert.equal(result.type, 'payreq');
-  assert.equal(result.legacy, true);
+  assert.equal(result.type, 'conversion');
+  assert.equal(result.payload.base, 'EUR');
+});
+
+test('v2 conversion with non-FAWAZ fxSource preserves source', () => {
+  const compact = buildConversionMemo({
+    base: 'XRP',
+    quote: 'RLUSD',
+    amountRlusd: 5,
+    fxSource: 'CUSTOM',
+  });
+  assert.equal(compact.fs, 'CUSTOM');
+
+  const parsed = validateXcannesMemoPayload(compact, { mode: 'parse' });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.payload.fxSource, 'CUSTOM');
+});
+
+test('v2 payreq omits displayCurrencyCode when same as target', () => {
+  const compact = buildPayreqMemo({
+    origin: 'manual',
+    targetCurrencyCode: 'EUR',
+    amountRlusd: 10,
+    displayCurrencyCode: 'EUR',
+  });
+  assert.equal(compact.dc, undefined); // omitted (equals target)
 });

@@ -42,11 +42,11 @@ function buildMemo(payload, { memoType = 'XCANNES', memoFormat = 'application/js
 test('buildWalletLabelMemo produces a valid payload with label + defaultCurrency', () => {
   const payload = buildWalletLabelMemo({ label: 'JOHN', defaultCurrency: 'eur' });
   assert.ok(payload);
-  assert.equal(payload.xcannes, 'wallet_label');
-  assert.equal(payload.schema, 'xcannes-wallet-label-v1');
-  assert.equal(payload.v, 1);
-  assert.equal(payload.label, 'JOHN');
-  assert.equal(payload.defaultCurrency, 'EUR');
+  // v2 compact format
+  assert.equal(payload.xc, 'wl');
+  assert.equal(payload.v, 2);
+  assert.equal(payload.l, 'JOHN');
+  assert.equal(payload.dc, 'EUR');
 });
 
 test('buildWalletLabelMemo returns null for invalid labels', () => {
@@ -176,7 +176,7 @@ test('wallet_label memo survives hex encode → decode round-trip', () => {
 test('buildWalletLabelMemo accepts 2-word labels', () => {
   const payload = buildWalletLabelMemo({ label: 'Jean Luc', defaultCurrency: 'EUR' });
   assert.ok(payload);
-  assert.equal(payload.label, 'Jean Luc');
+  assert.equal(payload.l, 'Jean Luc'); // v2 compact key
 });
 
 // ─── Edge case: no defaultCurrency ──────────────────────────────────────────
@@ -184,7 +184,7 @@ test('buildWalletLabelMemo accepts 2-word labels', () => {
 test('finalize self-payment without defaultCurrency is valid', () => {
   const payload = buildWalletLabelMemo({ label: 'Karim' });
   assert.ok(payload);
-  assert.equal(payload.defaultCurrency, undefined);
+  assert.equal(payload.dc, undefined); // v2 compact key
 
   const memos = buildMemo(payload);
   const txs = [

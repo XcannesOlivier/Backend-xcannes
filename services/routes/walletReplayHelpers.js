@@ -234,7 +234,7 @@ async function collectRlusdMemoTransactions({
         // ── TrustSet with XCANNES memo (wallet_label at activation) ──────
         if (tx.TransactionType === 'TrustSet') {
           const memos = Array.isArray(tx.Memos) ? tx.Memos : [];
-          const memoEntries = extractXcannesMemoEntries(memos, { allowLegacySchema: true });
+          const memoEntries = extractXcannesMemoEntries(memos);
           const hasWalletLabelMemo = memoEntries.some((m) => m?.type === 'wallet_label');
           if (hasWalletLabelMemo) {
             const result = String(meta?.TransactionResult || '').trim();
@@ -331,7 +331,7 @@ async function collectRlusdMemoTransactionsFull({ address, limit, maxPages, incl
 }
 
 function hasXcannesMemo(memos) {
-  const entries = extractXcannesMemoEntries(memos, { allowLegacySchema: true });
+  const entries = extractXcannesMemoEntries(memos);
   return Array.isArray(entries) && entries.length > 0;
 }
 
