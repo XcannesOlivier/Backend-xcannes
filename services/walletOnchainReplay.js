@@ -529,21 +529,27 @@ function applyReconcileMemo(state, payload, meta = {}, options = {}) {
     }
   }
 
-  // Emit a movement for the statement
+  // Emit one movement per debited currency so it appears in each
+  // currency-line statement (movementDeltaForCurrency matches fromCurrencyCode).
   if (typeof options.emitMovement === 'function') {
-    const movement = buildMovement({
-      kind: 'RECONCILE',
-      fromCurrencyCode: 'RLUSD',
-      toCurrencyCode: 'EXTERNAL',
-      amountRlusd: deficit,
-      fxRate: null,
-      fxSource: null,
-      note: 'External spend reconciliation',
-      meta,
-    });
-    if (movement) {
-      movement.reconcileOperations = operations;
-      options.emitMovement(movement);
+    for (const op of operations) {
+      const code = normalizeCurrencyCode(op?.currencyCode);
+      const amount = parseNumber(op?.deductedRlusd);
+      if (!code || !Number.isFinite(amount) || amount <= 0) continue;
+      const movement = buildMovement({
+        kind: 'RECONCILE',
+        fromCurrencyCode: code,
+        toCurrencyCode: 'EXTERNAL',
+        amountRlusd: amount,
+        fxRate: null,
+        fxSource: null,
+        note: `External spend reconciliation (${code})`,
+        meta,
+      });
+      if (movement) {
+        movement.reconcileOperations = operations;
+        options.emitMovement(movement);
+      }
     }
   }
 

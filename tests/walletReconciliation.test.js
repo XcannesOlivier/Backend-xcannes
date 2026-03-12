@@ -222,3 +222,143 @@ test('computeReconciliation cascade: USD insufficient, then largest', () => {
   assert.equal(result.operations[1].currencyCode, 'EUR');
   assert.equal(result.operations[1].deductedRlusd, 200);
 });
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Replay: per-currency RECONCILE movements + statement integration
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const { replayWalletTransactionsDetailed } = require('../services/walletOnchainReplay');
+const { buildCurrencyStatement } = require('../services/walletStatement');
+
+test('applyReconcileMemo emits one movement per debited currency', () => {
+  // Build a minimal reconcile transaction with 2 operations (USD, EUR)
+  const zlib = require('node:zlib');
+  const { buildReconcileMemo: buildReconcile } = require('../utils/xcannesMemoSchemas');
+  const payload = buildReconcile({
+    deficit: 30,
+    operations: [
+      { currencyCode: 'USD', deductedRlusd: 20 },
+      { currencyCode: 'EUR', deductedRlusd: 10 },
+    ],
+    lineStates: [
+      { currencyCode: 'USD', allocatedRlusdAfter: 80 },
+      { currencyCode: 'EUR', allocatedRlusdAfter: 90 },
+    ],
+  });
+
+  function toHex(str) {
+    return Buffer.from(str, 'utf8').toString('hex').toUpperCase();
+  }
+  function buildZlibMemo(obj) {
+    const compressed = zlib.deflateSync(Buffer.from(JSON.stringify(obj)));
+    return [{
+      Memo: {
+        MemoType: toHex('XCANNES'),
+        MemoFormat: toHex('application/x-xcannes-zlib'),
+        MemoData: compressed.toString('hex').toUpperCase(),
+      },
+    }];
+  }
+  function buildJsonMemo(obj) {
+    return [{
+      Memo: {
+        MemoType: toHex('XCANNES'),
+        MemoFormat: toHex('application/json'),
+        MemoData: toHex(JSON.stringify(obj)),
+      },
+    }];
+  }
+
+  const txs = [
+    // Setup: payreq that allocates 100 to USD
+    {
+      txHash: 'SETUP_USD',
+      ledgerIndex: 1,
+      direction: 'receive',
+      memos: buildJsonMemo({
+        xcannes: 'payreq', v: 2, direction: 'receive', currencyCode: 'USD',
+        amountBase: 100, fxRate: 1, amountRlusdGross: 100, amountRlusdNet: 100,
+      }),
+    },
+    // Setup: payreq that allocates 100 to EUR
+    {
+      txHash: 'SETUP_EUR',
+      ledgerIndex: 2,
+      direction: 'receive',
+      memos: buildJsonMemo({
+        xcannes: 'payreq', v: 2, direction: 'receive', currencyCode: 'EUR',
+        amountBase: 100, fxRate: 1, amountRlusdGross: 100, amountRlusdNet: 100,
+      }),
+    },
+    // Reconcile self-payment (zlib compressed)
+    {
+      txHash: 'RECONCILE_TX',
+      ledgerIndex: 3,
+      direction: 'send',
+      memos: buildZlibMemo(payload),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs);
+  const reconMov = result.movements.filter(m => m.kind === 'RECONCILE');
+
+  // Should have 2 RECONCILE movements (one per debited currency)
+  assert.equal(reconMov.length, 2, 'Expected 2 RECONCILE movements');
+  assert.equal(reconMov[0].fromCurrencyCode, 'USD');
+  assert.equal(reconMov[0].amountRlusd, 20);
+  assert.equal(reconMov[1].fromCurrencyCode, 'EUR');
+  assert.equal(reconMov[1].amountRlusd, 10);
+});
+
+test('RECONCILE movement appears in the currency statement of each debited line', () => {
+  // 2 movements: RECONCILE from USD (-20), RECONCILE from EUR (-10)
+  const movements = [
+    {
+      kind: 'RECONCILE',
+      fromCurrencyCode: 'USD',
+      toCurrencyCode: 'EXTERNAL',
+      amountRlusd: 20,
+      createdAt: '2026-03-12T10:00:00.000Z',
+    },
+    {
+      kind: 'RECONCILE',
+      fromCurrencyCode: 'EUR',
+      toCurrencyCode: 'EXTERNAL',
+      amountRlusd: 10,
+      createdAt: '2026-03-12T10:00:00.000Z',
+    },
+  ];
+
+  // USD statement should show the -20 reconcile deduction
+  const usdStatement = buildCurrencyStatement({
+    currencyCode: 'USD',
+    currentBalanceRlusd: 80,
+    movements,
+  });
+  const usdTxs = usdStatement.transactions.filter(t => t.kind === 'RECONCILE');
+  assert.equal(usdTxs.length, 1, 'USD statement should have 1 RECONCILE transaction');
+  assert.equal(usdTxs[0].type, 'debit');
+  assert.equal(usdTxs[0].amount, 20);
+  assert.equal(usdTxs[0].category, 'reconcile');
+  assert.equal(usdTxs[0].description, 'External spend adjustment');
+
+  // EUR statement should show the -10 reconcile deduction
+  const eurStatement = buildCurrencyStatement({
+    currencyCode: 'EUR',
+    currentBalanceRlusd: 90,
+    movements,
+  });
+  const eurTxs = eurStatement.transactions.filter(t => t.kind === 'RECONCILE');
+  assert.equal(eurTxs.length, 1, 'EUR statement should have 1 RECONCILE transaction');
+  assert.equal(eurTxs[0].type, 'debit');
+  assert.equal(eurTxs[0].amount, 10);
+
+  // GBP statement should NOT contain any RECONCILE (was not debited)
+  const gbpStatement = buildCurrencyStatement({
+    currencyCode: 'GBP',
+    currentBalanceRlusd: 50,
+    movements,
+  });
+  const gbpTxs = gbpStatement.transactions.filter(t => t.kind === 'RECONCILE');
+  assert.equal(gbpTxs.length, 0, 'GBP statement should have no RECONCILE');
+});
