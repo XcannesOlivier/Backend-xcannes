@@ -471,6 +471,50 @@ router.post('/submit', relayRateLimiters.submit, async (req, res) => {
       console.warn('[wallet-relay] No XRPL submit function configured — tx_blob NOT submitted');
     }
 
+    // ── Check engine_result for immediate failures (tem*, tef*, tel*) ──
+    // These are rejected by the XRPL node and will NEVER appear on-chain.
+    // We surface them as errors rather than silently marking as "signed".
+    const engineResult = txResult?.result?.engine_result || txResult?.engine_result || '';
+    const isRejected = /^(tem|tef|tel)/.test(engineResult);
+
+    if (isRejected) {
+      const engineMsg = txResult?.result?.engine_result_message
+        || txResult?.engine_result_message
+        || engineResult;
+      console.error(`[wallet-relay] XRPL rejected tx: ${engineResult} — ${engineMsg}`);
+
+      // Still mark as submitted (with failure) so desktop gets notified
+      challenge.status = 'rejected';
+      challenge.result = {
+        address,
+        hash,
+        txResult,
+        engineResult,
+        engineMessage: engineMsg,
+        submittedAt: Date.now(),
+      };
+      await challengeSet(challengeId, challenge, POST_SUBMIT_TTL_SECONDS);
+
+      // Notify desktop with rejection info
+      if (wsNotify) {
+        wsNotify(challengeId, 'rejected', {
+          address,
+          hash,
+          txResult,
+          engineResult,
+          engineMessage: engineMsg,
+        });
+      }
+
+      return res.status(422).json({
+        success: false,
+        error: 'Transaction rejected by XRPL',
+        engineResult,
+        engineMessage: engineMsg,
+        hash,
+      });
+    }
+
     // Mark challenge as submitted
     // SECURITY: tx_blob is NOT stored — no need to keep signed transaction data after submission
     challenge.status = 'submitted';
