@@ -18,6 +18,7 @@ const {
   parseBooleanParam,
   FX_ACCEPTED_SOURCES,
 } = require('./walletHelpers');
+const cacheClient = require('../../utils/cacheClient');
 
 // ── GET /wallet/currency-lines ───────────────────────────────────────────────
 
@@ -91,10 +92,10 @@ router.post('/currency-lines', rateLimiters.walletCurrencyLines, async (req, res
   if (!validated) return;
 
   try {
+    // Invalidate Redis cache so the rebuild reflects the mutation
+    await cacheClient.del(`wallet:lines:${address}`).catch(() => {});
+
     const payload = await buildOnchainCurrencyLinesPayload({
-      address,
-      includeInactive: true,
-      limit: req.query?.limit,
       marker: req.query?.marker,
       maxPages: req.query?.maxPages,
     });

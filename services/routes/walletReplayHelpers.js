@@ -28,6 +28,9 @@ const {
   WALLET_REPLAY_FULL_MAX_PAGES,
   WALLET_REPLAY_FULL_MAX_LIMIT,
 } = require('./walletConstants');
+const cacheClient = require('../../utils/cacheClient');
+
+const WALLET_LINES_CACHE_TTL = 30; // seconds
 
 // ─── XRPL transaction parsing helpers ────────────────────────────────────────
 
@@ -805,7 +808,23 @@ async function buildOnchainCurrencyLinesPayload({
   maxPages,
   sinceDate,
   allowFullReplay = true,
+  skipCache = false,
 } = {}) {
+  // ── Serve from Redis cache when available ────────────────────────────
+  const cacheKey = `wallet:lines:${address}`;
+  if (!skipCache) {
+    try {
+      const cached = await cacheClient.get(cacheKey);
+      if (cached) {
+        // Apply includeInactive filter on cached lines
+        if (!includeInactive && Array.isArray(cached.lines)) {
+          cached.lines = cached.lines.filter((l) => l.active !== false);
+        }
+        return cached;
+      }
+    } catch { /* cache miss, proceed with XRPL */ }
+  }
+
   const accountLines = await xrplRequest({
     command: 'account_lines',
     account: address,
@@ -843,24 +862,33 @@ async function buildOnchainCurrencyLinesPayload({
     lastTxHash: line?.lastTxHash ?? null,
   }));
 
-  const lines = (includeInactive ? allLines : allLines.filter((line) => line.active !== false))
-    .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
-
   const summary = computeCurrencyLineSummary({
     rlusdOnChain,
-    currencyLines: lines,
+    currencyLines: allLines,
     feeRlusd: effectiveState.totalConversionFeesRlusd || 0,
   });
 
   // ── Reconciliation detection ──────────────────────────────────────────
-  const reconciliation = computeReconciliation(rlusdOnChain, lines);
+  const reconciliation = computeReconciliation(rlusdOnChain, allLines);
 
-  return {
+  const result = {
     address,
+    walletLabel: effectiveState.walletLabel || '',
+    defaultCurrency: effectiveState.defaultCurrency || null,
     ...summary,
-    lines,
+    lines: allLines.sort((a, b) => a.currencyCode.localeCompare(b.currencyCode)),
     reconciliation: reconciliation || undefined,
   };
+
+  // ── Cache the result (store allLines so includeInactive can be filtered on read)
+  try { cacheClient.setWithTTL(cacheKey, result, WALLET_LINES_CACHE_TTL); } catch { /* best-effort */ }
+
+  // Apply includeInactive filter on the returned payload
+  if (!includeInactive) {
+    result.lines = result.lines.filter((l) => l.active !== false);
+  }
+
+  return result;
 }
 
 // ─── Exports ─────────────────────────────────────────────────────────────────
