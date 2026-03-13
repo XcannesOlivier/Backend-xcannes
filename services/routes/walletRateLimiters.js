@@ -77,6 +77,13 @@ const rateLimiters = {
     envMaxVar: 'RATE_LIMIT_ACTIVATION_MAX',
     label: 'wallet_activation',
   }),
+  txStatus: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 20,
+    envWindowVar: 'RATE_LIMIT_TX_STATUS_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_TX_STATUS_MAX',
+    label: 'wallet_tx_status',
+  }),
 };
 
 // ─── Exports ─────────────────────────────────────────────────────────────────

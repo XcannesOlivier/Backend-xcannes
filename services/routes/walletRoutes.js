@@ -203,4 +203,35 @@ router.get('/statement', rateLimiters.walletCurrencyLines, async (req, res) => {
   }
 });
 
+// ── GET /wallet/tx-status ────────────────────────────────────────────────────
+// Lightweight endpoint to check if a transaction hash is validated on the XRPL.
+// Used by the TransactionProgressModal to show real confirmation.
+//
+// Query: ?hash=<64-char hex>
+// Returns: { validated: boolean, resultCode?: string }
+
+router.get('/tx-status', rateLimiters.txStatus, async (req, res) => {
+  const hash = String(req.query.hash || '').trim().toUpperCase();
+  if (!hash || !/^[A-F0-9]{64}$/.test(hash)) {
+    return res.status(400).json({ error: 'Invalid transaction hash' });
+  }
+
+  try {
+    const result = await xrplRequest({
+      command: 'tx',
+      transaction: hash,
+    });
+    const validated = Boolean(result?.result?.validated);
+    const resultCode = result?.result?.meta?.TransactionResult || '';
+    return res.json({ validated, resultCode });
+  } catch (err) {
+    // Transaction not yet in ledger — this is normal during polling
+    if (err?.data?.error === 'txnNotFound' || err?.message?.includes('txnNotFound')) {
+      return res.json({ validated: false, resultCode: '' });
+    }
+    console.error('❌ wallet/tx-status failed:', err.message);
+    return res.status(500).json({ error: 'Failed to check transaction status' });
+  }
+});
+
 module.exports = router;
