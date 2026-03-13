@@ -34,9 +34,11 @@ router.get('/currency-lines', rateLimiters.walletCurrencyLines, async (req, res)
   try {
     const includeInactive = parseBooleanParam(req.query.includeInactive, false);
     const allowFullReplay = parseBooleanParam(req.query?.allowFullReplay, true);
+    const bustCache = parseBooleanParam(req.query?.bustCache, false);
     const payload = await buildOnchainCurrencyLinesPayload({
       address,
       includeInactive,
+      bustCache,
       limit: req.query?.limit,
       marker: req.query?.marker,
       maxPages: req.query?.maxPages,

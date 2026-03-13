@@ -803,6 +803,7 @@ async function buildOnchainReplayPayload({
 async function buildOnchainCurrencyLinesPayload({
   address,
   includeInactive = false,
+  bustCache = false,
   limit,
   marker,
   maxPages,
@@ -811,6 +812,9 @@ async function buildOnchainCurrencyLinesPayload({
 } = {}) {
   // ── Serve from Redis cache when available ────────────────────────────
   const cacheKey = `wallet:lines:${address}`;
+  if (bustCache) {
+    try { await cacheClient.del(cacheKey); } catch { /* best-effort */ }
+  }
   try {
     const cached = await cacheClient.get(cacheKey);
     if (cached) {
