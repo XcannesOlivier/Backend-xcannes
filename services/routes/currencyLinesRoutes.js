@@ -46,6 +46,20 @@ router.get('/currency-lines', rateLimiters.walletCurrencyLines, async (req, res)
     });
     res.json(payload);
   } catch (error) {
+    // Account not found on XRPL = new/unactivated wallet → return empty payload
+    const msg = String(error?.message || error?.data?.error || '');
+    if (msg.includes('Account not found') || msg.includes('actNotFound')) {
+      return res.json({
+        address,
+        walletLabel: '',
+        defaultCurrency: null,
+        rlusdOnChain: null,
+        totalAllocatedRlusd: 0,
+        unallocatedRlusd: null,
+        lines: [],
+        reconciliation: undefined,
+      });
+    }
     console.error('❌ wallet/currency-lines GET failed', error);
     res.status(500).json({ error: 'Failed to fetch wallet currency lines' });
   }
