@@ -166,6 +166,7 @@ function createReplayState() {
     walletLabelTxHash: null,
     walletLabelUpdatedAt: null,
     defaultCurrency: null,
+    savedAddresses: new Map(),
     lines: new Map(),
     seenTx: new Set(),
     totalConversionFeesRlusd: 0,
@@ -219,6 +220,34 @@ function applyWalletLabelMemo(state, payload, meta = {}, options = {}) {
   if (defaultCurrency) {
     state.defaultCurrency = defaultCurrency;
   }
+  return true;
+}
+
+function applyAddressBookMemo(state, payload, meta = {}, options = {}) {
+  if (!state || !payload) return false;
+  const address = String(payload?.address || '').trim();
+  if (!address) return false;
+  const label = String(payload?.label || '').trim();
+
+  const incomingLedgerIndex = Number.isFinite(meta?.ledgerIndex) ? meta.ledgerIndex : null;
+  const entry = state.savedAddresses?.get(address) || null;
+  const currentLedgerIndex = Number.isFinite(entry?.ledgerIndex) ? entry.ledgerIndex : null;
+  if (
+    entry &&
+    incomingLedgerIndex != null &&
+    currentLedgerIndex != null &&
+    incomingLedgerIndex < currentLedgerIndex
+  ) {
+    return false;
+  }
+
+  state.savedAddresses.set(address, {
+    address,
+    label: label || entry?.label || null,
+    ledgerIndex: incomingLedgerIndex,
+    txHash: meta?.txHash || entry?.txHash || null,
+    savedAt: meta?.createdAt || entry?.savedAt || null,
+  });
   return true;
 }
 
@@ -559,6 +588,7 @@ function applyReconcileMemo(state, payload, meta = {}, options = {}) {
 function applyMemoEntry(state, entry, meta = {}, options = {}) {
   if (!state || !entry) return false;
   if (entry.type === 'wallet_label') return applyWalletLabelMemo(state, entry.payload, meta, options);
+  if (entry.type === 'address_book') return applyAddressBookMemo(state, entry.payload, meta, options);
   if (entry.type === 'conversion') return applyConversionMemo(state, entry.payload, meta, options);
   if (entry.type === 'payreq') return applyPayreqMemo(state, entry.payload, meta, options);
   if (entry.type === 'moonpay') return applyMoonpayMemo(state, entry.payload, meta, options);

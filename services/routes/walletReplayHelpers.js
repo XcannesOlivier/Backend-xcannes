@@ -280,6 +280,10 @@ async function collectRlusdMemoTransactions({
           break;
         }
         const hasMemos = Array.isArray(payment.memos) && payment.memos.length > 0;
+        const xcannesMemoEntries = hasMemos
+          ? extractXcannesMemoEntries(payment.memos)
+          : [];
+        const hasXcannesMemo = xcannesMemoEntries.length > 0;
         const hasMoonpayTag =
           Number.isFinite(MOONPAY_TAG_RLUSD) &&
           Number.isFinite(payment.destinationTag) &&
@@ -288,7 +292,7 @@ async function collectRlusdMemoTransactions({
         const isRlusdPayment =
           payment.currencyCode === 'RLUSD' &&
           (!RLUSD_ISSUER || payment.issuer === RLUSD_ISSUER);
-        if (!isRlusdPayment) continue;
+        if (!isRlusdPayment && !hasXcannesMemo) continue;
         if (!hasMemos && !hasMoonpayTag) continue;
 
         items.push({

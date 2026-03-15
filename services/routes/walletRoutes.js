@@ -162,6 +162,54 @@ router.get('/label', rateLimiters.walletCurrencyLines, async (req, res) => {
   }
 });
 
+// ── GET /wallet/saved-addresses ─────────────────────────────────────────────
+
+router.get('/saved-addresses', rateLimiters.walletCurrencyLines, async (req, res) => {
+  const { address } = req.query;
+  if (!address) {
+    return res.status(400).json({ error: 'Missing address parameter' });
+  }
+  if (!isValidXrplAddress(address)) {
+    return res.status(400).json({ error: 'Invalid XRPL address format' });
+  }
+
+  try {
+    const allowFullReplay = parseBooleanParam(req.query?.allowFullReplay, true);
+    const sinceDate = computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
+    const { collected } = await collectRlusdMemoTransactions({
+      address,
+      limit: req.query?.limit,
+      marker: req.query?.marker,
+      maxPages: req.query?.maxPages,
+      sinceDate,
+      fallbackLimit: 200,
+      fallbackMaxPages: 5,
+    });
+
+    let state = replayWalletTransactions(collected);
+    const savedMap = state?.savedAddresses instanceof Map ? state.savedAddresses : new Map();
+    if (savedMap.size === 0 && allowFullReplay) {
+      const fullCollected = await collectRlusdMemoTransactionsFull({ address });
+      state = replayWalletTransactions(fullCollected?.collected || []);
+    }
+
+    const entries = Array.from(
+      state?.savedAddresses instanceof Map ? state.savedAddresses.values() : [],
+    );
+
+    res.json({
+      address,
+      savedAddresses: entries,
+    });
+  } catch (error) {
+    console.error('❌ wallet/saved-addresses GET failed', error);
+    res.status(500).json({
+      error: 'Failed to fetch saved addresses',
+      ...(process.env.NODE_ENV !== 'production' && { message: error.message }),
+    });
+  }
+});
+
 // ── GET /wallet/statement ────────────────────────────────────────────────────
 
 router.get('/statement', rateLimiters.walletCurrencyLines, async (req, res) => {
