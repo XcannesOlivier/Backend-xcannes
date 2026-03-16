@@ -751,7 +751,7 @@ async function buildOnchainReplayPayload({
     const totalAllocatedRlusd = lines.reduce((sum, l) => sum + (l.allocatedRlusd || 0), 0);
     const unallocatedRlusd = Number.isFinite(rlusdOnChain) ? Math.max(0, rlusdOnChain - totalAllocatedRlusd) : null;
     let currentBalanceForStatement = currentAllocatedRlusd;
-    if (normalizedCurrency === 'RLUSD' && Number.isFinite(unallocatedRlusd)) {
+    if ((normalizedCurrency === 'RLUSD' || normalizedCurrency === 'USD') && Number.isFinite(unallocatedRlusd)) {
       currentBalanceForStatement = unallocatedRlusd;
     } else if (normalizedCurrency === 'XRP' && Number.isFinite(xrpOnChain)) {
       currentBalanceForStatement = xrpOnChain;
