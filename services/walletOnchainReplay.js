@@ -174,9 +174,14 @@ function createReplayState() {
   };
 }
 
+// Currency lines are off-chain "allocations" displayed to the user.
+// They explicitly exclude on-chain/system assets and the synthetic USD pool.
+const NON_LINE_CURRENCIES = new Set(['XRP', 'RLUSD', 'USD']);
+
 function ensureLine(state, currencyCode) {
   const normalized = normalizeCurrencyCode(currencyCode);
   if (!normalized) return null;
+  if (NON_LINE_CURRENCIES.has(normalized)) return null;
   if (!state.lines.has(normalized)) {
     state.lines.set(normalized, {
       active: false,

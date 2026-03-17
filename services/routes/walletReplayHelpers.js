@@ -425,7 +425,9 @@ async function collectExternalCurrencyMovements({
           if (!parsed || !parsed.validated || !parsed.txHash) continue;
           if (!shouldTrackPayment(parsed, { rlusdIssuer: RLUSD_ISSUER })) continue;
           if (parsed.currencyCode !== normalizedCurrency) continue;
-          if (hasXcannesMemo(parsed.memos) && normalizedCurrency !== 'XRP' && normalizedCurrency !== 'RLUSD') {
+          // Skip internal XCANNES-memo payments (conversion fee, payreq, etc.).
+          // These are already represented by on-chain replay movements.
+          if (hasXcannesMemo(parsed.memos) && normalizedCurrency !== 'XRP') {
             continue;
           }
           if (
@@ -640,7 +642,9 @@ async function buildOnchainReplayPayload({
     sinceUsed: resolvedSinceDate,
   });
   const missingRequestedLine =
-    normalizedCurrency && !effectiveState.lines.has(normalizedCurrency);
+    normalizedCurrency &&
+    !['USD', 'RLUSD', 'XRP'].includes(normalizedCurrency) &&
+    !effectiveState.lines.has(normalizedCurrency);
   const needsFullReplay =
     Boolean(forceFullReplay) ||
     effectiveState?.partial ||
@@ -688,6 +692,11 @@ async function buildOnchainReplayPayload({
     lastTxHash: line?.lastTxHash ?? null,
   }));
 
+  const totalAllocatedRlusd = lines.reduce((sum, l) => sum + (l.allocatedRlusd || 0), 0);
+  const unallocatedRlusd = Number.isFinite(rlusdOnChain)
+    ? Math.max(0, rlusdOnChain - totalAllocatedRlusd)
+    : null;
+
   const markerValue = nextMarker || null;
   const cursorNext = markerValue
     ? typeof markerValue === 'string'
@@ -703,10 +712,21 @@ async function buildOnchainReplayPayload({
   let balanceAfterRlusdNext = null;
   let statementMonths = null;
   if (normalizedCurrency) {
-    const line = effectiveState.lines.get(normalizedCurrency);
-    hasCurrencyLine = Boolean(line);
-    const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
-    currentAllocatedRlusd = Number.isFinite(value) ? value : 0;
+    if (normalizedCurrency === 'USD') {
+      hasCurrencyLine = true;
+      currentAllocatedRlusd = Number.isFinite(unallocatedRlusd) ? unallocatedRlusd : 0;
+    } else if (normalizedCurrency === 'RLUSD') {
+      hasCurrencyLine = true;
+      currentAllocatedRlusd = Number.isFinite(rlusdOnChain) ? rlusdOnChain : 0;
+    } else if (normalizedCurrency === 'XRP') {
+      hasCurrencyLine = true;
+      currentAllocatedRlusd = Number.isFinite(xrpOnChain) ? xrpOnChain : 0;
+    } else {
+      const line = effectiveState.lines.get(normalizedCurrency);
+      hasCurrencyLine = Boolean(line);
+      const value = Number.parseFloat(line?.allocatedRlusd ?? 0);
+      currentAllocatedRlusd = Number.isFinite(value) ? value : 0;
+    }
 
     const filteredMovements = (movements || []).filter((movement) => {
       const from = normalizeCurrencyCode(movement?.fromCurrencyCode);
@@ -748,15 +768,13 @@ async function buildOnchainReplayPayload({
     ]);
     const uniqueMovements = dedupeMovements(combinedMovements);
 
-    const totalAllocatedRlusd = lines.reduce((sum, l) => sum + (l.allocatedRlusd || 0), 0);
-    const unallocatedRlusd = Number.isFinite(rlusdOnChain) ? Math.max(0, rlusdOnChain - totalAllocatedRlusd) : null;
     let currentBalanceForStatement = currentAllocatedRlusd;
-    if ((normalizedCurrency === 'RLUSD' || normalizedCurrency === 'USD') && Number.isFinite(unallocatedRlusd)) {
+    if (normalizedCurrency === 'USD' && Number.isFinite(unallocatedRlusd)) {
       currentBalanceForStatement = unallocatedRlusd;
-    } else if (normalizedCurrency === 'XRP' && Number.isFinite(xrpOnChain)) {
-      currentBalanceForStatement = xrpOnChain;
     } else if (normalizedCurrency === 'RLUSD' && Number.isFinite(rlusdOnChain)) {
       currentBalanceForStatement = rlusdOnChain;
+    } else if (normalizedCurrency === 'XRP' && Number.isFinite(xrpOnChain)) {
+      currentBalanceForStatement = xrpOnChain;
     }
 
     const statement = buildCurrencyStatement({
@@ -801,6 +819,9 @@ async function buildOnchainReplayPayload({
     balanceAfterRlusdNext,
     replayMeta: includeReplayMeta ? replayMeta : undefined,
     reconciliation: reconciliation || undefined,
+    // Helpful for clients even when currencyCode is provided.
+    totalAllocatedRlusd,
+    unallocatedRlusd,
   };
 }
 

@@ -151,11 +151,8 @@ test('replayWalletTransactions applies payreq receive + conversion allocations',
 
   const state = replayWalletTransactions(txs);
   const eur = state.lines.get('EUR');
-  const usd = state.lines.get('USD');
   assert.ok(eur);
-  assert.ok(usd);
   assert.equal(eur.allocatedRlusd, 90);
-  assert.equal(usd.allocatedRlusd, 108.5);
   assert.equal(state.totalConversionFeesRlusd, 1.5);
 });
 
@@ -251,11 +248,8 @@ test('replayWalletTransactions uses amountBase * fxRate when amountRlusdGross is
 
   const state = replayWalletTransactions(txs);
   const eur = state.lines.get('EUR');
-  const usd = state.lines.get('USD');
   assert.ok(eur);
-  assert.ok(usd);
   assert.equal(eur.allocatedRlusd, 90);
-  assert.equal(usd.allocatedRlusd, 108.5);
 });
 
 test('replayWalletTransactions ignores conversion missing gross and base/fxRate for non-XRPL pair', () => {
@@ -325,12 +319,9 @@ test('replayWalletTransactions accepts XRPL asset conversion without gross/base/
   ];
 
   const state = replayWalletTransactions(txs);
-  const xrp = state.lines.get('XRP');
-  const rlusd = state.lines.get('RLUSD');
-  assert.ok(xrp);
-  assert.ok(rlusd);
-  assert.equal(xrp.allocatedRlusd, 15);
-  assert.equal(rlusd.allocatedRlusd, 5);
+  // XRP/RLUSD are on-chain/system assets and are not tracked as off-chain lines.
+  assert.equal(state.lines.has('XRP'), false);
+  assert.equal(state.lines.has('RLUSD'), false);
 });
 
 test('replayWalletTransactions auto-activates line on payreq receive', () => {
@@ -513,13 +504,9 @@ test('replayWalletTransactions updates last* for conversion base and quote', () 
 
   const state = replayWalletTransactions(txs);
   const eur = state.lines.get('EUR');
-  const usd = state.lines.get('USD');
   assert.ok(eur);
-  assert.ok(usd);
   assert.equal(eur.lastLedgerIndex, 10);
   assert.equal(eur.lastTxHash, 'C10');
-  assert.equal(usd.lastLedgerIndex, 10);
-  assert.equal(usd.lastTxHash, 'C10');
 });
 
 // ── Anchor auto-activation regression tests ──────────────────────────────────
@@ -556,11 +543,6 @@ test('anchorMode conversion with lineStates activates new currency lines', () =>
   assert.equal(eur.allocatedRlusd, 9.5);
   assert.equal(eur.active, true, 'EUR line should be auto-activated by anchor with positive allocation');
   assert.equal(eur.anchorSeen, true);
-
-  const usd = state.lines.get('USD');
-  assert.ok(usd, 'USD line should exist after conversion');
-  assert.equal(usd.allocatedRlusd, 90);
-  assert.equal(usd.active, true, 'USD line should be auto-activated by anchor with positive allocation');
 });
 
 test('anchorMode conversion with lineStates does not activate lines with zero allocation', () => {
@@ -586,11 +568,6 @@ test('anchorMode conversion with lineStates does not activate lines with zero al
   ];
 
   const state = replayWalletTransactions(txs, { anchorMode: true });
-  const usd = state.lines.get('USD');
-  assert.ok(usd, 'USD line should exist');
-  assert.equal(usd.allocatedRlusd, 0);
-  assert.equal(usd.active, false, 'USD line with zero allocation should remain inactive');
-
   const eur = state.lines.get('EUR');
   assert.ok(eur, 'EUR line should exist');
   assert.equal(eur.allocatedRlusd, 100);

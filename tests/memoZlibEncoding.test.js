@@ -133,9 +133,7 @@ describe('Zlib memo encoding', () => {
       assert.strictEqual(state.walletLabel, 'Mixed');
       assert.strictEqual(state.defaultCurrency, 'EUR');
       assert.ok(state.lines.has('EUR'));
-      assert.ok(state.lines.has('USD'));
       assert.strictEqual(state.lines.get('EUR').allocatedRlusd, 39.2);
-      assert.strictEqual(state.lines.get('USD').allocatedRlusd, 10.8);
       assert.strictEqual(state.partial, false);
     });
   });
