@@ -609,6 +609,57 @@ test('anchorMode detailed replay emits movement AND activates new line', () => {
   assert.equal(conversion.amountRlusd, 50);
 });
 
+test('anchorMode payreq receive ignores allocatedRlusdAfter anchor (receiver cannot know)', () => {
+  const txs = [
+    {
+      txHash: 'PR1',
+      ledgerIndex: 1,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'manual',
+        targetCurrencyCode: 'AED',
+        amountRlusd: 0.2722940776,
+        // Bogus/foreign anchor — must be ignored on receive.
+        allocatedRlusdAfter: 0.6347089224,
+        fxRate: 0.2722940776,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs, { anchorMode: true });
+  const aed = state.lines.get('AED');
+  assert.ok(aed);
+  assert.equal(aed.allocatedRlusd, 0.272294);
+});
+
+test('anchorMode payreq send applies allocatedRlusdAfter anchor', () => {
+  const txs = [
+    {
+      txHash: 'PR2',
+      ledgerIndex: 1,
+      direction: 'send',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        origin: 'manual',
+        targetCurrencyCode: 'AED',
+        amountRlusd: 0.1,
+        allocatedRlusdAfter: 0.4,
+        fxRate: 0.2722940776,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs, { anchorMode: true });
+  const aed = state.lines.get('AED');
+  assert.ok(aed);
+  assert.equal(aed.allocatedRlusd, 0.4);
+});
+
 // ═══════════════════════════════════════════════════════════
 // Moonpay memo replay tests
 // ═══════════════════════════════════════════════════════════

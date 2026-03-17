@@ -260,7 +260,8 @@ function adjustLineAllocation(state, currencyCode, delta, meta = {}, options = {
   const normalized = normalizeCurrencyCode(currencyCode);
   const line = ensureLine(state, normalized);
   if (!line) return null;
-  if (options.anchorMode) {
+  const enforceAnchors = Boolean(options.anchorMode && options.anchorStrict);
+  if (enforceAnchors) {
     const anchorMap = options.lineAnchors;
     const hasInlineAnchor = anchorMap instanceof Map && anchorMap.has(normalized);
     if (hasInlineAnchor) {
@@ -288,7 +289,7 @@ function adjustLineAllocation(state, currencyCode, delta, meta = {}, options = {
   return line;
 }
 
-function extractLineAnchors(entry) {
+function extractLineAnchors(entry, meta = {}) {
   if (!entry) return null;
   const payload = entry.payload || {};
   const anchors = new Map();
@@ -306,7 +307,13 @@ function extractLineAnchors(entry) {
       addAnchor(state?.currencyCode ?? state?.currency, state?.allocatedRlusdAfter);
     }
   } else if (entry.type === 'payreq') {
-    addAnchor(payload?.targetCurrencyCode ?? payload?.targetCurrency, payload?.allocatedRlusdAfter);
+    // payreq.allocatedRlusdAfter is only trustworthy for outgoing payments
+    // (the sender knows its own post-send allocation). For incoming payments,
+    // the counterparty cannot know the receiver's allocation, so ignore it.
+    const direction = String(meta?.direction || '').trim().toLowerCase();
+    if (direction === 'send') {
+      addAnchor(payload?.targetCurrencyCode ?? payload?.targetCurrency, payload?.allocatedRlusdAfter);
+    }
   }
 
   return anchors.size > 0 ? anchors : null;
@@ -399,8 +406,11 @@ function applyConversionMemo(state, payload, meta = {}, options = {}) {
   debitAmount = roundRlusd(debitAmount);
   if (!Number.isFinite(debitAmount) || !Number.isFinite(amountRlusd)) return false;
 
-  adjustLineAllocation(state, base, -debitAmount, meta, options);
-  adjustLineAllocation(state, quote, amountRlusd, meta, options);
+  // Conversions should be anchor-strict in anchorMode: without lineStates anchors,
+  // applying deltas can drift if history is incomplete.
+  const strictOptions = { ...options, anchorStrict: true };
+  adjustLineAllocation(state, base, -debitAmount, meta, strictOptions);
+  adjustLineAllocation(state, quote, amountRlusd, meta, strictOptions);
 
   const spreadRlusd = parseNumber(payload?.spreadRlusd);
   if (Number.isFinite(spreadRlusd) && spreadRlusd > 0) {
@@ -639,7 +649,7 @@ function replayWalletTransactions(transactions, options = {}) {
     };
 
     for (const entry of entries) {
-      const lineAnchors = options.anchorMode ? extractLineAnchors(entry) : null;
+      const lineAnchors = options.anchorMode ? extractLineAnchors(entry, meta) : null;
       applyMemoEntry(state, entry, meta, {
         ...options,
         lineAnchors,
@@ -652,18 +662,6 @@ function replayWalletTransactions(transactions, options = {}) {
       });
       if (options.anchorMode && lineAnchors) {
         applyLineAnchors(state, lineAnchors, meta);
-      }
-    }
-  }
-
-  if (options.anchorMode) {
-    for (const line of state.lines.values()) {
-      const allocated = Number.parseFloat(line?.allocatedRlusd ?? 0);
-      const hasAllocation = Number.isFinite(allocated) && Math.abs(allocated) > 1e-9;
-      if (line.anchorSeen) continue;
-      if (line.active || hasAllocation) {
-        state.partial = true;
-        break;
       }
     }
   }
@@ -722,7 +720,7 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
     }
 
     for (const entry of entries) {
-      const lineAnchors = options.anchorMode ? extractLineAnchors(entry) : null;
+      const lineAnchors = options.anchorMode ? extractLineAnchors(entry, meta) : null;
       applyMemoEntry(state, entry, meta, {
         emitMovement: (movement) => {
           if (movement) movements.push(movement);
@@ -738,18 +736,6 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
       });
       if (options.anchorMode && lineAnchors) {
         applyLineAnchors(state, lineAnchors, meta);
-      }
-    }
-  }
-
-  if (options.anchorMode) {
-    for (const line of state.lines.values()) {
-      const allocated = Number.parseFloat(line?.allocatedRlusd ?? 0);
-      const hasAllocation = Number.isFinite(allocated) && Math.abs(allocated) > 1e-9;
-      if (line.anchorSeen) continue;
-      if (line.active || hasAllocation) {
-        state.partial = true;
-        break;
       }
     }
   }
