@@ -73,7 +73,7 @@ export default function UnlockScreen({ navigation }) {
 
       const secret = await getSeedFromKeychain(walletAddress);
       if (!secret) {
-        setStatus('Authentification annulée. Réessayez.');
+        setStatus('');
         return;
       }
 
@@ -98,7 +98,9 @@ export default function UnlockScreen({ navigation }) {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
       <View style={styles.content}>
-        <Text style={styles.icon}>🔓</Text>
+        <View style={styles.logo}>
+          <Text style={styles.logoText}>X</Text>
+        </View>
         <Text style={styles.title}>Déverrouiller</Text>
 
         {wallets.length > 1 && (
@@ -123,15 +125,10 @@ export default function UnlockScreen({ navigation }) {
           </View>
         )}
 
-        {selectedWallet && (
-          <Text style={styles.address}>{shortAddr(selectedWallet.address)}</Text>
-        )}
-
         <TouchableOpacity
           style={styles.button}
           onPress={() => selectedWallet && unlock(selectedWallet.address, selectedWallet.type)}
         >
-          <Text style={styles.buttonIcon}>👆</Text>
           <Text style={styles.buttonText}>{biometricType}</Text>
         </TouchableOpacity>
 
@@ -149,31 +146,42 @@ export default function UnlockScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0a0a0a' },
+  container: { flex: 1, backgroundColor: '#0a0f0d' },
   content: {
     flex: 1, justifyContent: 'center', alignItems: 'center',
     paddingHorizontal: 20,
   },
-  icon: { fontSize: 64, marginBottom: 16 },
+  logo: {
+    width: 72, height: 72, borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    justifyContent: 'center', alignItems: 'center',
+    marginBottom: 18,
+  },
+  logoText: { fontSize: 32, fontWeight: '700', color: '#ffffff' },
   title: { fontSize: 22, fontWeight: '600', color: '#ffffff', marginBottom: 12 },
   walletList: { width: '100%', marginBottom: 16 },
   walletListLabel: { fontSize: 13, color: '#a0a0a0', marginBottom: 8, textAlign: 'center' },
   walletChip: {
     paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, marginHorizontal: 4,
-    backgroundColor: '#1a1a1a', borderWidth: 1, borderColor: '#2a2a2a',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
   },
-  walletChipActive: { backgroundColor: '#c9a84c', borderColor: '#c9a84c' },
-  walletChipText: { fontFamily: 'Menlo', fontSize: 12, color: '#a0a0a0' },
-  walletChipTextActive: { color: '#0a0a0a' },
-  address: { fontFamily: 'Menlo', fontSize: 16, color: '#a0a0a0', marginBottom: 32 },
+  walletChipActive: { backgroundColor: '#16a34a', borderColor: '#16a34a' },
+  walletChipText: { fontFamily: 'Menlo', fontSize: 12, color: 'rgba(255,255,255,0.65)' },
+  walletChipTextActive: { color: '#050608' },
   button: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 8, backgroundColor: '#c9a84c', paddingHorizontal: 32, paddingVertical: 20,
-    borderRadius: 20,
+    width: '100%',
+    maxWidth: 320,
+    backgroundColor: '#16a34a',
+    paddingVertical: 16,
+    borderRadius: 12,
+    alignItems: 'center',
   },
-  buttonIcon: { fontSize: 24 },
-  buttonText: { fontSize: 18, fontWeight: '600', color: '#0a0a0a' },
-  status: { marginTop: 16, fontSize: 14, color: '#a0a0a0' },
+  buttonText: { fontSize: 16, fontWeight: '600', color: '#050608' },
+  status: { marginTop: 16, fontSize: 14, color: 'rgba(255,255,255,0.60)' },
   settingsLink: { marginTop: 32, padding: 12 },
-  settingsText: { fontSize: 14, color: '#a0a0a0' },
+  settingsText: { fontSize: 14, color: 'rgba(255,255,255,0.60)' },
 });
