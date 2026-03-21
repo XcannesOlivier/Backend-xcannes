@@ -300,6 +300,7 @@ async function collectRlusdMemoTransactions({
           ledgerIndex: payment.ledgerIndex,
           memos: payment.memos,
           direction: payment.direction,
+          counterparty: payment.counterparty || null,
           createdAt: payment.createdAt || null,
           amountRlusd:
             isRlusdPayment && Number.isFinite(payment.value)

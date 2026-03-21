@@ -356,6 +356,7 @@ function buildMovement({
   fxRate,
   fxSource,
   note,
+  counterparty,
   meta,
   index,
 }) {
@@ -375,6 +376,7 @@ function buildMovement({
     fxRate: Number.isFinite(Number.parseFloat(fxRate)) ? Number.parseFloat(fxRate) : null,
     fxSource: fxSource || null,
     note: note || null,
+    counterparty: counterparty ? String(counterparty).trim() : null,
     txHash: meta?.txHash || null,
     ledgerIndex: Number.isFinite(meta?.ledgerIndex) ? meta.ledgerIndex : null,
     createdAt: meta?.createdAt || null,
@@ -471,6 +473,7 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
         fxRate: payload?.fxRate,
         fxSource: payload?.fxSource,
         note: payload?.note || null,
+        counterparty: meta?.counterparty || null,
         meta,
       });
       if (movement) options.emitMovement(movement);
@@ -489,6 +492,7 @@ function applyPayreqMemo(state, payload, meta = {}, options = {}) {
         fxRate: payload?.fxRate,
         fxSource: payload?.fxSource,
         note: payload?.note || null,
+        counterparty: meta?.counterparty || null,
         meta,
       });
       if (movement) options.emitMovement(movement);
@@ -690,6 +694,7 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
       txHash: txHash || null,
       direction: tx?.direction ? String(tx.direction).trim().toLowerCase() : null,
       createdAt: tx?.createdAt || null,
+      counterparty: tx?.counterparty ? String(tx.counterparty).trim() : null,
       amountRlusd: Number.isFinite(Number.parseFloat(tx?.amountRlusd))
         ? Number.parseFloat(tx.amountRlusd)
         : null,
