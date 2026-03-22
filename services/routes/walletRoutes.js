@@ -99,6 +99,9 @@ router.get('/balance', rateLimiters.balance, async (req, res) => {
     res.json({
       address,
       xrp: xrpBalance,
+      xrpReserveBase: reserves.base,
+      xrpReserveInc: reserves.inc,
+      xrpOwnerCount: ownerCount,
       xrpReserved,
       xrpAvailable: Number.isFinite(xrpAvailable) ? Math.max(0, xrpAvailable) : 0,
       xrpLowAlert,
