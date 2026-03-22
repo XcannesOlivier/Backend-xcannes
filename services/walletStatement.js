@@ -108,6 +108,7 @@ function movementToTransaction(movement) {
     type,
     amount,
     kind,
+    feesCount: kind === 'XRPL_FEES_TOTAL' ? Number(movement?.feesCount || 0) : null,
     displayAmount: Number.isFinite(displayAmount) ? displayAmount : null,
     displayCurrencyCode: displayCurrencyCode || null,
     counterparty: movement?.counterparty || 'XCANNES',
