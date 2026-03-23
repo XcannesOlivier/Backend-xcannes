@@ -111,6 +111,37 @@ node -e "const WebSocket=require('ws'); const ws=new WebSocket('wss://ws.xcannes
 
 ---
 
+## 9bis) Depannage MongoDB (symptome: FX vide / 503)
+
+Si MongoDB est down, `xcannes-market-data` renvoie `503` sur:
+- `GET /api/v1/fx/currencies`
+- `GET /api/v1/fx/rate`
+
+### Verifier le service MongoDB
+```bash
+systemctl status mongod --no-pager
+```
+
+### Erreur frequente: socket stale `/tmp/mongodb-27017.sock`
+Si les logs indiquent `Failed to unlink socket file /tmp/mongodb-27017.sock (Operation not permitted)`:
+```bash
+sudo rm -f /tmp/mongodb-27017.sock
+sudo systemctl restart mongod
+```
+
+Alternative (si tu veux eviter les sockets UNIX): desactiver le unix socket dans `/etc/mongod.conf`:
+```yaml
+net:
+  unixDomainSocket:
+    enabled: false
+```
+puis:
+```bash
+sudo systemctl restart mongod
+```
+
+---
+
 ## 10) Tests et couverture de code
 
 ### Lancer les tests
