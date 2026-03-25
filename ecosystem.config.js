@@ -101,7 +101,10 @@ module.exports = {
         "NODE_ENV": "production",
         "PORT": "2500",
         "NEXT_PUBLIC_ENVIRONMENT": "production",
-        "NEXT_PUBLIC_XCANNES_API_URL": "https://api.xcannes.com"
+        "NEXT_PUBLIC_XCANNES_API_URL": "https://api.xcannes.com",
+        "MOONPAY_UI_ENABLED": process.env.MOONPAY_UI_ENABLED || "false",
+        "MOONPAY_STATEMENT_TAG_FALLBACK": process.env.MOONPAY_STATEMENT_TAG_FALLBACK || "false",
+        "MOONPAY_SELL_STATUS_ENABLED": process.env.MOONPAY_SELL_STATUS_ENABLED || "false"
       }
     }
   ]
