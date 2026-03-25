@@ -28,7 +28,17 @@ exports.generateBuyUrl = asyncHandler(async (req, res) => {
     throw new ErrorHandler(400, 'Base currency code (fiat) is required');
   }
 
-  logger.info(`Generating Buy URL for wallet: ${walletAddress}, crypto: ${currencyCode || 'xrp'}`);
+  const walletAddressTag =
+    options && typeof options === 'object' && options.walletAddressTag != null
+      ? String(options.walletAddressTag)
+      : null;
+  logger.info(`Generating Buy URL for wallet: ${walletAddress}, crypto: ${currencyCode || 'xrp'}`, {
+    currencyCode: currencyCode || 'xrp',
+    baseCurrencyCode,
+    baseCurrencyAmount: baseCurrencyAmount ?? null,
+    quoteCurrencyAmount: quoteCurrencyAmount ?? null,
+    walletAddressTag,
+  });
 
   // KYC géré par MoonPay dans le widget: ne pas bloquer la génération d'URL
 

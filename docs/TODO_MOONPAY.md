@@ -59,15 +59,18 @@ Objectif: Buy + Sell via widget MoonPay, sans casser le cœur “replay XRPL = s
 
 ## Phase 2 — BUY: affichage correct dans le relevé (replay XRPL)
 Constat: fallback `destinationTag` MoonPay ne ressort pas dans le statement aujourd’hui (tx sans memo ignorées).
-- [ ] Corriger le replay pour émettre un mouvement MoonPay BUY même si la tx n’a pas de memo XCANNES, dès lors que:
-  - [ ] paiement RLUSD entrant
-  - [ ] `destinationTag === MOONPAY_TAG_RLUSD`
-- [ ] S’assurer qu’il n’y a pas de double-compte entre:
-  - [ ] mouvements “replay”
-  - [ ] mouvements “external RLUSD”
-- [ ] Tests:
-  - [ ] test unitaire: tx RLUSD + destinationTag MoonPay + pas de memos => mouvement `MOONPAY_BUY` visible.
-  - [ ] test non-régression: tx normale sans tag => inchangé.
+- [x] Corriger le replay pour émettre un mouvement MoonPay BUY même si la tx n’a pas de memo XCANNES, dès lors que:
+  - [x] paiement RLUSD entrant
+  - [x] `destinationTag === MOONPAY_TAG_RLUSD`
+  - Implémentation (derrière flag `MOONPAY_STATEMENT_TAG_FALLBACK=true`):
+    - `services/routes/walletReplayHelpers.js`: marque `moonpayTag` uniquement si flag ON.
+    - `services/walletOnchainReplay.js`: émet `MOONPAY_BUY` même quand il n’y a aucun memo XCANNES.
+- [x] Éviter le double-compte entre:
+  - [x] mouvements “replay” (MoonPay BUY)
+  - [x] mouvements “external RLUSD” (skip MoonPay tag uniquement si flag ON)
+- [x] Tests:
+  - [x] test unitaire: tx `moonpayTag` + pas de memos => mouvement `MOONPAY_BUY` visible (`tests/walletOnchainReplay.test.js`)
+  - [x] test non-régression: tx sans tag + pas de memos => aucun mouvement MoonPay
 
 ---
 

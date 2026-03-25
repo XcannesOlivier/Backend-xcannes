@@ -12,6 +12,15 @@ function resolveIntEnv(name, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function resolveBoolEnv(name, fallback) {
+  const raw = process.env[name];
+  if (raw == null || raw === '') return fallback;
+  const normalized = String(raw).trim().toLowerCase();
+  if (['true', '1', 'yes', 'y', 'on'].includes(normalized)) return true;
+  if (['false', '0', 'no', 'n', 'off'].includes(normalized)) return false;
+  return fallback;
+}
+
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const MOONPAY_TAG_RLUSD_RAW = process.env.MOONPAY_TAG_RLUSD;
@@ -19,6 +28,8 @@ const MOONPAY_TAG_RLUSD_PARSED = Number.parseInt(MOONPAY_TAG_RLUSD_RAW, 10);
 const MOONPAY_TAG_RLUSD = Number.isFinite(MOONPAY_TAG_RLUSD_PARSED)
   ? MOONPAY_TAG_RLUSD_PARSED
   : 590;
+
+const MOONPAY_STATEMENT_TAG_FALLBACK = resolveBoolEnv('MOONPAY_STATEMENT_TAG_FALLBACK', false);
 
 const RLUSD_ISSUER = process.env.RLUSD_ISSUER || 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 
@@ -39,9 +50,11 @@ const { XRPL_ASSET_CODES, ACCEPTED_CURRENCIES } = require('../../utils/currency'
 module.exports = {
   // Helpers
   resolveIntEnv,
+  resolveBoolEnv,
 
   // Constants
   MOONPAY_TAG_RLUSD,
+  MOONPAY_STATEMENT_TAG_FALLBACK,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
   WALLET_REPLAY_FULL_MAX_PAGES,

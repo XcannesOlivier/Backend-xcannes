@@ -23,6 +23,7 @@ const {
 } = require('../walletOnchainReplay');
 const {
   MOONPAY_TAG_RLUSD,
+  MOONPAY_STATEMENT_TAG_FALLBACK,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
   WALLET_REPLAY_FULL_MAX_PAGES,
@@ -285,6 +286,7 @@ async function collectRlusdMemoTransactions({
           : [];
         const hasXcannesMemo = xcannesMemoEntries.length > 0;
         const hasMoonpayTag =
+          MOONPAY_STATEMENT_TAG_FALLBACK &&
           Number.isFinite(MOONPAY_TAG_RLUSD) &&
           Number.isFinite(payment.destinationTag) &&
           payment.destinationTag === MOONPAY_TAG_RLUSD;
@@ -433,6 +435,7 @@ async function collectExternalCurrencyMovements({
           }
           if (
             normalizedCurrency === 'RLUSD' &&
+            MOONPAY_STATEMENT_TAG_FALLBACK &&
             Number.isFinite(MOONPAY_TAG_RLUSD) &&
             Number.isFinite(parsed.destinationTag) &&
             parsed.destinationTag === MOONPAY_TAG_RLUSD

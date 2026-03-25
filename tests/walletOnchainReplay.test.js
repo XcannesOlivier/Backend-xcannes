@@ -905,3 +905,50 @@ test('extractXcannesMemoEntries accepts lowercase memo key', () => {
   assert.equal(entries.length, 1, 'Lowercase memo key should be accepted');
   assert.equal(entries[0].payload.label, 'LOWER');
 });
+
+test('replayWalletTransactionsDetailed emits MOONPAY_BUY when moonpayTag is set and no memos exist', () => {
+  const movements = [];
+  replayWalletTransactionsDetailed(
+    [
+      {
+        txHash: 'MP1',
+        ledgerIndex: 1,
+        direction: 'receive',
+        createdAt: new Date('2026-03-25T00:00:00Z'),
+        amountRlusd: 123.45,
+        memos: [],
+        moonpayTag: true,
+      },
+    ],
+    {
+      emitMovement: (movement) => movements.push(movement),
+    }
+  );
+
+  assert.equal(movements.length, 1);
+  assert.equal(movements[0].kind, 'MOONPAY_BUY');
+  assert.equal(movements[0].toCurrencyCode, 'RLUSD');
+  assert.equal(movements[0].amountRlusd, 123.45);
+});
+
+test('replayWalletTransactionsDetailed does not emit MOONPAY_BUY when moonpayTag is missing and no memos exist', () => {
+  const movements = [];
+  replayWalletTransactionsDetailed(
+    [
+      {
+        txHash: 'MP2',
+        ledgerIndex: 1,
+        direction: 'receive',
+        createdAt: new Date('2026-03-25T00:00:00Z'),
+        amountRlusd: 10,
+        memos: [],
+        moonpayTag: false,
+      },
+    ],
+    {
+      emitMovement: (movement) => movements.push(movement),
+    }
+  );
+
+  assert.equal(movements.length, 0);
+});

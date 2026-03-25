@@ -687,8 +687,6 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
     }
 
     const entries = extractXcannesMemoEntries(tx?.memos, memoOptions);
-    if (!entries.length) continue;
-
     const meta = {
       ledgerIndex: Number.isFinite(tx?.ledgerIndex) ? tx.ledgerIndex : null,
       txHash: txHash || null,
@@ -723,6 +721,8 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
         if (movement) options.emitMovement(movement);
       }
     }
+
+    if (!entries.length) continue;
 
     for (const entry of entries) {
       const lineAnchors = options.anchorMode ? extractLineAnchors(entry, meta) : null;
