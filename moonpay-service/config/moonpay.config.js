@@ -20,9 +20,9 @@ module.exports = {
     environment: process.env.MOONPAY_ENVIRONMENT || 'sandbox', // 'sandbox' | 'production'
     
     // URLs
-    baseUrl: process.env.MOONPAY_ENVIRONMENT === 'production'
-      ? 'https://api.moonpay.com'
-      : 'https://api.sandbox.moonpay.com',
+    // MoonPay API base URL is the same for sandbox + production (keys differ: pk_test_/sk_test_ vs pk_live_/sk_live_).
+    // Allow override for future changes / self-hosted proxies.
+    baseUrl: process.env.MOONPAY_API_BASE_URL || 'https://api.moonpay.com',
     
     widgetUrl: process.env.MOONPAY_ENVIRONMENT === 'production'
       ? 'https://buy.moonpay.com'
