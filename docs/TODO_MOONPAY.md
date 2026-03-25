@@ -54,6 +54,8 @@ Objectif: Buy + Sell via widget MoonPay, sans casser le cœur “replay XRPL = s
   - Validation:
     - `curl -sS https://moonpay.xcannes.com/api/fiat-currencies | head` → 200
     - `curl -sS https://www.xcannes.com/api/moonpay/fiat-currencies | head` → 200
+  - Note RLUSD:
+    - MoonPay utilise des codes “par réseau”. Pour livrer RLUSD sur XRPL, utiliser `currencyCode=rlusd_xrp` (et pas `rlusd` qui pointe vers Ethereum).
 
 ---
 

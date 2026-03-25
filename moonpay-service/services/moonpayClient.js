@@ -27,6 +27,22 @@ class MoonPayClient {
   }
 
   /**
+   * Normalize MoonPay widget currency codes.
+   *
+   * MoonPay distinguishes assets by network via suffixes, e.g.:
+   * - rlusd      (Ethereum)
+   * - rlusd_xrp  (XRPL / Ripple)
+   *
+   * XCANNES uses XRPL addresses (r...), so we must target the XRPL variant.
+   */
+  normalizeWidgetCurrencyCode(value) {
+    const code = String(value ?? '').trim().toLowerCase();
+    if (!code) return code;
+    if (code === 'rlusd') return 'rlusd_xrp';
+    return code;
+  }
+
+  /**
    * Générer une signature HMAC-SHA256 pour authentifier les requêtes
    */
   generateSignature(data) {
@@ -112,10 +128,12 @@ class MoonPayClient {
       quoteCurrencyAmount,
     } = options;
 
+    const normalizedCurrencyCode = this.normalizeWidgetCurrencyCode(currencyCode);
+
     const params = {
       apiKey: this.apiKey,
       externalCustomerId: walletAddress,
-      currencyCode: currencyCode.toLowerCase(),
+      currencyCode: normalizedCurrencyCode,
       walletAddress: walletAddress,
       colorCode: options.colorCode || config.moonpay.colorCode,
       theme: options.theme || config.moonpay.theme,
@@ -162,10 +180,12 @@ class MoonPayClient {
       refundWalletAddress,
     } = options;
 
+    const normalizedBaseCurrencyCode = this.normalizeWidgetCurrencyCode(baseCurrencyCode);
+
     const params = {
       apiKey: this.apiKey,
       externalCustomerId: walletAddress,
-      baseCurrencyCode: baseCurrencyCode.toLowerCase(),
+      baseCurrencyCode: normalizedBaseCurrencyCode,
       quoteCurrencyCode: quoteCurrencyCode.toLowerCase(),
       refundWalletAddress: refundWalletAddress || walletAddress,
       colorCode: options.colorCode || config.moonpay.colorCode,
