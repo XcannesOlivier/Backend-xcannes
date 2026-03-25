@@ -191,7 +191,30 @@ class MoonPayClient {
    * Récupérer la liste officielle des devises fiat MoonPay
    */
   async getFiatCurrencies() {
-    const response = await this.apiRequest('GET', '/v3/currencies?type=fiat');
+    // Public endpoint: do not send API-key/signature headers.
+    // Some MoonPay edges return 4xx if "auth" headers are present but invalid,
+    // even though the endpoint is otherwise public.
+    const url = `${this.baseUrl}/v3/currencies?type=fiat`;
+    let response;
+    try {
+      const res = await axios.get(url, {
+        headers: {
+          Accept: "application/json",
+        },
+      });
+      response = res.data;
+    } catch (error) {
+      logger.error("MoonPay API Error: GET /v3/currencies?type=fiat", {
+        status: error.response?.status,
+        message: error.response?.data?.message || error.message,
+        data: error.response?.data,
+      });
+      throw new ErrorHandler(
+        error.response?.status || 500,
+        `MoonPay API Error: ${error.response?.data?.message || error.message}`,
+        error.response?.data,
+      );
+    }
     const list = Array.isArray(response)
       ? response
       : response?.data || response?.currencies || [];
