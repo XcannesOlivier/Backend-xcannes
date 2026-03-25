@@ -16,20 +16,44 @@ Objectif: Buy + Sell via widget MoonPay, sans casser le cœur “replay XRPL = s
   - [ ] Un BUY MoonPay apparaît dans le relevé (statement) via détection on-chain.
   - [ ] Un SELL MoonPay affiche un statut fiable (pending/completed/failed) côté UI.
   - [ ] Webhooks idempotents (doublons sans crash).
-- [ ] Ajouter un flag d’activation par bloc (env):
-  - [ ] `MOONPAY_UI_ENABLED=true|false`
-  - [ ] `MOONPAY_STATEMENT_TAG_FALLBACK=true|false`
-  - [ ] `MOONPAY_SELL_STATUS_ENABLED=true|false`
+- [x] Ajouter un flag d’activation par bloc (env):
+  - [x] `MOONPAY_UI_ENABLED=true|false`
+  - [x] `MOONPAY_STATEMENT_TAG_FALLBACK=true|false`
+  - [x] `MOONPAY_SELL_STATUS_ENABLED=true|false`
+  - Implémentation:
+    - Flags centralisés: `Xcannes-/src/utils/featureFlags.js`
+    - UI gated (pas de “code mort” / chemins inaccessibles):
+      - Bouton “Funds” désactivé + tooltip si off
+      - Navigation `cash` bloquée (toast) si off
+      - Activation “Buy via MoonPay” bloquée si off
+      - Cash modal affiche un état “désactivé” si ouvert malgré tout
+    - Exposition au bundle Next: `Xcannes-/next.config.js` (`env: { MOONPAY_* }`)
+  - Config / exemples mis à jour:
+    - `.env.example` (flags)
+    - `Xcannes-/.env.local.example` (flags)
+    - `ecosystem.config.js` + `ecosystem.dev.config.js` (flags front)
+  - Vercel:
+    - Ajouter `MOONPAY_UI_ENABLED=true` dans les env vars **du projet** (pas team shared), puis redeploy.
 
 ---
 
 ## Phase 1 — Débloquer l’UI (CSP)
-- [ ] Ajouter `frame-src` (et si besoin `connect-src`) pour MoonPay dans le CSP Next middleware.
-  - Cible: autoriser `https://*.moonpay.com` (sandbox + prod).
-- [ ] Vérifier en environnement prod-like:
-  - [ ] Ouverture widget BUY.
-  - [ ] Ouverture widget SELL.
-  - [ ] Aucun blocage CSP dans la console.
+- [x] Ajouter `frame-src` pour MoonPay dans la CSP Next.
+  - Implémentation actuelle: header `Content-Security-Policy` via `Xcannes-/next.config.js` (pas via middleware).
+  - Valeur: `frame-src 'self' https://moonpay.com https://*.moonpay.com`
+  - Condition: appliqué quand `MOONPAY_UI_ENABLED=true`
+  - Note: `xcannes.com` redirige vers `www.xcannes.com` → vérifier les headers sur `www`.
+- [x] Vérifier en environnement prod-like:
+  - [x] Ouverture widget BUY
+  - [x] Ouverture widget SELL
+  - [x] Aucun blocage CSP “Refused to frame …” dans la console
+- [x] Fix endpoint fiat-currencies (blocage UI “Internal server error”):
+  - `moonpay-service`:
+    - Base URL API corrigée: `https://api.moonpay.com` (sandbox/prod via clés), override possible `MOONPAY_API_BASE_URL`
+    - `GET /v3/currencies?type=fiat` appelé **sans** headers d’auth (endpoint public) pour éviter les 400
+  - Validation:
+    - `curl -sS https://moonpay.xcannes.com/api/fiat-currencies | head` → 200
+    - `curl -sS https://www.xcannes.com/api/moonpay/fiat-currencies | head` → 200
 
 ---
 

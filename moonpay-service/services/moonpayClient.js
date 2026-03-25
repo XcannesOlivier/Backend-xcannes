@@ -40,8 +40,10 @@ class MoonPayClient {
    * Générer une signature pour les URLs de widget
    */
   generateUrlSignature(params) {
+    // MoonPay expects the URL query string (including the leading "?") as the HMAC message.
+    // Also ensure that all parameter values are URL-encoded *before* signing.
     const queryString = new URLSearchParams(params).toString();
-    return this.generateSignature(queryString);
+    return this.generateSignature(`?${queryString}`);
   }
 
   /**
@@ -139,10 +141,10 @@ class MoonPayClient {
       params.quoteCurrencyAmount = quoteCurrencyAmount;
     }
 
+    const queryString = new URLSearchParams(params).toString();
     const signature = this.generateUrlSignature(params);
-    params.signature = signature;
-
-    const url = `${this.widgetUrl}?${new URLSearchParams(params).toString()}`;
+    // signature must be appended at the end of the URL (MoonPay requirement).
+    const url = `${this.widgetUrl}?${queryString}&signature=${encodeURIComponent(signature)}`;
     
     logger.info(`Generated Buy URL for wallet: ${walletAddress}, currency: ${currencyCode}`);
     return url;
@@ -176,12 +178,13 @@ class MoonPayClient {
       params.baseCurrencyAmount = baseCurrencyAmount;
     }
 
+    const queryString = new URLSearchParams(params).toString();
     const signature = this.generateUrlSignature(params);
-    params.signature = signature;
 
     // URL pour sell est différente
     const sellUrl = this.widgetUrl.replace('buy', 'sell');
-    const url = `${sellUrl}?${new URLSearchParams(params).toString()}`;
+    // signature must be appended at the end of the URL (MoonPay requirement).
+    const url = `${sellUrl}?${queryString}&signature=${encodeURIComponent(signature)}`;
     
     logger.info(`Generated Sell URL for wallet: ${walletAddress}, currency: ${baseCurrencyCode} → ${quoteCurrencyCode}`);
     return url;
