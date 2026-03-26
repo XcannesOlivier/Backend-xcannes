@@ -130,6 +130,13 @@ class MoonPayClient {
 
     const normalizedCurrencyCode = this.normalizeWidgetCurrencyCode(currencyCode);
 
+    const redirect = new URL(`${config.moonpay.redirectUrl}/wallet`);
+    redirect.searchParams.set('buy', 'success');
+    redirect.searchParams.set('moonpay', 'buy');
+    if (options.xcannesFlowId) {
+      redirect.searchParams.set('flowId', String(options.xcannesFlowId));
+    }
+
     const params = {
       apiKey: this.apiKey,
       externalCustomerId: walletAddress,
@@ -138,7 +145,7 @@ class MoonPayClient {
       colorCode: options.colorCode || config.moonpay.colorCode,
       theme: options.theme || config.moonpay.theme,
       language: options.language || config.moonpay.language,
-      redirectURL: `${config.moonpay.redirectUrl}/wallet?buy=success`,
+      redirectURL: redirect.toString(),
       showWalletAddressForm: 'false',
     };
 
@@ -182,6 +189,13 @@ class MoonPayClient {
 
     const normalizedBaseCurrencyCode = this.normalizeWidgetCurrencyCode(baseCurrencyCode);
 
+    const redirect = new URL(`${config.moonpay.redirectUrl}/wallet`);
+    redirect.searchParams.set('sell', 'success');
+    redirect.searchParams.set('moonpay', 'sell');
+    if (options.xcannesFlowId) {
+      redirect.searchParams.set('flowId', String(options.xcannesFlowId));
+    }
+
     const params = {
       apiKey: this.apiKey,
       externalCustomerId: walletAddress,
@@ -191,7 +205,7 @@ class MoonPayClient {
       colorCode: options.colorCode || config.moonpay.colorCode,
       theme: options.theme || config.moonpay.theme,
       language: options.language || config.moonpay.language,
-      redirectURL: `${config.moonpay.redirectUrl}/wallet?sell=success`,
+      redirectURL: redirect.toString(),
     };
 
     if (baseCurrencyAmount) {
