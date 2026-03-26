@@ -30,7 +30,9 @@ module.exports = {
     
     // Widget customization
     theme: 'dark',
-    colorCode: '#8B5CF6', // Purple XCannes
+    // Keep MoonPay accents aligned with the wallet design (Tailwind `xcannes-green`).
+    // Can be overridden per environment via MOONPAY_COLOR_CODE.
+    colorCode: process.env.MOONPAY_COLOR_CODE || '#16a34a',
     language: 'fr',
     
     // URLs de redirection
