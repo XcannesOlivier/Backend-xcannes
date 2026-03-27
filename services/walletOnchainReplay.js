@@ -509,15 +509,22 @@ function applyMoonpayMemo(state, payload, meta = {}, options = {}) {
   if (side !== 'buy' && side !== 'sell') return false;
 
   const payloadCurrency = normalizeCurrencyCode(payload?.currencyCode || payload?.currency);
+  const sourceCurrency = normalizeCurrencyCode(payload?.sourceCurrencyCode);
+  const sourceAmount = parseNumber(payload?.sourceAmount);
   const amountRlusd = Number.isFinite(parseNumber(payload?.amountRlusd))
     ? parseNumber(payload?.amountRlusd)
     : parseNumber(meta?.amountRlusd);
   if (!Number.isFinite(amountRlusd) || amountRlusd <= 0) return false;
 
+  const sellDebitCurrency = sourceCurrency || payloadCurrency || null;
+  if (side === 'sell' && state && sellDebitCurrency) {
+    adjustLineAllocation(state, sellDebitCurrency, -amountRlusd, meta, options);
+  }
+
   if (typeof options.emitMovement === 'function') {
     const kind = side === 'buy' ? 'MOONPAY_BUY' : 'MOONPAY_SELL';
     const fromCurrencyCode =
-      side === 'buy' ? 'FIAT' : payloadCurrency || 'RLUSD';
+      side === 'buy' ? 'FIAT' : sellDebitCurrency || 'RLUSD';
     const toCurrencyCode =
       side === 'buy' ? payloadCurrency || 'RLUSD' : 'FIAT';
     const movement = buildMovement({
@@ -530,11 +537,20 @@ function applyMoonpayMemo(state, payload, meta = {}, options = {}) {
       note: payload?.provider || null,
       meta,
     });
-    if (movement && payloadCurrency) {
-      const displayAmount = parseNumber(payload?.amount);
+    if (movement) {
+      const displayCurrency = side === 'sell'
+        ? sourceCurrency || payloadCurrency
+        : payloadCurrency;
+      const displayAmount = side === 'sell'
+        ? (
+          Number.isFinite(sourceAmount) && sourceAmount > 0
+            ? sourceAmount
+            : parseNumber(payload?.amount)
+        )
+        : parseNumber(payload?.amount);
       if (Number.isFinite(displayAmount) && displayAmount > 0) {
         movement.displayAmount = displayAmount;
-        movement.displayCurrencyCode = payloadCurrency;
+        movement.displayCurrencyCode = displayCurrency || null;
       }
     }
     if (movement) options.emitMovement(movement);

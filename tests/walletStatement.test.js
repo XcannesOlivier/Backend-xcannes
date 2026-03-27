@@ -263,6 +263,29 @@ test('MOONPAY_BUY produces category=receive, MOONPAY_SELL produces category=send
   assert.ok(result.transactions[1].description.includes('bank account'));
 });
 
+test('MOONPAY_SELL uses the source display amount on the debited currency statement', () => {
+  const result = buildCurrencyStatement({
+    currencyCode: 'EUR',
+    currentBalanceRlusd: 90,
+    movements: [
+      {
+        kind: 'MOONPAY_SELL',
+        fromCurrencyCode: 'EUR',
+        toCurrencyCode: 'FIAT',
+        amountRlusd: 50,
+        displayAmount: 46.3,
+        displayCurrencyCode: 'EUR',
+        createdAt: '2026-03-01T10:00:00Z',
+      },
+    ],
+  });
+
+  assert.equal(result.movements[0].deltaRlusd, -50);
+  assert.equal(result.transactions[0].type, 'debit');
+  assert.equal(result.transactions[0].amount, 46.3);
+  assert.equal(result.transactions[0].displayCurrencyCode, 'EUR');
+});
+
 test('WALLET_LABEL, XRPL_TRUSTLINE_ADD are hidden', () => {
   const result = buildCurrencyStatement({
     currencyCode: 'RLUSD',

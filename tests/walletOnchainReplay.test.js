@@ -703,6 +703,8 @@ test('replayWalletTransactionsDetailed processes moonpay SELL memo', () => {
         currencyCode: 'RLUSD',
         amountRlusd: 50,
         amount: 50,
+        sourceCurrencyCode: 'EUR',
+        sourceAmount: 46.3,
         provider: 'MoonPay',
       }),
     },
@@ -711,9 +713,50 @@ test('replayWalletTransactionsDetailed processes moonpay SELL memo', () => {
   const result = replayWalletTransactionsDetailed(txs, { anchorMode: true });
   const sellMovement = result.movements.find((m) => m.kind === 'MOONPAY_SELL');
   assert.ok(sellMovement, 'MOONPAY_SELL movement should be emitted');
-  assert.equal(sellMovement.fromCurrencyCode, 'RLUSD');
+  assert.equal(sellMovement.fromCurrencyCode, 'EUR');
   assert.equal(sellMovement.toCurrencyCode, 'FIAT');
   assert.equal(sellMovement.amountRlusd, 50);
+  assert.equal(sellMovement.displayAmount, 46.3);
+  assert.equal(sellMovement.displayCurrencyCode, 'EUR');
+});
+
+test('replayWalletTransactions debits the source currency line on moonpay SELL memo', () => {
+  const txs = [
+    {
+      txHash: 'PAYREQ_EUR_1',
+      ledgerIndex: 100,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        targetCurrencyCode: 'EUR',
+        amountRlusd: 100,
+        fxRate: 1,
+      }),
+    },
+    {
+      txHash: 'MP_SELL_2',
+      ledgerIndex: 101,
+      memos: buildMemo({
+        xcannes: 'moonpay',
+        schema: 'xcannes-moonpay-v1',
+        v: 1,
+        side: 'sell',
+        currencyCode: 'RLUSD',
+        amountRlusd: 60,
+        amount: 60,
+        sourceCurrencyCode: 'EUR',
+        sourceAmount: 55,
+        provider: 'MoonPay',
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const eur = state.lines.get('EUR');
+  assert.ok(eur, 'EUR line should exist');
+  assert.equal(eur.allocatedRlusd, 40);
 });
 
 test('replayWalletTransactionsDetailed ignores moonpay with invalid side', () => {

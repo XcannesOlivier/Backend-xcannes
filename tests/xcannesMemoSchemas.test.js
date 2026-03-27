@@ -228,13 +228,17 @@ test('buildMoonpayMemo produces a valid buy memo', () => {
 test('buildMoonpayMemo produces a valid sell memo', () => {
   const memo = buildMoonpayMemo({
     side: 'sell',
-    currencyCode: 'MAD',
-    amount: 500,
+    currencyCode: 'RLUSD',
+    amount: 50,
     amountRlusd: 50,
+    sourceCurrencyCode: 'MAD',
+    sourceAmount: 500,
   });
   assert.ok(memo);
   assert.equal(memo.sd, 's');   // short side
-  assert.equal(memo.c, 'MAD');
+  assert.equal(memo.c, 'RLUSD');
+  assert.equal(memo.sc, 'MAD');
+  assert.equal(memo.sa, 500);
 });
 
 test('buildMoonpayMemo returns null for invalid side', () => {
@@ -405,22 +409,28 @@ test('v2 round-trip: buildWalletLabelMemo → parse → long keys', () => {
 
 test('v2 round-trip: buildMoonpayMemo → parse → long keys', () => {
   const compact = buildMoonpayMemo({
-    side: 'buy',
-    currencyCode: 'EUR',
-    amount: 185.19,
+    side: 'sell',
+    currencyCode: 'RLUSD',
+    amount: 200,
     amountRlusd: 200,
+    sourceCurrencyCode: 'EUR',
+    sourceAmount: 185.19,
   });
 
   assert.equal(compact.xc, 'mp');
-  assert.equal(compact.sd, 'b');
-  assert.equal(compact.c, 'EUR');
+  assert.equal(compact.sd, 's');
+  assert.equal(compact.c, 'RLUSD');
+  assert.equal(compact.sc, 'EUR');
+  assert.equal(compact.sa, 185.19);
 
   const parsed = validateXcannesMemoPayload(compact, { mode: 'parse' });
   assert.equal(parsed.ok, true);
   assert.equal(parsed.type, 'moonpay');
-  assert.equal(parsed.payload.side, 'buy');    // expanded
-  assert.equal(parsed.payload.currencyCode, 'EUR');
+  assert.equal(parsed.payload.side, 'sell');    // expanded
+  assert.equal(parsed.payload.currencyCode, 'RLUSD');
   assert.equal(parsed.payload.amountRlusd, 200);
+  assert.equal(parsed.payload.sourceCurrencyCode, 'EUR');
+  assert.equal(parsed.payload.sourceAmount, 185.19);
 });
 
 test('v2 compact is significantly smaller than v1', () => {
