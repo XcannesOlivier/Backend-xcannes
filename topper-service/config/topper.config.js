@@ -29,6 +29,17 @@ module.exports = {
     host: process.env.TOPPER_SERVICE_HOST || 'localhost',
   },
 
+  webhooks: {
+    // Disabled by default until Topper provides a webhook verification public key.
+    enabled: resolveBoolEnv('TOPPER_WEBHOOK_ENABLED', false),
+    // Dev-only escape hatch: accept webhooks without signature verification.
+    // Never enable this in production.
+    allowUnverifiedInDev: resolveBoolEnv('TOPPER_WEBHOOK_ALLOW_UNVERIFIED', false),
+    // Public JWK provided by Topper during webhook onboarding (per URL).
+    // Used to verify the `X-Topper-JWS-Signature` header.
+    publicJwk: normalizeEnvString(process.env.TOPPER_WEBHOOK_PUBLIC_JWK),
+  },
+
   topper: {
     enabled: resolveBoolEnv('TOPPER_ENABLED', true),
     environment,
@@ -76,4 +87,3 @@ module.exports = {
     level: process.env.LOG_LEVEL || 'info',
   },
 };
-

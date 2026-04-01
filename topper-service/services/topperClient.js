@@ -108,7 +108,7 @@ class TopperClient {
     const partner = {};
     if (displayName) partner.displayName = displayName;
     if (continueUrlBase) {
-      const url = new URL(`${continueUrlBase.replace(/\\/+$/, '')}/wallet`);
+      const url = new URL(`${continueUrlBase.replace(/\/+$/, '')}/wallet`);
       if (flow) url.searchParams.set('topper', String(flow));
       partner.continueUrl = url.toString();
       partner.continueUrlTarget = this.continueUrlTarget || 'parent-tab';
@@ -122,7 +122,7 @@ class TopperClient {
     return { country };
   }
 
-  buildWidgetUrl({ bootstrapTokens, activeFlow } = {}) {
+  buildWidgetUrl({ bootstrapTokens, activeFlow, locale, theme, initialScreen, userEmail } = {}) {
     const url = new URL(this.appUrl);
     const bt = Array.isArray(bootstrapTokens) ? bootstrapTokens.filter(Boolean) : [];
     if (bt.length === 0) {
@@ -131,6 +131,10 @@ class TopperClient {
     // Multiple sessions can be initialized by joining with ';'
     url.searchParams.set('bt', bt.join(';'));
     if (activeFlow) url.searchParams.set('active_flow', String(activeFlow));
+    if (locale) url.searchParams.set('locale', String(locale));
+    if (theme) url.searchParams.set('theme', String(theme));
+    if (initialScreen) url.searchParams.set('initial_screen', String(initialScreen));
+    if (userEmail) url.searchParams.set('user_email', String(userEmail));
     return url.toString();
   }
 
@@ -159,6 +163,10 @@ class TopperClient {
     const tagValue = normalizeEnvString(options?.destinationTag);
     const tagType = normalizeEnvString(options?.destinationTagType || 'destination-tag');
     const label = normalizeEnvString(walletLabel || options?.label) || null;
+    const locale = normalizeEnvString(options?.locale);
+    const theme = normalizeEnvString(options?.theme);
+    const initialScreen = normalizeEnvString(options?.initialScreen || options?.initial_screen);
+    const userEmail = normalizeEnvString(options?.userEmail || options?.user_email);
 
     const claims = {};
     const partner = this.buildPartner({ flow: 'buy' });
@@ -199,7 +207,14 @@ class TopperClient {
       sourceAsset: fiatAsset || null,
     });
 
-    return this.buildWidgetUrl({ bootstrapTokens: [bootstrapToken], activeFlow: 'crypto_onramp' });
+    return this.buildWidgetUrl({
+      bootstrapTokens: [bootstrapToken],
+      activeFlow: 'crypto_onramp',
+      locale,
+      theme,
+      initialScreen,
+      userEmail,
+    });
   }
 
   async generateSellUrl(input = {}) {
@@ -228,6 +243,10 @@ class TopperClient {
     if (partner) claims.partner = partner;
     const simulation = this.buildSimulation();
     if (simulation) claims.simulation = simulation;
+    const locale = normalizeEnvString(options?.locale);
+    const theme = normalizeEnvString(options?.theme);
+    const initialScreen = normalizeEnvString(options?.initialScreen || options?.initial_screen);
+    const userEmail = normalizeEnvString(options?.userEmail || options?.user_email);
 
     const refund = options?.refund === false ? null : { address: refundAddress };
     if (refund) claims.refund = refund;
@@ -256,9 +275,15 @@ class TopperClient {
       targetAsset: fiatAsset || null,
     });
 
-    return this.buildWidgetUrl({ bootstrapTokens: [bootstrapToken], activeFlow: 'crypto_offramp' });
+    return this.buildWidgetUrl({
+      bootstrapTokens: [bootstrapToken],
+      activeFlow: 'crypto_offramp',
+      locale,
+      theme,
+      initialScreen,
+      userEmail,
+    });
   }
 }
 
 module.exports = new TopperClient();
-

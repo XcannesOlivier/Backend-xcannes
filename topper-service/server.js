@@ -9,13 +9,22 @@ const logger = require('./utils/logger');
 const { handleError } = require('./utils/errorHandler');
 
 const rampRoutes = require('./routes/ramp.routes');
+const webhookRoutes = require('./routes/webhook.routes');
 
 const app = express();
 
 app.use(helmet());
 app.use(cors(config.cors));
 
-app.use(bodyParser.json({ limit: '1mb' }));
+// Body parser
+// Webhook signature verification requires the raw body (Buffer).
+app.use('/api/webhook', bodyParser.raw({ type: 'application/json', limit: '1mb' }));
+app.use((req, res, next) => {
+  if (req.originalUrl && req.originalUrl.startsWith('/api/webhook')) {
+    return next();
+  }
+  return bodyParser.json({ limit: '1mb' })(req, res, next);
+});
 app.use(bodyParser.urlencoded({ extended: true, limit: '1mb' }));
 
 const limiter = rateLimit(config.rateLimit);
@@ -50,11 +59,13 @@ app.get('/', (_req, res) => {
     endpoints: {
       buy: '/api/buy/generate-url',
       sell: '/api/sell/generate-url',
+      webhook: '/api/webhook',
     },
   });
 });
 
 app.use('/api', rampRoutes);
+app.use('/api/webhook', webhookRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({
@@ -92,4 +103,3 @@ process.on('SIGINT', () => {
 });
 
 module.exports = app;
-
