@@ -93,6 +93,11 @@ function movementToTransaction(movement) {
   } else if (kind === 'MOONPAY_SELL') {
     description = 'Sale to bank account'.trim();
     category = 'send';
+  } else if (kind === 'SIMPLESWAP_SWAP_IN') {
+    description = 'Swap via SimpleSwap'.trim();
+    category = 'receive';
+  } else if (kind === 'SIMPLESWAP_SWAP_OUT') {
+    description = 'Swap via SimpleSwap'.trim();
   } else if (kind === 'RECONCILE') {
     description = 'External spend adjustment';
   } else {

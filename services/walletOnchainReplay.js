@@ -559,6 +559,36 @@ function applyMoonpayMemo(state, payload, meta = {}, options = {}) {
   return true;
 }
 
+function applySimpleSwapMemo(state, payload, meta = {}, options = {}) {
+  if (!payload) return false;
+  const sideRaw = String(payload?.side || '').trim().toLowerCase();
+  if (sideRaw !== 'in' && sideRaw !== 'out') return false;
+
+  const amountRlusd = Number.isFinite(parseNumber(payload?.amountRlusd))
+    ? parseNumber(payload?.amountRlusd)
+    : parseNumber(meta?.amountRlusd);
+  if (!Number.isFinite(amountRlusd) || amountRlusd <= 0) return false;
+
+  const target = normalizeCurrencyCode(payload?.targetCurrencyCode) || 'USD';
+  const note = payload?.provider || payload?.exchangeId || 'simpleswap';
+
+  if (typeof options.emitMovement === 'function') {
+    const movement = buildMovement({
+      kind: sideRaw === 'in' ? 'SIMPLESWAP_SWAP_IN' : 'SIMPLESWAP_SWAP_OUT',
+      fromCurrencyCode: sideRaw === 'in' ? 'EXTERNAL' : 'RLUSD',
+      toCurrencyCode: sideRaw === 'in' ? 'RLUSD' : target,
+      amountRlusd,
+      fxRate: null,
+      fxSource: null,
+      note,
+      meta,
+    });
+    if (movement) options.emitMovement(movement);
+  }
+
+  return true;
+}
+
 function applyReconcileMemo(state, payload, meta = {}, options = {}) {
   if (!state || !payload) return false;
 
@@ -627,6 +657,7 @@ function applyMemoEntry(state, entry, meta = {}, options = {}) {
   if (entry.type === 'conversion') return applyConversionMemo(state, entry.payload, meta, options);
   if (entry.type === 'payreq') return applyPayreqMemo(state, entry.payload, meta, options);
   if (entry.type === 'moonpay') return applyMoonpayMemo(state, entry.payload, meta, options);
+  if (entry.type === 'simpleswap') return applySimpleSwapMemo(state, entry.payload, meta, options);
   if (entry.type === 'reconcile') return applyReconcileMemo(state, entry.payload, meta, options);
   return false;
 }
@@ -713,6 +744,7 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
         ? Number.parseFloat(tx.amountRlusd)
         : null,
       moonpayTag: Boolean(tx?.moonpayTag),
+      simpleSwapTag: Boolean(tx?.simpleSwapTag),
     };
 
     const hasMoonpayMemo = entries.some((entry) => entry.type === 'moonpay');
@@ -732,6 +764,29 @@ function replayWalletTransactionsDetailed(transactions, options = {}) {
           fxRate: null,
           fxSource: null,
           note: 'moonpay',
+          meta,
+        });
+        if (movement) options.emitMovement(movement);
+      }
+    }
+
+    const hasSimpleSwapMemo = entries.some((entry) => entry.type === 'simpleswap');
+    if (
+      meta.simpleSwapTag &&
+      meta.direction === 'receive' &&
+      !hasSimpleSwapMemo &&
+      typeof options.emitMovement === 'function'
+    ) {
+      const amountRlusd = parseNumber(meta?.amountRlusd);
+      if (Number.isFinite(amountRlusd) && amountRlusd > 0) {
+        const movement = buildMovement({
+          kind: 'SIMPLESWAP_SWAP_IN',
+          fromCurrencyCode: 'EXTERNAL',
+          toCurrencyCode: 'RLUSD',
+          amountRlusd,
+          fxRate: null,
+          fxSource: null,
+          note: 'simpleswap',
           meta,
         });
         if (movement) options.emitMovement(movement);

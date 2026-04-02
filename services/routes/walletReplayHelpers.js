@@ -24,6 +24,8 @@ const {
 const {
   MOONPAY_TAG_RLUSD,
   MOONPAY_STATEMENT_TAG_FALLBACK,
+  SIMPLESWAP_TAG_RLUSD,
+  SIMPLESWAP_STATEMENT_TAG_FALLBACK,
   RLUSD_ISSUER,
   WALLET_HISTORY_MONTHS,
   WALLET_REPLAY_FULL_MAX_PAGES,
@@ -251,17 +253,18 @@ async function collectRlusdMemoTransactions({
                 stopEarly = true;
                 break;
               }
-              items.push({
-                txHash,
-                ledgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
-                memos,
-                direction: null,
-                createdAt,
-                amountRlusd: 0,
-                destinationTag: null,
-                moonpayTag: false,
-                ...(includeRaw ? { rawTx: tx, rawMeta: meta } : {}),
-              });
+          items.push({
+            txHash,
+            ledgerIndex: Number.isFinite(ledgerIndex) ? ledgerIndex : null,
+            memos,
+            direction: null,
+            createdAt,
+            amountRlusd: 0,
+            destinationTag: null,
+            moonpayTag: false,
+            simpleSwapTag: false,
+            ...(includeRaw ? { rawTx: tx, rawMeta: meta } : {}),
+          });
               if (items.length >= remaining) break;
             }
           }
@@ -290,12 +293,17 @@ async function collectRlusdMemoTransactions({
           Number.isFinite(MOONPAY_TAG_RLUSD) &&
           Number.isFinite(payment.destinationTag) &&
           payment.destinationTag === MOONPAY_TAG_RLUSD;
+        const hasSimpleSwapTag =
+          SIMPLESWAP_STATEMENT_TAG_FALLBACK &&
+          Number.isFinite(SIMPLESWAP_TAG_RLUSD) &&
+          Number.isFinite(payment.destinationTag) &&
+          payment.destinationTag === SIMPLESWAP_TAG_RLUSD;
 
         const isRlusdPayment =
           payment.currencyCode === 'RLUSD' &&
           (!RLUSD_ISSUER || payment.issuer === RLUSD_ISSUER);
         if (!isRlusdPayment && !hasXcannesMemo) continue;
-        if (!hasMemos && !hasMoonpayTag) continue;
+        if (!hasMemos && !hasMoonpayTag && !hasSimpleSwapTag) continue;
 
         items.push({
           txHash: payment.txHash,
@@ -310,6 +318,7 @@ async function collectRlusdMemoTransactions({
               : 0,
           destinationTag: payment.destinationTag ?? null,
           moonpayTag: hasMoonpayTag,
+          simpleSwapTag: hasSimpleSwapTag,
           ...(includeRaw
             ? {
                 rawTx: entry?.tx || null,
@@ -439,6 +448,15 @@ async function collectExternalCurrencyMovements({
             Number.isFinite(MOONPAY_TAG_RLUSD) &&
             Number.isFinite(parsed.destinationTag) &&
             parsed.destinationTag === MOONPAY_TAG_RLUSD
+          ) {
+            continue;
+          }
+          if (
+            normalizedCurrency === 'RLUSD' &&
+            SIMPLESWAP_STATEMENT_TAG_FALLBACK &&
+            Number.isFinite(SIMPLESWAP_TAG_RLUSD) &&
+            Number.isFinite(parsed.destinationTag) &&
+            parsed.destinationTag === SIMPLESWAP_TAG_RLUSD
           ) {
             continue;
           }
