@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { decodeXrplCurrencyHex } = require('../utils/currency');
+const { decodeXrplCurrencyHex, encodeXrplCurrencyCode } = require('../utils/currency');
 
 // ── Helper: encode a string as a 40-char hex (XRPL standard) ─────────────────
 function toHex40(str) {
@@ -37,6 +37,12 @@ test('decodes uppercase hex-40 RLUSD correctly', () => {
   const hex = toHex40('RLUSD');
   assert.equal(hex.length, 40);
   assert.equal(decodeXrplCurrencyHex(hex), 'RLUSD');
+});
+
+test('encodeXrplCurrencyCode encodes RLUSD to 40-char hex', () => {
+  const encoded = encodeXrplCurrencyCode('RLUSD');
+  assert.equal(encoded.length, 40);
+  assert.equal(decodeXrplCurrencyHex(encoded), 'RLUSD');
 });
 
 test('decodes uppercase hex-40 EUR correctly', () => {

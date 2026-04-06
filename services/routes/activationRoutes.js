@@ -33,7 +33,7 @@ const {
   computeDateMonthsAgo,
 } = require('./walletHelpers');
 
-const { decodeXrplCurrencyHex } = require('../../utils/currency');
+const { decodeXrplCurrencyHex, encodeXrplCurrencyCode } = require('../../utils/currency');
 
 // Minimum self-payment amount to inscribe the memo on-chain
 const FINALIZE_RLUSD_AMOUNT = '0.001';
@@ -204,7 +204,7 @@ router.post('/prepare-activation', rateLimiters.activation, async (req, res) => 
         TransactionType: 'TrustSet',
         Account: address,
         LimitAmount: {
-          currency: 'RLUSD',
+          currency: encodeXrplCurrencyCode('RLUSD'),
           issuer: RLUSD_ISSUER,
           value: '1000000000',
         },
@@ -263,7 +263,7 @@ router.post('/prepare-activation', rateLimiters.activation, async (req, res) => 
       Account: address,
       Destination: address,
       Amount: {
-        currency: 'RLUSD',
+        currency: encodeXrplCurrencyCode('RLUSD'),
         issuer: RLUSD_ISSUER,
         value: FINALIZE_RLUSD_AMOUNT,
       },

@@ -54,4 +54,32 @@ function decodeXrplCurrencyHex(currency) {
   }
 }
 
-module.exports = { normalizeCurrencyCode, decodeXrplCurrencyHex, XRPL_ASSET_CODES, ACCEPTED_CURRENCIES };
+/**
+ * Encode a currency code for XRPL JSON requests / transactions.
+ * - XRP stays "XRP"
+ * - 3-letter codes stay uppercase (e.g. "USD")
+ * - Longer codes are encoded as 40-char hex (160-bit currency code)
+ *
+ * @param {string} currency
+ * @returns {string} encoded currency (or empty string)
+ */
+function encodeXrplCurrencyCode(currency) {
+  const code = String(currency || '').trim().toUpperCase();
+  if (!code) return '';
+  if (code === 'XRP') return 'XRP';
+  if (code.length > 3) {
+    return Buffer.from(code, 'utf8')
+      .toString('hex')
+      .toUpperCase()
+      .padEnd(40, '0');
+  }
+  return code;
+}
+
+module.exports = {
+  normalizeCurrencyCode,
+  decodeXrplCurrencyHex,
+  encodeXrplCurrencyCode,
+  XRPL_ASSET_CODES,
+  ACCEPTED_CURRENCIES,
+};

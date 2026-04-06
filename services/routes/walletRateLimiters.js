@@ -63,6 +63,13 @@ const rateLimiters = {
     envMaxVar: 'RATE_LIMIT_BALANCE_MAX',
     label: 'wallet_balance',
   }),
+  xrplQuote: createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 120,
+    envWindowVar: 'RATE_LIMIT_XRPL_QUOTE_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_XRPL_QUOTE_MAX',
+    label: 'wallet_xrpl_quote',
+  }),
   walletCurrencyLines: createRateLimiter({
     windowMs: 60 * 1000,
     max: 60,
