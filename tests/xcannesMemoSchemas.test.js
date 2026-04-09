@@ -7,6 +7,7 @@ const {
   buildConversionMemo,
   buildPayreqMemo,
   buildMoonpayMemo,
+  buildSimpleSwapMemo,
   buildReconcileMemo,
   MEMO_FORMAT_VERSION,
   MEMO_MAX_JSON_BYTES,
@@ -284,6 +285,58 @@ test('validateXcannesMemoPayload rejects moonpay with bad side', () => {
   assert.ok(result.errors.includes('moonpay.side'));
 });
 
+test('buildSimpleSwapMemo produces a valid out memo with source line details', () => {
+  const memo = buildSimpleSwapMemo({
+    side: 'out',
+    exchangeId: 'ss_123',
+    targetCurrencyCode: 'USDC',
+    amountRlusd: 50,
+    sourceCurrencyCode: 'EUR',
+    sourceAmount: 46.3,
+  });
+  assert.ok(memo);
+  assert.equal(memo.xc, 'ss');
+  assert.equal(memo.v, 2);
+  assert.equal(memo.sd, 'o');
+  assert.equal(memo.id, 'ss_123');
+  assert.equal(memo.tc, 'USDC');
+  assert.equal(memo.r, 50);
+  assert.equal(memo.sc, 'EUR');
+  assert.equal(memo.sa, 46.3);
+});
+
+test('validateXcannesMemoPayload accepts simpleswap memo with source line details', () => {
+  const payload = {
+    xcannes: 'simpleswap',
+    v: 2,
+    side: 'out',
+    amountRlusd: 100,
+    sourceCurrencyCode: 'GBP',
+    sourceAmount: 79.2,
+  };
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, true);
+  assert.equal(result.type, 'simpleswap');
+  assert.equal(result.payload.side, 'out');
+  assert.equal(result.payload.sourceCurrencyCode, 'GBP');
+  assert.equal(result.payload.sourceAmount, 79.2);
+});
+
+test('validateXcannesMemoPayload rejects simpleswap with invalid source currency details', () => {
+  const payload = {
+    xcannes: 'simpleswap',
+    v: 2,
+    side: 'out',
+    amountRlusd: 100,
+    sourceCurrencyCode: 'A',
+    sourceAmount: -5,
+  };
+  const result = validateXcannesMemoPayload(payload, { mode: 'create' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes('simpleswap.sourceCurrencyCode'));
+  assert.ok(result.errors.includes('simpleswap.sourceAmount'));
+});
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // validateXcannesMemoPayload — edge cases
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -459,6 +512,7 @@ test('inferXcannesMemoType recognizes v2 short markers', () => {
   assert.equal(inferXcannesMemoType({ xc: 'cv', v: 2 }), 'conversion');
   assert.equal(inferXcannesMemoType({ xc: 'pr', v: 2 }), 'payreq');
   assert.equal(inferXcannesMemoType({ xc: 'mp', v: 2 }), 'moonpay');
+  assert.equal(inferXcannesMemoType({ xc: 'ss', v: 2 }), 'simpleswap');
 });
 
 test('v2 payreq origin short-codes expand correctly', () => {
@@ -478,6 +532,21 @@ test('v2 moonpay side short-codes expand correctly', () => {
   const sell = validateXcannesMemoPayload({ xc: 'mp', v: 2, sd: 's', r: 50 }, { mode: 'parse' });
   assert.equal(sell.ok, true);
   assert.equal(sell.payload.side, 'sell');
+});
+
+test('v2 simpleswap side short-codes expand correctly', () => {
+  const incoming = validateXcannesMemoPayload({ xc: 'ss', v: 2, sd: 'i', r: 10 }, { mode: 'parse' });
+  assert.equal(incoming.ok, true);
+  assert.equal(incoming.payload.side, 'in');
+
+  const outgoing = validateXcannesMemoPayload(
+    { xc: 'ss', v: 2, sd: 'o', r: 10, sc: 'EUR', sa: 9.2 },
+    { mode: 'parse' }
+  );
+  assert.equal(outgoing.ok, true);
+  assert.equal(outgoing.payload.side, 'out');
+  assert.equal(outgoing.payload.sourceCurrencyCode, 'EUR');
+  assert.equal(outgoing.payload.sourceAmount, 9.2);
 });
 
 test('long-key payload with xcannes marker parses correctly', () => {

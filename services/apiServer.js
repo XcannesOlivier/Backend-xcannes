@@ -18,6 +18,7 @@ const convertRoutes = require('./routes/convertRoutes');
 const currencyLinesRoutes = require('./routes/currencyLinesRoutes');
 const activationRoutes = require('./routes/activationRoutes');
 const xrplQuoteRoutes = require('./routes/xrplQuoteRoutes');
+const xrplSwapRoutes = require('./routes/xrplSwapRoutes');
 
 
 const PORT = Number(process.env.API_PORT || 3001);
@@ -403,6 +404,7 @@ app.use('/wallet', convertRoutes);
 app.use('/wallet', currencyLinesRoutes);
 app.use('/wallet', activationRoutes);
 app.use('/wallet', xrplQuoteRoutes);
+app.use('/wallet', xrplSwapRoutes);
 
 app.use((err, _req, res, _next) => {
   console.error('❌ API server error', err);
@@ -427,4 +429,3 @@ process.on('SIGINT', () => {
     process.exit(0);
   });
 });
-

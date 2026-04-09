@@ -39,3 +39,32 @@ test('simulateRlusdXrpQuote RLUSD_TO_XRP accumulates received XRP', () => {
   assert.ok(Math.abs(quote.effectiveXrpPerRlusd - (10 / 15)) < 1e-9);
 });
 
+test('simulateRlusdXrpQuote XRP_TO_RLUSD supports exact-input quote by XRP', () => {
+  const offers = [
+    { TakerGets: { currency: 'RLUSD', issuer: 'rIssuer', value: '10' }, TakerPays: '5000000' },
+    { TakerGets: { currency: 'RLUSD', issuer: 'rIssuer', value: '12' }, TakerPays: '12000000' },
+  ];
+
+  const quote = simulateRlusdXrpQuote({ offers, direction: 'XRP_TO_RLUSD', amountXrp: 8 });
+  assert.equal(quote.requestAmountKind, 'XRP');
+  assert.equal(quote.amountXrpRequested, 8);
+  assert.equal(quote.amountXrpFilled, 8);
+  assert.equal(quote.liquidityOk, true);
+  assert.ok(Math.abs(quote.amountRlusdFilled - 13) < 1e-9);
+  assert.ok(Math.abs(quote.effectiveRlusdPerXrp - (13 / 8)) < 1e-9);
+});
+
+test('simulateRlusdXrpQuote RLUSD_TO_XRP supports exact-output quote by XRP', () => {
+  const offers = [
+    { TakerGets: '5000000', TakerPays: { currency: 'RLUSD', issuer: 'rIssuer', value: '10' } },
+    { TakerGets: '12000000', TakerPays: { currency: 'RLUSD', issuer: 'rIssuer', value: '12' } },
+  ];
+
+  const quote = simulateRlusdXrpQuote({ offers, direction: 'RLUSD_TO_XRP', amountXrp: 8 });
+  assert.equal(quote.requestAmountKind, 'XRP');
+  assert.equal(quote.amountXrpRequested, 8);
+  assert.equal(quote.amountXrpFilled, 8);
+  assert.equal(quote.liquidityOk, true);
+  assert.ok(Math.abs(quote.amountRlusdFilled - 13) < 1e-9);
+  assert.ok(Math.abs(quote.effectiveXrpPerRlusd - (8 / 13)) < 1e-9);
+});

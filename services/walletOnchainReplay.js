@@ -570,12 +570,19 @@ function applySimpleSwapMemo(state, payload, meta = {}, options = {}) {
   if (!Number.isFinite(amountRlusd) || amountRlusd <= 0) return false;
 
   const target = normalizeCurrencyCode(payload?.targetCurrencyCode) || 'USD';
+  const sourceCurrency = normalizeCurrencyCode(payload?.sourceCurrencyCode);
+  const sourceAmount = parseNumber(payload?.sourceAmount);
   const note = payload?.provider || payload?.exchangeId || 'simpleswap';
+  const debitCurrency = sourceCurrency || 'RLUSD';
+
+  if (sideRaw === 'out' && state && debitCurrency) {
+    adjustLineAllocation(state, debitCurrency, -amountRlusd, meta, options);
+  }
 
   if (typeof options.emitMovement === 'function') {
     const movement = buildMovement({
       kind: sideRaw === 'in' ? 'SIMPLESWAP_SWAP_IN' : 'SIMPLESWAP_SWAP_OUT',
-      fromCurrencyCode: sideRaw === 'in' ? 'EXTERNAL' : 'RLUSD',
+      fromCurrencyCode: sideRaw === 'in' ? 'EXTERNAL' : debitCurrency,
       toCurrencyCode: sideRaw === 'in' ? 'RLUSD' : target,
       amountRlusd,
       fxRate: null,
@@ -583,7 +590,13 @@ function applySimpleSwapMemo(state, payload, meta = {}, options = {}) {
       note,
       meta,
     });
-    if (movement) options.emitMovement(movement);
+    if (movement) {
+      if (sideRaw === 'out' && Number.isFinite(sourceAmount) && sourceAmount > 0) {
+        movement.displayAmount = sourceAmount;
+        movement.displayCurrencyCode = sourceCurrency || null;
+      }
+      options.emitMovement(movement);
+    }
   }
 
   return true;

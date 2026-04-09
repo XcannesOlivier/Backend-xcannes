@@ -23,10 +23,30 @@ function parseIouAmount(amount, expectedCurrency) {
   return value;
 }
 
+function normalizeDirection(direction) {
+  const normalizedDirection = String(direction || '').trim().toUpperCase();
+  if (normalizedDirection !== 'XRP_TO_RLUSD' && normalizedDirection !== 'RLUSD_TO_XRP') {
+    throw new Error('Invalid direction');
+  }
+  return normalizedDirection;
+}
+
+function normalizeQuoteRequest({ amountRlusd, amountXrp } = {}) {
+  const requestedRlusd = Number(amountRlusd);
+  const requestedXrp = Number(amountXrp);
+  const hasRlusd = Number.isFinite(requestedRlusd) && requestedRlusd > 0;
+  const hasXrp = Number.isFinite(requestedXrp) && requestedXrp > 0;
+
+  if (hasRlusd === hasXrp) {
+    throw new Error('Provide exactly one of amountRlusd or amountXrp');
+  }
+
+  return hasRlusd
+    ? { requestAmountKind: 'RLUSD', requestAmount: requestedRlusd }
+    : { requestAmountKind: 'XRP', requestAmount: requestedXrp };
+}
+
 function bestPriceFromOffer(offer, { direction }) {
-  // direction:
-  // - XRP_TO_RLUSD: taker pays XRP, gets RLUSD (RLUSD per 1 XRP)
-  // - RLUSD_TO_XRP: taker pays RLUSD, gets XRP (RLUSD per 1 XRP)
   const gets = offer?.taker_gets_funded ?? offer?.TakerGets;
   const pays = offer?.taker_pays_funded ?? offer?.TakerPays;
 
@@ -55,24 +75,18 @@ function bestPriceFromOffer(offer, { direction }) {
   return null;
 }
 
-function simulateRlusdXrpQuote({ offers, direction, amountRlusd }) {
-  const normalizedDirection = String(direction || '').trim().toUpperCase();
-  if (normalizedDirection !== 'XRP_TO_RLUSD' && normalizedDirection !== 'RLUSD_TO_XRP') {
-    throw new Error('Invalid direction');
-  }
-
-  const requested = Number(amountRlusd);
-  if (!Number.isFinite(requested) || requested <= 0) {
-    throw new Error('Invalid amountRlusd');
-  }
+function simulateRlusdXrpQuote({ offers, direction, amountRlusd, amountXrp }) {
+  const normalizedDirection = normalizeDirection(direction);
+  const { requestAmountKind, requestAmount } = normalizeQuoteRequest({ amountRlusd, amountXrp });
 
   const list = Array.isArray(offers) ? offers : [];
-  let remainingRlusd = requested;
+  let remaining = requestAmount;
   let xrpTotal = 0;
+  let rlusdTotal = 0;
   let offersUsed = 0;
 
   for (const offer of list) {
-    if (!(remainingRlusd > 0)) break;
+    if (!(remaining > 0)) break;
 
     const gets = offer?.taker_gets_funded ?? offer?.TakerGets;
     const pays = offer?.taker_pays_funded ?? offer?.TakerPays;
@@ -83,49 +97,74 @@ function simulateRlusdXrpQuote({ offers, direction, amountRlusd }) {
       if (!Number.isFinite(offerRlusd) || offerRlusd <= 0) continue;
       if (!Number.isFinite(offerXrp) || offerXrp <= 0) continue;
 
-      const fillRlusd = Math.min(remainingRlusd, offerRlusd);
-      const fillXrp = offerXrp * (fillRlusd / offerRlusd);
-      if (!Number.isFinite(fillXrp) || fillXrp <= 0) continue;
+      if (requestAmountKind === 'RLUSD') {
+        const fillRlusd = Math.min(remaining, offerRlusd);
+        const fillXrp = offerXrp * (fillRlusd / offerRlusd);
+        if (!Number.isFinite(fillXrp) || fillXrp <= 0) continue;
 
-      remainingRlusd -= fillRlusd;
-      xrpTotal += fillXrp;
+        remaining -= fillRlusd;
+        rlusdTotal += fillRlusd;
+        xrpTotal += fillXrp;
+      } else {
+        const fillXrp = Math.min(remaining, offerXrp);
+        const fillRlusd = offerRlusd * (fillXrp / offerXrp);
+        if (!Number.isFinite(fillRlusd) || fillRlusd <= 0) continue;
+
+        remaining -= fillXrp;
+        xrpTotal += fillXrp;
+        rlusdTotal += fillRlusd;
+      }
+
       offersUsed += 1;
       continue;
     }
 
-    // RLUSD_TO_XRP
     const offerXrp = parseXrpAmount(gets);
     const offerRlusd = parseIouAmount(pays, 'RLUSD');
     if (!Number.isFinite(offerRlusd) || offerRlusd <= 0) continue;
     if (!Number.isFinite(offerXrp) || offerXrp <= 0) continue;
 
-    const fillRlusd = Math.min(remainingRlusd, offerRlusd);
-    const fillXrp = offerXrp * (fillRlusd / offerRlusd);
-    if (!Number.isFinite(fillXrp) || fillXrp <= 0) continue;
+    if (requestAmountKind === 'RLUSD') {
+      const fillRlusd = Math.min(remaining, offerRlusd);
+      const fillXrp = offerXrp * (fillRlusd / offerRlusd);
+      if (!Number.isFinite(fillXrp) || fillXrp <= 0) continue;
 
-    remainingRlusd -= fillRlusd;
-    xrpTotal += fillXrp;
+      remaining -= fillRlusd;
+      rlusdTotal += fillRlusd;
+      xrpTotal += fillXrp;
+    } else {
+      const fillXrp = Math.min(remaining, offerXrp);
+      const fillRlusd = offerRlusd * (fillXrp / offerXrp);
+      if (!Number.isFinite(fillRlusd) || fillRlusd <= 0) continue;
+
+      remaining -= fillXrp;
+      xrpTotal += fillXrp;
+      rlusdTotal += fillRlusd;
+    }
+
     offersUsed += 1;
   }
 
-  const filledRlusd = requested - remainingRlusd;
   const epsilon = 1e-9;
-  const liquidityOk = remainingRlusd <= epsilon;
+  const liquidityOk = remaining <= epsilon;
   const best = list.length ? bestPriceFromOffer(list[0], { direction: normalizedDirection }) : null;
 
   const effectiveRlusdPerXrp =
-    Number.isFinite(xrpTotal) && xrpTotal > 0 && Number.isFinite(filledRlusd) && filledRlusd > 0
-      ? filledRlusd / xrpTotal
+    Number.isFinite(xrpTotal) && xrpTotal > 0 && Number.isFinite(rlusdTotal) && rlusdTotal > 0
+      ? rlusdTotal / xrpTotal
       : null;
   const effectiveXrpPerRlusd =
-    Number.isFinite(xrpTotal) && xrpTotal > 0 && Number.isFinite(filledRlusd) && filledRlusd > 0
-      ? xrpTotal / filledRlusd
+    Number.isFinite(xrpTotal) && xrpTotal > 0 && Number.isFinite(rlusdTotal) && rlusdTotal > 0
+      ? xrpTotal / rlusdTotal
       : null;
 
   return {
     direction: normalizedDirection,
-    amountRlusdRequested: requested,
-    amountRlusdFilled: filledRlusd,
+    requestAmountKind,
+    amountRlusdRequested: requestAmountKind === 'RLUSD' ? requestAmount : null,
+    amountRlusdFilled: rlusdTotal,
+    amountXrpRequested: requestAmountKind === 'XRP' ? requestAmount : null,
+    amountXrpFilled: xrpTotal,
     xrpAmount: xrpTotal,
     liquidityOk,
     offersUsed,
@@ -137,5 +176,7 @@ function simulateRlusdXrpQuote({ offers, direction, amountRlusd }) {
 }
 
 module.exports = {
+  normalizeDirection,
+  normalizeQuoteRequest,
   simulateRlusdXrpQuote,
 };

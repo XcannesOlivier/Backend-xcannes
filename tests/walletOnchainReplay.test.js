@@ -759,6 +759,72 @@ test('replayWalletTransactions debits the source currency line on moonpay SELL m
   assert.equal(eur.allocatedRlusd, 40);
 });
 
+test('replayWalletTransactions debits the source currency line on simpleswap OUT memo', () => {
+  const txs = [
+    {
+      txHash: 'PAYREQ_GBP_1',
+      ledgerIndex: 100,
+      direction: 'receive',
+      memos: buildMemo({
+        xcannes: 'payreq',
+        schema: 'xcannes-payreq-v1',
+        v: 1,
+        targetCurrencyCode: 'GBP',
+        amountRlusd: 120,
+        fxRate: 1,
+      }),
+    },
+    {
+      txHash: 'SS_OUT_1',
+      ledgerIndex: 101,
+      memos: buildMemo({
+        xcannes: 'simpleswap',
+        v: 2,
+        side: 'out',
+        exchangeId: 'ss_1',
+        targetCurrencyCode: 'USDC',
+        amountRlusd: 70,
+        sourceCurrencyCode: 'GBP',
+        sourceAmount: 55.4,
+      }),
+    },
+  ];
+
+  const state = replayWalletTransactions(txs);
+  const gbp = state.lines.get('GBP');
+  assert.ok(gbp, 'GBP line should exist');
+  assert.equal(gbp.allocatedRlusd, 50);
+});
+
+test('replayWalletTransactionsDetailed emits simpleswap OUT movement with source display details', () => {
+  const txs = [
+    {
+      txHash: 'SS_OUT_2',
+      ledgerIndex: 102,
+      memos: buildMemo({
+        xcannes: 'simpleswap',
+        v: 2,
+        side: 'out',
+        exchangeId: 'ss_2',
+        targetCurrencyCode: 'USDT',
+        amountRlusd: 25,
+        sourceCurrencyCode: 'EUR',
+        sourceAmount: 23.5,
+        provider: 'SimpleSwap',
+      }),
+    },
+  ];
+
+  const result = replayWalletTransactionsDetailed(txs, { anchorMode: true });
+  const movement = result.movements.find((m) => m.kind === 'SIMPLESWAP_SWAP_OUT');
+  assert.ok(movement, 'SIMPLESWAP_SWAP_OUT movement should be emitted');
+  assert.equal(movement.fromCurrencyCode, 'EUR');
+  assert.equal(movement.toCurrencyCode, 'USDT');
+  assert.equal(movement.amountRlusd, 25);
+  assert.equal(movement.displayAmount, 23.5);
+  assert.equal(movement.displayCurrencyCode, 'EUR');
+});
+
 test('replayWalletTransactionsDetailed ignores moonpay with invalid side', () => {
   const txs = [
     {
