@@ -1,4 +1,4 @@
-const { normalizeCurrencyCode } = require('../../utils/currency');
+const { normalizeCurrencyCode, XRPL_ASSET_CODES } = require('../../utils/currency');
 
 function isMissing(value) {
   return value === undefined || value === null || value === '';
@@ -18,10 +18,33 @@ function validateAmount(value, label, errors, allowPartial) {
 
 function normalizeBuyTransaction(data = {}, options = {}) {
   const allowPartial = options.allowPartial === true;
-  const fiatCurrency = data.baseCurrencyCode;
-  const cryptoCurrency = data.currencyCode || data.currency?.code || data.quoteCurrencyCode;
-  const fiatAmount = data.baseCurrencyAmount;
-  const cryptoAmount = data.quoteCurrencyAmount;
+  const baseCode = data.baseCurrencyCode;
+  const quoteCode = data.quoteCurrencyCode;
+
+  const baseNorm = normalizeCurrencyCode(baseCode);
+  const quoteNorm = normalizeCurrencyCode(quoteCode);
+
+  const looksLikeXrplAsset = (code) => {
+    const normalized = normalizeCurrencyCode(code);
+    if (!normalized) return false;
+    if (XRPL_ASSET_CODES.has(normalized)) return true;
+    // MoonPay can suffix assets with network identifiers (ex: RLUSD_XRP).
+    if (normalized === 'RLUSD_XRP') return true;
+    if (normalized.startsWith('RLUSD')) return true;
+    return false;
+  };
+
+  // MoonPay BUY payloads can be ambiguous across API versions:
+  // - Some use base=fiat, quote=crypto
+  // - Others use base=crypto, quote=fiat (same convention as SELL)
+  const isBaseCryptoQuoteFiat = !!(baseNorm && quoteNorm && looksLikeXrplAsset(baseNorm) && !looksLikeXrplAsset(quoteNorm));
+
+  const fiatCurrency = isBaseCryptoQuoteFiat ? quoteCode : baseCode;
+  const cryptoCurrency = isBaseCryptoQuoteFiat
+    ? (baseCode || data.currencyCode || data.currency?.code)
+    : (data.currencyCode || data.currency?.code || quoteCode);
+  const fiatAmount = isBaseCryptoQuoteFiat ? data.quoteCurrencyAmount : data.baseCurrencyAmount;
+  const cryptoAmount = isBaseCryptoQuoteFiat ? data.baseCurrencyAmount : data.quoteCurrencyAmount;
   const errors = [];
 
   if (!allowPartial && isMissing(fiatCurrency)) {
@@ -30,20 +53,26 @@ function normalizeBuyTransaction(data = {}, options = {}) {
   if (!allowPartial && isMissing(cryptoCurrency)) {
     errors.push('Missing crypto currencyCode');
   }
-  validateAmount(fiatAmount, 'baseCurrencyAmount (fiat)', errors, allowPartial);
-  validateAmount(cryptoAmount, 'quoteCurrencyAmount (crypto)', errors, allowPartial);
+  validateAmount(
+    fiatAmount,
+    isBaseCryptoQuoteFiat ? 'quoteCurrencyAmount (fiat)' : 'baseCurrencyAmount (fiat)',
+    errors,
+    allowPartial
+  );
+  validateAmount(
+    cryptoAmount,
+    isBaseCryptoQuoteFiat ? 'baseCurrencyAmount (crypto)' : 'quoteCurrencyAmount (crypto)',
+    errors,
+    allowPartial
+  );
 
   const fiatCode = normalizeCurrencyCode(fiatCurrency);
   const cryptoCode = normalizeCurrencyCode(cryptoCurrency);
   if (fiatCode && cryptoCode && fiatCode === cryptoCode) {
     errors.push('fiatCurrency equals cryptoCurrency');
   }
-  if (
-    data.currencyCode &&
-    data.baseCurrencyCode &&
-    normalizeCurrencyCode(data.currencyCode) === normalizeCurrencyCode(data.baseCurrencyCode)
-  ) {
-    errors.push('currencyCode matches baseCurrencyCode in buy');
+  if (data.currencyCode && fiatCurrency && normalizeCurrencyCode(data.currencyCode) === normalizeCurrencyCode(fiatCurrency)) {
+    errors.push('currencyCode matches fiat currency in buy');
   }
 
   return {

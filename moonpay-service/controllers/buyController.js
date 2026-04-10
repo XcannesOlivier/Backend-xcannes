@@ -2,6 +2,7 @@ const moonpayClient = require('../services/moonpayClient');
 const MoonPayTransaction = require('../models/moonpayTransaction');
 const logger = require('../utils/logger');
 const { ErrorHandler, asyncHandler } = require('../utils/errorHandler');
+const { normalizeCurrencyCode, XRPL_ASSET_CODES } = require('../../utils/currency');
 
 /**
  * Controller pour la gestion des achats/ventes MoonPay
@@ -26,6 +27,10 @@ exports.generateBuyUrl = asyncHandler(async (req, res) => {
   }
   if (!baseCurrencyCode) {
     throw new ErrorHandler(400, 'Base currency code (fiat) is required');
+  }
+  const normalizedBaseCurrencyCode = normalizeCurrencyCode(String(baseCurrencyCode));
+  if (normalizedBaseCurrencyCode && XRPL_ASSET_CODES.has(normalizedBaseCurrencyCode)) {
+    throw new ErrorHandler(400, 'Base currency code must be a fiat currency (e.g. USD, EUR)');
   }
 
   logger.info(`Generating Buy URL for wallet: ${walletAddress}, crypto: ${currencyCode || 'xrp'}`);

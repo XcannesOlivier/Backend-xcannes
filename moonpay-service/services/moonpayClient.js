@@ -154,17 +154,18 @@ class MoonPayClient {
       params.walletAddressTag = String(walletAddressTag);
     }
 
-    // Ajouter le montant si spécifié
+    // Amounts: only one side should be prefilled.
+    if (baseCurrencyAmount != null && quoteCurrencyAmount != null) {
+      throw new Error('Provide either baseCurrencyAmount or quoteCurrencyAmount, not both');
+    }
+
+    // Base currency code in MoonPay BUY refers to the fiat currency (ex: USD, EUR).
     if (!baseCurrencyCode) {
       throw new Error('baseCurrencyCode is required for MoonPay buy');
     }
-    params.baseCurrencyCode = baseCurrencyCode.toLowerCase();
-    if (baseCurrencyAmount) {
-      params.baseCurrencyAmount = baseCurrencyAmount;
-    }
-    if (quoteCurrencyAmount) {
-      params.quoteCurrencyAmount = quoteCurrencyAmount;
-    }
+    params.baseCurrencyCode = String(baseCurrencyCode).toLowerCase();
+    if (baseCurrencyAmount != null && baseCurrencyAmount !== '') params.baseCurrencyAmount = baseCurrencyAmount;
+    if (quoteCurrencyAmount != null && quoteCurrencyAmount !== '') params.quoteCurrencyAmount = quoteCurrencyAmount;
 
     const queryString = new URLSearchParams(params).toString();
     const signature = this.generateUrlSignature(params);
