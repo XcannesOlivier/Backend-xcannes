@@ -118,6 +118,64 @@ class MoonPayClient {
   }
 
   /**
+   * Get a real-time BUY quote for a given crypto currencyCode.
+   *
+   * MoonPay endpoint:
+   *   GET /v3/currencies/{currencyCode}/buy_quote
+   *
+   * Typical params:
+   *   - baseCurrencyCode (fiat) e.g. "usd"
+   *   - baseCurrencyAmount (fiat) OR quoteCurrencyAmount (crypto)
+   *   - paymentMethod (e.g. "credit_debit_card", "sepa_bank_transfer", "moonpay_balance")
+   *   - areFeesIncluded (boolean)
+   *   - extraFeePercentage (number)
+   */
+  async getBuyQuote(currencyCode, params = {}) {
+    const code = this.normalizeWidgetCurrencyCode(currencyCode);
+    if (!code) throw new Error('currencyCode is required for MoonPay buy quote');
+    const search = new URLSearchParams();
+
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value === undefined || value === null || value === '') continue;
+      search.set(key, String(value));
+    }
+
+    const endpoint = `/v3/currencies/${encodeURIComponent(String(code).toLowerCase())}/buy_quote${
+      search.toString() ? `?${search.toString()}` : ''
+    }`;
+    return this.apiRequest('GET', endpoint);
+  }
+
+  /**
+   * Get a real-time SELL quote for a given crypto currencyCode.
+   *
+   * MoonPay endpoint:
+   *   GET /v3/currencies/{currencyCode}/sell_quote
+   *
+   * Typical params:
+   *   - quoteCurrencyCode (fiat) e.g. "usd"
+   *   - baseCurrencyAmount (crypto) OR quoteCurrencyAmount (fiat)
+   *   - paymentMethod / payoutMethod (depending on MoonPay capability)
+   *   - areFeesIncluded (boolean)
+   *   - extraFeePercentage (number)
+   */
+  async getSellQuote(currencyCode, params = {}) {
+    const code = this.normalizeWidgetCurrencyCode(currencyCode);
+    if (!code) throw new Error('currencyCode is required for MoonPay sell quote');
+    const search = new URLSearchParams();
+
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value === undefined || value === null || value === '') continue;
+      search.set(key, String(value));
+    }
+
+    const endpoint = `/v3/currencies/${encodeURIComponent(String(code).toLowerCase())}/sell_quote${
+      search.toString() ? `?${search.toString()}` : ''
+    }`;
+    return this.apiRequest('GET', endpoint);
+  }
+
+  /**
    * Générer une URL signée pour le widget Buy
    */
   generateBuyUrl(walletAddress, options = {}) {

@@ -73,6 +73,90 @@ exports.getFiatCurrencies = asyncHandler(async (req, res) => {
 });
 
 /**
+ * Get a real-time BUY quote.
+ * POST /buy/quote
+ */
+exports.getBuyQuote = asyncHandler(async (req, res) => {
+  const {
+    currencyCode = 'xrp',
+    baseCurrencyCode,
+    quoteCurrencyAmount,
+    baseCurrencyAmount,
+    paymentMethod,
+    areFeesIncluded = true,
+    extraFeePercentage = 0,
+  } = req.body || {};
+
+  if (!baseCurrencyCode) {
+    throw new ErrorHandler(400, 'baseCurrencyCode is required');
+  }
+  const hasBaseAmount =
+    baseCurrencyAmount != null &&
+    baseCurrencyAmount !== '' &&
+    Number.isFinite(Number(baseCurrencyAmount));
+  const hasQuoteAmount =
+    quoteCurrencyAmount != null &&
+    quoteCurrencyAmount !== '' &&
+    Number.isFinite(Number(quoteCurrencyAmount));
+  if (hasBaseAmount === hasQuoteAmount) {
+    throw new ErrorHandler(400, 'Provide exactly one of baseCurrencyAmount or quoteCurrencyAmount');
+  }
+
+  const quote = await moonpayClient.getBuyQuote(currencyCode, {
+    baseCurrencyCode: String(baseCurrencyCode).toLowerCase(),
+    ...(hasBaseAmount ? { baseCurrencyAmount: Number(baseCurrencyAmount) } : null),
+    ...(hasQuoteAmount ? { quoteCurrencyAmount: Number(quoteCurrencyAmount) } : null),
+    ...(paymentMethod ? { paymentMethod } : null),
+    areFeesIncluded: areFeesIncluded ? 'true' : 'false',
+    extraFeePercentage: Number(extraFeePercentage) || 0,
+  });
+
+  res.json({ success: true, quote });
+});
+
+/**
+ * Get a real-time SELL quote.
+ * POST /sell/quote
+ */
+exports.getSellQuote = asyncHandler(async (req, res) => {
+  const {
+    currencyCode = 'xrp',
+    quoteCurrencyCode,
+    quoteCurrencyAmount,
+    baseCurrencyAmount,
+    paymentMethod,
+    areFeesIncluded = true,
+    extraFeePercentage = 0,
+  } = req.body || {};
+
+  if (!quoteCurrencyCode) {
+    throw new ErrorHandler(400, 'quoteCurrencyCode is required');
+  }
+  const hasBaseAmount =
+    baseCurrencyAmount != null &&
+    baseCurrencyAmount !== '' &&
+    Number.isFinite(Number(baseCurrencyAmount));
+  const hasQuoteAmount =
+    quoteCurrencyAmount != null &&
+    quoteCurrencyAmount !== '' &&
+    Number.isFinite(Number(quoteCurrencyAmount));
+  if (hasBaseAmount === hasQuoteAmount) {
+    throw new ErrorHandler(400, 'Provide exactly one of baseCurrencyAmount or quoteCurrencyAmount');
+  }
+
+  const quote = await moonpayClient.getSellQuote(currencyCode, {
+    quoteCurrencyCode: String(quoteCurrencyCode).toLowerCase(),
+    ...(hasBaseAmount ? { baseCurrencyAmount: Number(baseCurrencyAmount) } : null),
+    ...(hasQuoteAmount ? { quoteCurrencyAmount: Number(quoteCurrencyAmount) } : null),
+    ...(paymentMethod ? { paymentMethod } : null),
+    areFeesIncluded: areFeesIncluded ? 'true' : 'false',
+    extraFeePercentage: Number(extraFeePercentage) || 0,
+  });
+
+  res.json({ success: true, quote });
+});
+
+/**
  * Générer l'URL du widget Sell MoonPay
  * POST /sell/generate-url
  */

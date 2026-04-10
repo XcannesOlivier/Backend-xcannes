@@ -15,6 +15,10 @@ const buyController = require('../controllers/buyController');
 router.post('/buy/generate-url', buyController.generateBuyUrl);
 router.post('/sell/generate-url', buyController.generateSellUrl);
 
+// Quotes temps réel (frais, montants exacts) — server-to-server
+router.post('/buy/quote', buyController.getBuyQuote);
+router.post('/sell/quote', buyController.getSellQuote);
+
 // Liste officielle des devises fiat MoonPay
 router.get('/fiat-currencies', buyController.getFiatCurrencies);
 
