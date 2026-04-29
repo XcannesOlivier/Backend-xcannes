@@ -157,9 +157,22 @@ async function setWithTTL(key, value, ttlSeconds) {
   const payload = JSON.stringify(value);
 
   if (cli) {
-    await cli.set(key, payload, { EX: ttlSeconds });
-    logCacheLatency('set', { durationMs: Date.now() - start, backend: 'redis', key });
-    return true;
+    try {
+      await cli.set(key, payload, { EX: ttlSeconds });
+      logCacheLatency('set', { durationMs: Date.now() - start, backend: 'redis', key });
+      return true;
+    } catch (err) {
+      // Redis can be connected but temporarily refusing writes (e.g. MISCONF stop-writes-on-bgsave-error).
+      warnRedisFallback(`⚠️ Redis SET failed, memory fallback: ${err.message || err}`);
+      logCacheLatency('set', {
+        durationMs: Date.now() - start,
+        backend: 'redis',
+        key,
+        degraded: true,
+        error: String(err?.message || err),
+      });
+      return false;
+    }
   }
 
   warnRedisFallback('⚠️ Redis unavailable for SET');
