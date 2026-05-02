@@ -215,7 +215,7 @@ router.get('/saved-addresses', rateLimiters.walletCurrencyLines, async (req, res
 
 // ── GET /wallet/statement ────────────────────────────────────────────────────
 
-router.get('/statement', rateLimiters.walletCurrencyLines, async (req, res) => {
+router.get('/statement', rateLimiters.walletStatement, async (req, res) => {
   const { address, currencyCode, limit, cursor } = req.query || {};
 
   if (!address) {

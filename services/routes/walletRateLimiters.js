@@ -77,6 +77,16 @@ const rateLimiters = {
     envMaxVar: 'RATE_LIMIT_WALLET_CURRENCY_LINES_MAX',
     label: 'wallet_currency_lines',
   }),
+  walletStatement: createRateLimiter({
+    // Statements can legitimately fan out (pagination, background polling,
+    // desktop panel + modals). Give it a dedicated, higher budget than
+    // currency-lines to avoid cross-endpoint contention.
+    windowMs: 60 * 1000,
+    max: 180,
+    envWindowVar: 'RATE_LIMIT_WALLET_STATEMENT_WINDOW_MS',
+    envMaxVar: 'RATE_LIMIT_WALLET_STATEMENT_MAX',
+    label: 'wallet_statement',
+  }),
   activation: createRateLimiter({
     windowMs: 60 * 1000,
     max: 10,
