@@ -46,6 +46,27 @@ function parseXrplMarkerParam(value) {
   }
 }
 
+function ensureMovementId(movement) {
+  if (!movement || typeof movement !== 'object') return movement;
+  if (movement.movementId) return movement;
+  if (movement.id) return { ...movement, movementId: String(movement.id) };
+  const txHash = String(movement.txHash || '').trim();
+  if (txHash) return { ...movement, movementId: `XRPL:${txHash}` };
+  const kind = String(movement.kind || '').trim() || 'UNKNOWN';
+  const ledgerIndex = Number.isFinite(Number(movement.ledgerIndex))
+    ? Number(movement.ledgerIndex)
+    : '';
+  const createdAt = String(movement.createdAt || '').trim();
+  const from = normalizeCurrencyCode(movement.fromCurrencyCode) || '';
+  const to = normalizeCurrencyCode(movement.toCurrencyCode) || '';
+  const amount = Number.isFinite(Number(movement.amountRlusd)) ? Number(movement.amountRlusd) : '';
+  const counterparty = String(movement.counterparty || '').trim();
+  return {
+    ...movement,
+    movementId: `XRPL:SYNTH:${kind}:${ledgerIndex}:${createdAt}:${from}:${to}:${amount}:${counterparty}`,
+  };
+}
+
 function computeDateMonthsAgo(months) {
   const date = new Date();
   const safeMonths = Number.isFinite(Number(months)) ? Number(months) : 0;
@@ -469,6 +490,7 @@ async function collectExternalCurrencyMovements({
 
           const direction = parsed.direction === 'receive' ? 'receive' : 'send';
           items.push({
+            movementId: parsed.txHash ? `XRPL:${parsed.txHash}` : null,
             kind: direction === 'receive' ? 'XRPL_PAYMENT_IN' : 'XRPL_PAYMENT_OUT',
             fromCurrencyCode: direction === 'receive' ? 'EXTERNAL' : normalizedCurrency,
             toCurrencyCode: direction === 'receive' ? normalizedCurrency : 'EXTERNAL',
@@ -527,6 +549,7 @@ async function collectExternalCurrencyMovements({
   // Append a single summary movement for accumulated XRP fees
   if (normalizedCurrency === 'XRP' && totalFeesDrops > 0) {
     movements.push({
+      movementId: `XRPL:FEES_TOTAL:${feesLastDate ? feesLastDate.toISOString() : 'unknown'}`,
       kind: 'XRPL_FEES_TOTAL',
       fromCurrencyCode: 'XRP',
       toCurrencyCode: 'EXTERNAL',
@@ -737,7 +760,7 @@ async function buildOnchainReplayPayload({
       globalMovements = globalMovements || [];
     }
 
-    globalMovements = sortMovementsDesc(globalMovements || []);
+    globalMovements = sortMovementsDesc((globalMovements || []).map(ensureMovementId));
     if (Number.isFinite(safeLimit) && safeLimit > 0) {
       globalMovements = globalMovements.slice(0, safeLimit);
     }
