@@ -706,6 +706,43 @@ async function buildOnchainReplayPayload({
     });
   }
 
+  // ── Global statement: merge external RLUSD payments ─────────────────────
+  // The replay engine is memo-driven (XCANNES memos + tagged flows). Regular
+  // RLUSD transfers without XCANNES memos are intentionally excluded from the
+  // memo collector, but they must still appear in the global statement and the
+  // "recent activity" banner.
+  let globalMovements = movements || [];
+  if (!normalizedCurrency) {
+    try {
+      const externalRlusdMovements = await collectExternalCurrencyMovements({
+        address,
+        currencyCode: 'RLUSD',
+        sinceDate: resolvedSinceDate,
+        // Reuse the same limit/maxPages clamped by the memo collector to keep
+        // response size bounded by the caller's intent.
+        limit: safeLimit,
+        maxPages: safeMaxPages,
+        marker,
+        fallbackLimit: safeLimit,
+        fallbackMaxPages: safeMaxPages,
+        maxLimit: safeLimit,
+        maxPageLimit: safeMaxPages,
+      });
+      globalMovements = dedupeMovements([
+        ...(globalMovements || []),
+        ...(externalRlusdMovements || []),
+      ]);
+    } catch {
+      // best-effort only; fall back to replay-only movements
+      globalMovements = globalMovements || [];
+    }
+
+    globalMovements = sortMovementsDesc(globalMovements || []);
+    if (Number.isFinite(safeLimit) && safeLimit > 0) {
+      globalMovements = globalMovements.slice(0, safeLimit);
+    }
+  }
+
   const lines = Array.from(effectiveState.lines.entries()).map(([code, line]) => ({
     currencyCode: code,
     active: Boolean(line?.active),
@@ -834,7 +871,7 @@ async function buildOnchainReplayPayload({
     walletLabel: effectiveState.walletLabel,
     totalConversionFeesRlusd: effectiveState.totalConversionFeesRlusd || 0,
     lines,
-    movements: normalizedCurrency ? statementMovements : sortMovementsDesc(movements || []),
+    movements: normalizedCurrency ? statementMovements : globalMovements,
     transactions: normalizedCurrency ? statementTransactions : undefined,
     statementMonths: normalizedCurrency ? statementMonths : undefined,
     rawTransactions: includeRaw ? rawTransactions || [] : undefined,
