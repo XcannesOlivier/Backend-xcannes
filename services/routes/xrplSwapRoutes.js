@@ -10,10 +10,10 @@ const router = express.Router();
 const { xrplRequest } = require('../xrplClient');
 const { RLUSD_ISSUER } = require('./walletConstants');
 const { rateLimiters, isValidXrplAddress } = require('./walletHelpers');
-const { decodeXrplCurrencyHex } = require('../../utils/currency');
 const { simulateRlusdXrpQuote, normalizeDirection } = require('../xrplDexQuote');
 const { fetchRlusdXrpBookOffers } = require('../xrplRlusdXrpBook');
 const { buildRlusdXrpSwapTx } = require('../xrplSwapExecution');
+const { hasRlusdTrustline } = require('./walletTrustlines');
 
 function nowIso() {
   return new Date().toISOString();
@@ -23,18 +23,6 @@ function parsePositiveNumber(value) {
   if (value == null || value === '') return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : Number.NaN;
-}
-
-function checkRlusdTrustline(lines) {
-  const entries = Array.isArray(lines) ? lines : [];
-  for (const line of entries) {
-    const issuer = String(line?.account || '').trim();
-    if (issuer !== RLUSD_ISSUER) continue;
-    const currency = decodeXrplCurrencyHex(line?.currency);
-    if (currency !== 'RLUSD') continue;
-    return true;
-  }
-  return false;
 }
 
 router.post('/xrpl-swap/prepare', rateLimiters.xrplQuote, async (req, res) => {
@@ -83,7 +71,7 @@ router.post('/xrpl-swap/prepare', rateLimiters.xrplQuote, async (req, res) => {
         account: address,
         ledger_index: 'validated',
       });
-      if (!checkRlusdTrustline(accountLines?.result?.lines)) {
+      if (!hasRlusdTrustline(accountLines?.result?.lines)) {
         return res.status(409).json({
           error: 'Missing RLUSD trustline',
           message: 'Create the RLUSD trustline before swapping XRP to RLUSD.',

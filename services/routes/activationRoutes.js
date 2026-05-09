@@ -33,7 +33,8 @@ const {
   computeDateMonthsAgo,
 } = require('./walletHelpers');
 
-const { decodeXrplCurrencyHex, encodeXrplCurrencyCode } = require('../../utils/currency');
+const { encodeXrplCurrencyCode } = require('../../utils/currency');
+const { getRlusdTrustline } = require('./walletTrustlines');
 
 // Minimum self-payment amount to inscribe the memo on-chain
 const FINALIZE_RLUSD_AMOUNT = '0.001';
@@ -78,22 +79,6 @@ function buildWalletLabelMemos(data) {
  * @param {Array} lines - account_lines result
  * @returns {{ exists: boolean, balance: number }}
  */
-function checkRlusdTrustline(lines) {
-  const entries = Array.isArray(lines) ? lines : [];
-  for (const line of entries) {
-    const issuer = String(line?.account || '').trim();
-    if (issuer !== RLUSD_ISSUER) continue;
-    const currency = decodeXrplCurrencyHex(line?.currency);
-    if (currency !== 'RLUSD') continue;
-    const balance = Number.parseFloat(line?.balance || '0');
-    return {
-      exists: true,
-      balance: Number.isFinite(balance) ? balance : 0,
-    };
-  }
-  return { exists: false, balance: 0 };
-}
-
 /**
  * Replay on-chain memos to check if wallet_label already exists.
  * @param {string} address
@@ -190,7 +175,7 @@ router.post('/prepare-activation', rateLimiters.activation, async (req, res) => 
       account: address,
       ledger_index: 'validated',
     });
-    const trustline = checkRlusdTrustline(accountLines?.result?.lines);
+    const trustline = getRlusdTrustline(accountLines?.result?.lines);
 
     // ── 3. Get current sequence for the transaction ───────────────────
     const sequence = accountData?.Sequence;

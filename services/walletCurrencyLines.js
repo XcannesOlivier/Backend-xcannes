@@ -1,4 +1,5 @@
 const { normalizeCurrencyCode, decodeXrplCurrencyHex } = require('../utils/currency');
+const { roundRlusd } = require('../utils/rlusdMath');
 
 function extractRlusdBalanceFromAccountLines(lines, { issuer, currencyCode = 'RLUSD' } = {}) {
   const issuerNormalized = String(issuer || '').trim().toLowerCase();
@@ -166,13 +167,6 @@ function computeReconciliation(rlusdOnChain, currencyLines) {
     operations,
     lineStates,
   };
-}
-
-const RLUSD_ROUND_FACTOR = 1e6;
-function roundRlusd(value) {
-  const num = Number.parseFloat(value);
-  if (!Number.isFinite(num)) return num;
-  return Math.round(num * RLUSD_ROUND_FACTOR) / RLUSD_ROUND_FACTOR;
 }
 
 module.exports = {

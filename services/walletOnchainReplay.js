@@ -6,6 +6,7 @@ const {
 } = require('../utils/xcannesMemoSchemas');
 const { recordMemoMetric } = require('../utils/memoMetrics');
 const { normalizeCurrencyCode, XRPL_ASSET_CODES } = require('../utils/currency');
+const { roundRlusd } = require('../utils/rlusdMath');
 const zlib = require('zlib');
 
 function decodeHexToUtf8Detailed(hex) {
@@ -144,14 +145,6 @@ function extractXcannesMemoEntries(memos, options = {}) {
   }
 
   return entries;
-}
-
-const RLUSD_ROUND_FACTOR = 1e6;
-
-function roundRlusd(value) {
-  const num = Number.parseFloat(value);
-  if (!Number.isFinite(num)) return num;
-  return Math.round(num * RLUSD_ROUND_FACTOR) / RLUSD_ROUND_FACTOR;
 }
 
 function parseNumber(value) {
