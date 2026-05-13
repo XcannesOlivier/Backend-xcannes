@@ -143,8 +143,10 @@ const relayRateLimiters = {
     label: 'relay_autofill',
   }),
   status: createRateLimiter({
+    // 180/min = 3 req/s max par IP — suffisant pour le polling HTTP fallback
+    // (poll toutes les 5s ≈ 12 req/min/session, laisse de la marge pour les IP partagées/proxies)
     windowMs: 60 * 1000,
-    max: 60,
+    max: 180,
     envWindowVar: 'RATE_LIMIT_RELAY_STATUS_WINDOW_MS',
     envMaxVar: 'RATE_LIMIT_RELAY_STATUS_MAX',
     label: 'relay_status',
@@ -685,6 +687,12 @@ router.get('/status/:id', relayRateLimiters.status, async (req, res) => {
     ...(challenge.type === 'connect' && {
       publicKey: challenge.result.publicKey,
       addresses: challenge.result.addresses,
+    }),
+    // For rejected challenges: expose XRPL error codes for HTTP polling fallback
+    // (not sensitive — these are standard XRPL engine result strings e.g. "temBAD_AMOUNT")
+    ...(challenge.status === 'rejected' && {
+      engineResult: challenge.result.engineResult,
+      engineMessage: challenge.result.engineMessage,
     }),
   } : null;
 

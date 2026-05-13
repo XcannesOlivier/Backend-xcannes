@@ -79,10 +79,16 @@ XcannesWebSocket (singleton client)
     │  on('wallet-relay', handler)
     ▼
 useWalletCore / NativeWalletContext
-    │
+    │  throttle 5 s
     ├─ refreshBalance()  →  GET /wallet/balance
     ├─ refreshCachedStatementsForAddress()  →  GET /wallet/statement
     └─ CustomEvent 'xcannes:wallet:refresh'
+              │
+    ┌─────────┼──────────────────────────┬───────────────────────────┐
+    ▼         ▼                          ▼                           ▼
+useAugmented  WalletDashboard        useWalletIncomingToast   useWalletRecentActivityBanner
+CurrencyLines StatementModals        fetch immédiat → toast   fetch immédiat → bannière
+(bustCache)   (reload relevés)
 ```
 
 ### 2.2 WebSocket serveur (`services/websocketEnhanced.js`)
@@ -123,11 +129,11 @@ Singleton partagé entre tous les composants.
 ### 3.1 Frontend
 
 | Hook / Composant | Fichier | Intervalle | Endpoint | Remarques |
-|---|---|---|---|---|
-| **Incoming toast** | `hooks/useWalletIncomingToast.js` | **12 s** | `/wallet/statement?limit=5` | Rate-limit aware (`Retry-After`), déduplique par `movementId` (sessionStorage) |
-| **Recent activity banner** | `hooks/useWalletRecentActivityBanner.js` | **12 s** (`pollIntervalMs` configurable) | `/wallet/statement?limit=10` | Mêmes protections ; ignore les tx antérieures au montage |
+|---|---|---|---|
+| **Incoming toast** | `hooks/useWalletIncomingToast.js` | **12 s** + immédiat sur WS | `/wallet/statement?limit=5` | Rate-limit aware (`Retry-After`), déduplique par `movementId` (sessionStorage) |
+| **Recent activity banner** | `hooks/useWalletRecentActivityBanner.js` | **12 s** + immédiat sur WS | `/wallet/statement?limit=10` | Mêmes protections ; ignore les tx antérieures au montage |
 | **MoonPay Buy Settlement (hook)** | `hooks/useMoonpayBuySettlement.js` | **8 s** | `/wallet/statement?limit=10` | S'arrête automatiquement quand XRP détecté + swap préparé |
-| **MoonPay Buy Modal** | `modals/MoonPayBuyModal.jsx` | **8 s** | `/wallet/statement` | ⚠️ Doublonne `useMoonpayBuySettlement` |
+| **MoonPay Buy Modal** | `modals/MoonPayBuyModal.jsx` | **8 s** | `/wallet/statement` | Mutuellement exclusif avec le hook (guards `isOpen` + `step`) |
 | **Tx validation** | `hooks/useTransactionProgress.js` | **1 s × 12 polls max** | `/wallet/tx-status?hash=` | Non bloquant (arrière-plan), s'arrête à `validated: true` |
 | **Support Widget** | `components/layout/SupportAssistantWidget.jsx` | **20 s** | UI seulement | Flash d'invite 2 s, aucune requête réseau |
 
@@ -183,27 +189,32 @@ Implémentation : Map en mémoire par IP, nettoyage automatique à chaque fenêt
 
 ---
 
-#### P2 — Cumul de pollings statement (PRIORITÉ MOYENNE)
-Jusqu'à 3 consommateurs simultanés du même endpoint `/wallet/statement` (P1 ramène le worst-case de 4 à 3 actifs simultanés) :
-- `useWalletIncomingToast` (12 s)
-- `useWalletRecentActivityBanner` (12 s)
-- `useMoonpayBuySettlement` ou `MoonPayBuyModal` (8 s, mutuellement exclusifs)
+#### P2 — Cumul de pollings statement ~~(PRIORITÉ MOYENNE)~~ → ✅ RÉSOLU
+~~Jusqu'à 3 consommateurs simultanés du même endpoint `/wallet/statement`.~~
 
-**Correction suggérée** : extraire un hook centralisé `useStatementPoller` qui poll une seule fois et expose le résultat par événement ou context. Les autres hooks s'abonnent à ce flux plutôt qu'au réseau.
+`useWalletIncomingToast` et `useWalletRecentActivityBanner` pollent toujours à 12s comme filet de sécurité, mais réagissent maintenant **immédiatement** à `xcannes:wallet:refresh`. Le polling de fond reste un garde-fou en cas de perte de connexion WebSocket.
 
----
-
-#### P3 — Taux FX non rafraîchis en session (PRIORITÉ BASSE)
-`useRlusdPerUnitRates` charge les taux **une seule fois au montage** (ou quand `codesKey` change). Un changement de taux intraday ne sera pas reflété sans rechargement de page.
-
-**Correction suggérée** : ajouter un refetch périodique (ex. toutes les 30 min) avec cache LRU côté `xcannesApi` déjà en place (TTL 12h actuel — peut être réduit à 30 min).
+Le vrai gain : latence perçue **< 1 s** après une transaction on-chain au lieu de jusqu'à 12 s.
 
 ---
 
-#### P4 — Pas de fallback pub/sub Redis (PRIORITÉ MOYENNE)
+#### P3 — Taux FX non rafraîchis en session → ✅ COMPORTEMENT CORRECT (by design)
+`useRlusdPerUnitRates` charge les taux une seule fois au montage. C'est intentionnel : les taux proviennent du feed Fawaz **end-of-day** (mise à jour toutes les 12h côté backend). Le TTL 12h du LRU dans `xcannesApi` est aligné sur ce cycle. Un rafraîchissement intraday ne servirait à rien.
+
+---
+
+#### P4 — Pas de fallback pub/sub Redis ✅ RÉSOLU
+
 `createSubscriber` retourne `null` si Redis est absent. Les events `wallet-relay` ne transitent plus vers les clients WebSocket — l'utilisateur voit le QR sans retour.
 
-**Correction suggérée** : implémenter un bus d'événements in-process (EventEmitter) comme fallback pour `wallet-relay:event` quand Redis est indisponible (fonctionne en mono-instance).
+**Pourquoi un EventEmitter in-process n'est pas viable** : `apiServer.js` tourne en 2 instances PM2 + `websocketEnhanced.js` est un 3ème process séparé. Un EventEmitter in-process ne peut pas traverser les frontières de process.
+
+**Correction implémentée** : polling HTTP fallback côté frontend.
+
+- **Backend** (`walletRelayRouter.js`) : l'endpoint `GET /wallet-relay/status/:id` existait déjà. Ajout de `engineResult` et `engineMessage` dans `safeResult` pour les challenges rejetés (nécessaires au fallback).
+- **Frontend** (`NativeWalletContext.js`, `subscribeToChallengeStatus`) : ajout d'un `setInterval` (3s) qui poll `GET /wallet-relay/status/:challengeId`. Dès qu'un statut actionnable est détecté (`signed`, `submitted`, `rejected`, `expired`), le même `handleRelayEvent` est appelé — identique au chemin WebSocket. L'interval est stoppé par `cleanupRelaySubscription()` dès que WS ou poll délivre le résultat en premier (race idiomatique, cleanup idempotent).
+
+**Sécurité** : `engineResult`/`engineMessage` sont des codes standard XRPL (ex. `temBAD_AMOUNT`) — non sensibles. Le rate limiter `relay_status` (60 req/min) est largement suffisant pour un poll à 3s (~20 req/min).
 
 ---
 
@@ -261,6 +272,18 @@ Ce fichier est désormais la source unique pour toute la logique de traitement d
 - **`movementUtils.js`** : ajout de `findIncomingXrpMovement(movements, { awaitingXrpSince, seenMovementId })`
 - **`useMoonpayBuySettlement.js`** : bloc `Array.find` (~15 lignes) remplacé par l'appel
 - **`MoonPayBuyModal.jsx`** : bloc `Array.find` (~15 lignes) remplacé par l'appel
+
+#### E — Réactivité WebSocket pour toast et bannière d'activité
+**Problème** : `useWalletIncomingToast` et `useWalletRecentActivityBanner` ne réagissaient pas à `xcannes:wallet:refresh`. Le toast et la bannière pouvaient mettre jusqu'à 12s à apparaître après une transaction on-chain.
+
+**Correction appliquée** : ajout d'un listener `xcannes:wallet:refresh` dans chaque hook. Le fetch est déclenché immédiatement à l'arrivée de l'événement. Le `setInterval(12s)` reste comme garde-fou (perte de connexion WS).
+
+```
+Transaction on-chain → WebSocket → useWalletCore (throttle 5s)
+  → dispatchEvent('xcannes:wallet:refresh')
+      ├─ useWalletIncomingToast        → fetch immédiat → toast < 1s
+      └─ useWalletRecentActivityBanner → fetch immédiat → bannière < 1s
+```
 
 ---
 

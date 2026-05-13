@@ -33,7 +33,7 @@ const {
 } = require('./walletConstants');
 const cacheClient = require('../../utils/cacheClient');
 
-const WALLET_LINES_CACHE_TTL = 30; // seconds
+const WALLET_LINES_CACHE_TTL = 300; // seconds — 5 min, évite un full replay XRPL sur navigation
 
 // ─── XRPL transaction parsing helpers ────────────────────────────────────────
 
@@ -192,7 +192,7 @@ async function paginateAccountTx(address, {
   let stopEarly = false;
 
   while (collected.length < safeLimit && pagesUsed < safeMaxPages) {
-    const pageLimit = Math.min(200, safeLimit - collected.length);
+    const pageLimit = Math.min(400, safeLimit - collected.length);
     const response = await xrplRequest({
       command: 'account_tx',
       account: address,
@@ -628,47 +628,37 @@ async function buildOnchainReplayPayload({
   const normalizedCurrency = currencyCode ? normalizeCurrencyCode(currencyCode) : null;
   const resolvedSinceDate = sinceDate || computeDateMonthsAgo(WALLET_HISTORY_MONTHS);
 
-  const accountLines = await xrplRequest({
-    command: 'account_lines',
-    account: address,
-    ledger_index: 'validated',
-  });
+  // Fan-out : account_lines, account_info (XRP seulement) et collectRlusdMemoTransactions
+  // sont indépendants — rlusdOnChain n'est consommé qu'après la collection.
+  const [accountLines, accountInfoMaybe, memoResult] = await Promise.all([
+    xrplRequest({ command: 'account_lines', account: address, ledger_index: 'validated' }),
+    normalizedCurrency === 'XRP'
+      ? xrplRequest({ command: 'account_info', account: address, ledger_index: 'validated' }).catch(() => null)
+      : Promise.resolve(null),
+    collectRlusdMemoTransactions({
+      address,
+      limit,
+      marker,
+      maxPages,
+      sinceDate: resolvedSinceDate,
+      fallbackLimit: 200,
+      fallbackMaxPages: 5,
+      includeRaw,
+    }),
+  ]);
 
   const rlusdOnChain = extractRlusdBalanceFromAccountLines(accountLines?.result?.lines, {
     issuer: RLUSD_ISSUER,
     currencyCode: 'RLUSD',
   });
+
   let xrpOnChain = null;
-  if (normalizedCurrency === 'XRP') {
-    try {
-      const accountInfo = await xrplRequest({
-        command: 'account_info',
-        account: address,
-        ledger_index: 'validated',
-      });
-      const drops = Number.parseFloat(accountInfo?.result?.account_data?.Balance);
-      xrpOnChain = Number.isFinite(drops) ? drops / 1_000_000 : null;
-    } catch {
-      xrpOnChain = null;
-    }
+  if (normalizedCurrency === 'XRP' && accountInfoMaybe) {
+    const drops = Number.parseFloat(accountInfoMaybe?.result?.account_data?.Balance);
+    xrpOnChain = Number.isFinite(drops) ? drops / 1_000_000 : null;
   }
 
-  const {
-    collected,
-    pagesUsed,
-    nextMarker,
-    safeLimit,
-    safeMaxPages,
-  } = await collectRlusdMemoTransactions({
-    address,
-    limit,
-    marker,
-    maxPages,
-    sinceDate: resolvedSinceDate,
-    fallbackLimit: 200,
-    fallbackMaxPages: 5,
-    includeRaw,
-  });
+  const { collected, pagesUsed, nextMarker, safeLimit, safeMaxPages } = memoResult;
 
   const initialReplay = replayWalletTransactionsDetailed(collected, {
     rlusdOnChain,
