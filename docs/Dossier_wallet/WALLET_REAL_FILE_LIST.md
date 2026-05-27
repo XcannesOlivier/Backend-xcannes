@@ -129,7 +129,6 @@ Règle utilisée : suppression de `Demo`/`demo` dans le nom de fichier (comparai
 | Wallet réel | Wallet demo |
 |---|---|
 | `Xcannes-/src/components/wallet/components/QRScanner.jsx` | `Xcannes-/src/components/demo-wallet/components/DemoQRScanner.jsx` |
-| `Xcannes-/src/components/wallet/components/WalletSettingsDropdown.jsx` | `Xcannes-/src/components/demo-wallet/components/demoWalletsettingsDropdown.jsx` |
 | `Xcannes-/src/components/wallet/hooks/useIsDesktop.js` | `Xcannes-/src/components/demo-wallet/hooks/useIsDesktop.js` |
 | `Xcannes-/src/components/wallet/hooks/usePaymentRequestScanner.js` | `Xcannes-/src/components/demo-wallet/hooks/useDemoPaymentRequestScanner.js` |
 | `Xcannes-/src/components/wallet/hooks/useSavedAddresses.js` | `Xcannes-/src/components/demo-wallet/hooks/useDemoSavedAddresses.js` |
