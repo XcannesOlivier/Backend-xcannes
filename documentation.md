@@ -2,7 +2,7 @@
 
 Ce document est la **référence “stable”** pour installer, configurer, exécuter et opérer le backend **XCANNES DEX** (XRPL) et ses services associés.
 
-Pour la cartographie plus large (audit wallet, circuits FX, procédures de restart, etc.), voir l’index `docs/README.md`.
+Pour la cartographie plus large (audit wallet, circuits FX, procédures de restart, etc.), voir `INDEX.md`.
 
 ## Sommaire
 
@@ -175,7 +175,7 @@ Pour des procédures “ops” plus détaillées (redémarrages, cas de panne, e
 
 ## Docs complémentaires
 
-Index : `docs/README.md`
+Index : `INDEX.md`
 
 Recommandés :
 

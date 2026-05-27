@@ -1,20 +1,29 @@
-# XCANNES DEX — Backend (XRPL) + services
+# XCANNES DEX — Backend (XRPL)
 
-Ce dépôt regroupe les services backend utilisés par le wallet **XCANNES** (XRPL) :
+Backend Node.js du wallet **XCANNES** (XRPL) : API wallet, relay QR, WebSocket temps réel, service FX (Fawaz) et microservices d’on/off‑ramp.
 
-- **API Wallet** (Express) : endpoints `/wallet/*` (solde, statement, lignes de devises, activation, quote/swap RLUSD↔XRP)
-- **Relay QR** : endpoints `/wallet-relay/*` (connexion + signature à distance, sans seed côté serveur)
-- **PWA statique** servie par l’API : `/wallet-app/*` (source : `Xcannes-/public/wallet-app/`)
-- **WebSocket** : push temps réel (notamment les événements du relay via Redis pub/sub)
-- **FX data** : collecte + API de taux EOD (Fawaz) + proxy `/api/v1/*`
-- **On/Off-ramp** : services dédiés `moonpay-service/` et `topper-service/`
+## Liens rapides
 
-Le **frontend Next.js** est présent dans `Xcannes-/` (répertoire **ignoré par le `.gitignore` de ce dépôt**, car c’est un repo séparé).  
-L’app mobile **React Native** est dans `xcannes-wallet-native/`.
+- `INDEX.md` — point d’entrée unique (≤10 docs canoniques)
+- `documentation.md` — guide “stable” backend (setup, `.env`, run, ops)
+
+## Ce que contient ce dépôt
+
+- **API Wallet (Express)** : `/wallet/*` (solde, statement, lignes de devises, activation, quote/swap RLUSD↔XRP)
+- **Relay QR** : `/wallet-relay/*` (connexion + signature à distance, seed jamais côté serveur)
+- **WebSocket** : push temps réel (incl. relay via Redis pub/sub)
+- **FX** : ingestion + API de taux EOD (Fawaz) + proxy `/api/v1/*`
+- **On/Off‑ramp** : `moonpay-service/` et `topper-service/`
+- **PWA statique** servie par l’API : `/wallet-app/*` (assets dans `Xcannes-/public/wallet-app/`)
+
+Notes :
+
+- `Xcannes-/` est un **repo séparé** (frontend Next.js) ; il peut être présent dans le workspace pour l’ops, mais n’est pas requis pour développer le backend.
+- L’app mobile React Native est dans `xcannes-wallet-native/`.
 
 ## Architecture (ports par défaut)
 
-| Composant | Port | Entrée principale |
+| Service | Port | Entrée |
 |---|---:|---|
 | API Wallet + Relay + PWA | `3001` | `services/apiServer.js` |
 | WebSocket | `3002` | `services/websocketEnhanced.js` |
@@ -23,39 +32,39 @@ L’app mobile **React Native** est dans `xcannes-wallet-native/`.
 | MoonPay service | `3010` | `moonpay-service/server.js` |
 | Topper service | `3020` | `topper-service/server.js` |
 
-## Concepts (ce que le produit fait “en vrai”)
-
-- **RLUSD comme actif de base** : le wallet utilise une trustline RLUSD pour activer certaines fonctions.
-- **Mémos XCANNES v2** (format compact) : les métadonnées “wallet” sont inscrites *on-chain* (label, conversions, payreq, MoonPay, SimpleSwap, réconciliation, carnet d’adresses). Voir `utils/xcannesMemoSchemas.js`.
-- **Lignes de devises** : le wallet maintient des “allocations” de RLUSD par devise (EUR, USD, …) en s’appuyant sur les taux FX EOD.
-- **Swap DEX RLUSD↔XRP** : quote indicative + préparation d’un `OfferCreate` (IOC) côté backend, signature côté wallet.
-
-## Structure du dépôt
-
-- `services/` : API, WebSocket, market data, logique XRPL (quotes/swaps), replay on-chain
-- `utils/` : cache Redis, Mongo, schémas de mémos XCANNES, helpers
-- `tests/` : tests Node (runner `node --test`)
-- `docs/` : documentation technique (index : `docs/README.md`)
-- `moonpay-service/` et `topper-service/` : microservices on/off-ramp
-- `xcannes-wallet-native/` : app React Native (wallet non-custodial)
-- `Xcannes-/` : frontend Next.js (repo séparé, ignoré ici)
-
-## Démarrage local (développement)
+## Démarrage local
 
 ### Prérequis
 
-- Node.js `>= 18`
+- Node.js `>= 18` (voir `.nvmrc` / `package.json`)
 - MongoDB (local ou distant)
 - Redis (local ou distant)
 
-### Configuration
+### Installer
 
-1) Copier la config : `cp .env.example .env`  
-2) Remplacer les `CHANGEME_*` nécessaires (au minimum MongoDB/Redis + URLs publiques si vous testez CORS).
+```bash
+npm ci
+```
 
-### Lancer les services (sans PM2)
+Optionnel (microservices on/off‑ramp) :
 
-Dans des terminaux séparés :
+```bash
+cd moonpay-service && npm ci
+cd ../topper-service && npm ci
+cd ..
+```
+
+### Configurer
+
+```bash
+cp .env.example .env
+```
+
+Puis remplacer les `CHANGEME_*` nécessaires (au minimum Mongo/Redis + XRPL + CORS).
+
+### Lancer (sans PM2)
+
+Dans des terminaux séparés :
 
 ```bash
 node services/marketDataAPI.js
@@ -64,23 +73,21 @@ node services/websocketEnhanced.js
 node services/apiServer.js
 ```
 
-Optionnel (si vous activez les ramps) :
+Optionnel :
 
 ```bash
 node moonpay-service/server.js
 node topper-service/server.js
 ```
 
-### Lancer avec PM2 (plutôt “prod-like”)
+## Healthchecks
 
-```bash
-npm i -g pm2
-pm2 start ecosystem.config.js
-pm2 status
-pm2 logs
-```
+- API : `GET /health` (port `3001`)
+- Market Data : `GET /health` (port `3003`)
+- MoonPay : `GET /health` (port `3010`)
+- Topper : `GET /health` (port `3020`)
 
-## Tests, lint, format (backend)
+## Scripts (backend)
 
 ```bash
 npm test
@@ -88,9 +95,25 @@ npm run lint
 npm run format:check
 ```
 
-## Documentation
+## Déploiement (PM2)
 
-Voir :
+- Config : `ecosystem.config.js`
+- Commandes :
 
-- `documentation.md` (référence “stable” backend)
-- `docs/README.md` (index des docs techniques et audits)
+```bash
+npm run start
+npm run status
+npm run logs
+```
+
+## Structure (repères)
+
+- `services/` : API/WS/FX + logique XRPL (quote/swap, replay, statements, relay)
+- `utils/` : Mongo/Redis, schémas mémos XCANNES, helpers
+- `tests/` : tests Node (`node --test`)
+- `docs/` : docs techniques et notes (via `INDEX.md`)
+
+## Sécurité (secrets)
+
+- Ne jamais committer `.env` (il doit rester hors git).
+- Ne jamais mettre de clés réelles dans les fichiers `*.example` ou la doc : utiliser `CHANGEME_*`.
