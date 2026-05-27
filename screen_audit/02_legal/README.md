@@ -1,5 +1,7 @@
 # Legal
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../../INDEX.md`.
+
 But :
 
 - afficher les conditions d'utilisation

@@ -1,13 +1,16 @@
 # Documentation — XCANNES DEX
 
+> **Statut** : note (index secondaire). Point d’entrée unique : `../INDEX.md`.
+
 Ce dossier contient de la documentation technique. Tout n’a pas le même niveau de “stabilité” : certains fichiers sont des audits/notes datés.
 
 ## À lire en premier (référence “stable”)
 
+- `../documentation.md` : référence “stable” backend (setup, env, run, ops)
 - `docs/DEPLOYMENT_SYNC.md` : architecture de prod + synchro frontend (Vercel) / backend (VPS)
 - `docs/RESTART_GUIDE.md` : redémarrages PM2 + dépannage rapide
 - `docs/FAWAZ_SYSTEM.md` : circuit complet des taux de change (collecte → MongoDB → API → proxy)
-- `docs/WALLET_FEATURES.md` : inventaire fonctionnel (utile pour cadrer le produit)
+- `docs/WALLET_FEATURES.md` : résumé des fonctionnalités (taxonomie)
 
 ## Audits / notes (datés, parfois prescriptifs)
 

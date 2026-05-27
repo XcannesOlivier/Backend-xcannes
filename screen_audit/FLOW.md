@@ -1,5 +1,7 @@
 # Screen Audit Flow
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../INDEX.md`.
+
 Ce document fixe un flux canonique pour les captures de `screen_audit` afin de rendre le parcours lisible "avant/apres" sans devoir deviner la séquence.
 
 ## Principe de rangement

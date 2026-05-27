@@ -1,5 +1,7 @@
 # Funds
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../../INDEX.md`.
+
 But :
 
 - ajouter des fonds

@@ -1,5 +1,7 @@
 # Inventaire des fichiers du Wallet Xcannes
 
+> **Statut** : note (inventaire). Point d’entrée : `../../INDEX.md`.
+>
 > Chaque fichier du wallet expliqué en une phrase.
 > Classé par zone (site web, serveur, mobile, MoonPay, tests).
 > Si un mot te bloque → voir `WALLET_GLOSSARY.md`.

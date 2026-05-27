@@ -1,5 +1,7 @@
 # Transaction Details
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../../INDEX.md`.
+
 But :
 
 - afficher le detail d'une transaction

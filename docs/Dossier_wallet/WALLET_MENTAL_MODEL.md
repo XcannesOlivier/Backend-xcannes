@@ -1,5 +1,7 @@
 # Wallet Xcannes — Modèle Mental (Source Of Truth)
 
+> **Statut** : note (modèle mental). Point d’entrée : `../../INDEX.md`.
+
 Objectif: se repérer vite dans la logique “allocations (lignes)” vs “on-chain (RLUSD/XRP)”.
 
 ## 1) Les 3 couches de vérité

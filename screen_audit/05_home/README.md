@@ -1,5 +1,7 @@
 # Home
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../../INDEX.md`.
+
 But :
 
 - presenter le solde global

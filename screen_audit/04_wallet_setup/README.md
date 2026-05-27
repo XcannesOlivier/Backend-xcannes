@@ -1,5 +1,7 @@
 # Wallet Setup
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../../INDEX.md`.
+
 But :
 
 - choisir entre creation et import

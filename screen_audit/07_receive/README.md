@@ -1,5 +1,7 @@
 # Receive
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../../INDEX.md`.
+
 But :
 
 - generer une demande de paiement

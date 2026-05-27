@@ -1,5 +1,7 @@
 # Convert
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../../INDEX.md`.
+
 But :
 
 - convertir entre devises internes

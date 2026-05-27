@@ -1,5 +1,7 @@
 # Security
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../../INDEX.md`.
+
 But :
 
 - creer le code PIN

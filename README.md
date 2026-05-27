@@ -90,4 +90,7 @@ npm run format:check
 
 ## Documentation
 
-Voir `docs/README.md`.
+Voir :
+
+- `documentation.md` (référence “stable” backend)
+- `docs/README.md` (index des docs techniques et audits)

@@ -1,5 +1,7 @@
 # History
 
+> **Statut** : note (audit UI/UX). Point d’entrée : `../../INDEX.md`.
+
 But :
 
 - lister les transactions recentes

@@ -1,5 +1,7 @@
 # 📌 Document 6 — Carte des connexions
 
+> **Statut** : note (très détaillé). Point d’entrée : `../../INDEX.md`.
+>
 > **But** : savoir exactement quels fichiers sont liés entre eux, pour que quand tu touches à un fichier, tu saches immédiatement ce que ça risque de casser.  
 > **Analogie** : c'est le tableau électrique de la maison — chaque fil est tracé, chaque disjoncteur identifié.
 

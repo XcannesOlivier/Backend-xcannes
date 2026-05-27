@@ -1,5 +1,7 @@
 # Wallet XCANNES — Flux MoonPay / SimpleSwap + liquidité XRP↔RLUSD (XRPL)
 
+> **Statut** : note (produit/intégrations). Point d’entrée : `../../INDEX.md`.
+
 Ce document décrit **les flux produits** (on-ramp / off-ramp / SimpleSwap) et les
 **règles de cohérence** pour que le wallet puisse être reconstruit **uniquement via le
 replay XRPL** (sans stockage client serveur).
