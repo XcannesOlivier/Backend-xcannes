@@ -46,6 +46,8 @@ graph TD
     CR[convertRoutes]
     CLR[currencyLinesRoutes]
     AR[activationRoutes]
+    XQR[xrplQuoteRoutes]
+    XSR[xrplSwapRoutes]
     WRR[walletRelayRouter]
   end
 
@@ -55,6 +57,7 @@ graph TD
     WC[walletConstants]
     WRL[walletRateLimiters]
     WDB[walletDbHelpers]
+    WT[walletTrustlines]
   end
 
   subgraph "Services cœur"
@@ -63,6 +66,9 @@ graph TD
     WST[walletStatement]
     WCL[walletCurrencyLines]
     WOR[walletOnchainReplay]
+    DQ[xrplDexQuote]
+    BK[xrplRlusdXrpBook]
+    SE[xrplSwapExecution]
   end
 
   subgraph "Boîte à outils"
@@ -77,7 +83,7 @@ graph TD
     AS[async.js]
   end
 
-  API --> WR & CR & CLR & AR & WRR
+  API --> WR & CR & CLR & AR & XQR & XSR & WRR
   API --> XC & CC & OP & WC & AS
   WS --> XC & XH & XP & CC & AS & OP
   MKT --> MC & FEC & OP
@@ -87,6 +93,8 @@ graph TD
   CR --> WH
   CLR --> WH & CC
   AR --> XMS & XC & WH & CUR
+  XQR --> DQ & BK & WH & WC
+  XSR --> XC & DQ & BK & SE & WH & WC & WT
   WRR --> CC & WRL
 
   WH --> WC & WRL & WDB & WRH & XH & CUR
@@ -100,6 +108,7 @@ graph TD
   XMS --> CUR
   WDB --> XH
   WRL --> WC
+  WT --> WC & CUR
 ```
 
 > **Comment lire** : les flèches vont de « celui qui appelle » vers « celui qui est appelé ».  
@@ -132,6 +141,9 @@ graph TD
 | **walletStatement.js** | currency.js | walletReplayHelpers |
 | **walletCurrencyLines.js** | currency.js | walletReplayHelpers |
 | **walletOnchainReplay.js** | xcannesMemoSchemas, memoMetrics, currency.js | walletReplayHelpers |
+| **xrplDexQuote.js** | currency.js | xrplQuoteRoutes, xrplSwapRoutes, xrplRlusdXrpBook, xrplSwapExecution |
+| **xrplRlusdXrpBook.js** | xrplClient, currency.js, xrplDexQuote | xrplQuoteRoutes, xrplSwapRoutes |
+| **xrplSwapExecution.js** | currency.js, xrplDexQuote | xrplSwapRoutes |
 
 ### Routes et modules intermédiaires
 
@@ -141,12 +153,15 @@ graph TD
 | **convertRoutes.js** | walletHelpers | apiServer |
 | **currencyLinesRoutes.js** | walletHelpers, cacheClient | apiServer |
 | **activationRoutes.js** | xcannesMemoSchemas, xrplClient, walletHelpers, currency.js | apiServer |
+| **xrplQuoteRoutes.js** | walletHelpers, walletConstants, xrplDexQuote, xrplRlusdXrpBook | apiServer |
+| **xrplSwapRoutes.js** | walletHelpers, walletConstants, walletTrustlines, xrplClient, xrplDexQuote, xrplRlusdXrpBook, xrplSwapExecution | apiServer |
 | **walletRelayRouter.js** | cacheClient, walletRateLimiters | apiServer |
-| **walletHelpers.js** | walletConstants, walletRateLimiters, walletDbHelpers, walletReplayHelpers, xrplHelpers, currency.js | walletRoutes, convertRoutes, currencyLinesRoutes, activationRoutes |
+| **walletHelpers.js** | walletConstants, walletRateLimiters, walletDbHelpers, walletReplayHelpers, xrplHelpers, currency.js | walletRoutes, convertRoutes, currencyLinesRoutes, activationRoutes, xrplQuoteRoutes, xrplSwapRoutes |
 | **walletReplayHelpers.js** | xrplClient, xrplPayments, currency.js, walletCurrencyLines, walletStatement, walletOnchainReplay, walletConstants, cacheClient | walletHelpers |
 | **walletConstants.js** | currency.js | walletHelpers, walletRateLimiters, walletReplayHelpers, apiServer |
 | **walletRateLimiters.js** | walletConstants | walletHelpers, walletRelayRouter |
 | **walletDbHelpers.js** | xrplHelpers | walletHelpers |
+| **walletTrustlines.js** | walletConstants, currency.js | activationRoutes, xrplSwapRoutes |
 
 ---
 
@@ -182,12 +197,11 @@ graph TD
     SEND[SendModal]
     RECV[ReceiveModal]
     SWAP[SwapModal]
-    CASH[CashModal<br/>→ BuyModal + SellModal]
+    CASH[CashModal<br/>→ MoonPay + Topper]
     STMT[StatementModals<br/>→ Currency + Global]
     ACTM[ActivationModal]
     ARQM[ActivationRequestModal]
     INFO[InfoModal]
-    PAYREQ[PayreqModal]
     TPM[ProgressModal]
   end
 
@@ -221,8 +235,8 @@ graph TD
   WD --> CTX & CFG & RC
   WD --> hSO & hSW & hCL & hTK & hRU & hPC & hRC & hAC & hIT
 
-  DM --> SEND & RECV & SWAP & CASH & STMT & ACTM & ARQM & INFO & PAYREQ & QRS
-  MM --> SEND & RECV & SWAP & CASH & STMT & ACTM & ARQM & INFO & PAYREQ & QRS
+  DM --> SEND & RECV & SWAP & CASH & STMT & ACTM & ARQM & INFO & QRS
+  MM --> SEND & RECV & SWAP & CASH & STMT & ACTM & ARQM & INFO & QRS
 
   hSO --> hSF[useSendForm] & hSA[useSavedAddresses] & hPS[usePayreqStorage] & hPRS[usePaymentRequestScanner] & hST[useSendTransaction]
   hSW --> hSC[useSwapConversion]
@@ -251,8 +265,8 @@ graph TD
 
 | Fichier | Utilise | Utilisé par |
 |---------|---------|-------------|
-| **walletDashboardConfig.js** | *(rien)* | **17 fichiers** : WalletDashboard, MoonPaySellModal, PayreqModal, ReceiveModal, SendModal (indirectement), SwapModal, TokenRow, PendingPayreqs, PreferredCurrencySelector, SetupDropdown, useAugmentedCurrencyLines, useTokenDisplayLabels, useUsdTotalLabel, useWalletTokens, CurrencyStatement, useCurrencyStatementFormatters, GlobalStatement |
-| **walletModalTokens.js** | *(rien)* | PayreqModal, ReceiveModal, SendModal, SwapModal |
+| **walletDashboardConfig.js** | *(rien)* | **~20+ fichiers** (wallet + statements + hooks + MoonPay + tests/demo) : WalletDashboard, MoonPayBuyModal, MoonPaySellModal, WalletDashboardReceiveModal, WalletDashboardSendModal, WalletDashboardSwapModal, WalletPendingPayreqs, PreferredCurrencySelector, WalletSetupDropdown, useAugmentedCurrencyLines, useTokenDisplayLabels, useUsdTotalLabel, useWalletTokens, useWalletRecentActivityBanner, CurrencyStatement, GlobalStatement, useCurrencyStatementFormatters, movementUtils, + tests/demo |
+| **walletModalTokens.js** | *(rien)* | WalletDashboardReceiveModal, WalletDashboardSendModal, WalletDashboardSwapModal |
 | **WalletContext.js** | NativeWalletContext, PwaEmbeddedContext | WalletConnectButton, WalletConnectScreen, WalletDashboard, WalletRelayQRModal, WalletSettingsDropdown |
 | **runtimeConfig.js** | *(rien)* | WalletDashboard, StatementModals, useWalletCurrencyLines, useWalletIncomingToast, useStatementWalletLabel, useWalletCore, xcannesApi, xcannesWebSocket |
 | **xcannesApi.js** | runtimeConfig, lruCache | usePreferredCurrency, useRlusdPerUnitRates, useSwapConversion |
@@ -354,7 +368,7 @@ graph TD
 | **relayService.js** | *(rien — utilise `fetch` natif)* | ScannerScreen, SettingsScreen, UnlockScreen |
 | **settingsService.js** | *(rien — utilise `react-native-keychain`)* | SettingsScreen, UnlockScreen |
 | **WelcomeScreen.js** | *(rien)* | AppNavigator |
-| **BackupScreen.js** | *(rien — ⚠️ devrait utiliser walletService)* | AppNavigator |
+| **BackupScreen.js** | *(rien — utilise `route.params`)* | AppNavigator |
 | **CreateWalletScreen.js** | walletService, keychainService, biometricService | AppNavigator |
 | **ImportScreen.js** | walletService, keychainService, biometricService | AppNavigator |
 | **ScannerScreen.js** | walletService, keychainService, relayService, biometricService | AppNavigator |
@@ -407,7 +421,7 @@ graph TD
 | **moonpayClient.js** | moonpay.config, logger, errorHandler | buyController, webhookController |
 | **logger.js** | moonpay.config | server.js, buyController, webhookController, moonpayClient, webhook.routes, errorHandler |
 | **errorHandler.js** | logger | server.js, buyController, webhookController, moonpayClient |
-| **moonpayTransactionNorm.js** | **utils/currency.js** *(racine)* | webhookController |
+| **moonpayTransactionNormalization.js** | **utils/currency.js** *(racine)* | webhookController |
 
 ---
 
@@ -423,7 +437,7 @@ Ces fichiers ou mécanismes créent des liens entre les zones. Ce sont des « pa
 | **MoonPay** | Site web → MoonPay service | Appels HTTP vers `:3010` | Frontend : `MoonPayBuyModal`, `MoonPaySellModal` → MoonPay : `server.js` → routes |
 | **currency.js partagé** | MoonPay → Racine | Require cross-dossier | `moonpayTransactionNormalization.js` → `utils/currency.js` |
 | **Redis Pub/Sub** | Serveur ↔ Serveur | Messages inter-processus | `cacheClient.js` utilisé par apiServer et websocketEnhanced |
-| **MongoDB** | Serveur & MoonPay | Base de données commune | Serveur : `mongoClient.js` / MoonPay : `mongoose` → BD `xcannes_dex` et `xcannes_wallet` |
+| **MongoDB** | Serveur & MoonPay | Base de données commune | Serveur : `mongoClient.js` (DBs configurées via `MONGODB_DB_NAME` / `MONGODB_WALLET_DB_NAME`) / MoonPay : `mongoose` (DB selon `MONGODB_URI`, défaut `test` si aucune DB n’est précisée) |
 | **XRPL Mainnet** | Serveur & Mobile | WebSocket blockchain | Serveur : `xrplClient.js` / Mobile : `walletService.js` (via lib `xrpl`) |
 
 ---
@@ -436,9 +450,9 @@ Plus un fichier a de dépendants (« Utilisé par »), plus il est risqué à mo
 
 | Fichier | Zone | Nb dépendants | Risque si modifié |
 |---------|------|:------------:|-------------------|
-| **walletDashboardConfig.js** | Site web | 17 | Tout le dashboard, toutes les modales, tous les hooks d'affichage |
-| **useModalTransition.js** | Site web | 13 | Toutes les modales et pop-ups cessent de s'animer |
-| **currency.js** | Serveur | 11 | Tout le traitement des devises serveur + MoonPay |
+| **walletDashboardConfig.js** | Site web | ~20+ | Tout le dashboard, toutes les modales, hooks d'affichage, statements (+ tests/demo) |
+| **useModalTransition.js** | Site web | ~25+ | Modales, QR scanner, composants UI (+ demo) |
+| **currency.js** | Serveur | ~15+ | Traitement des devises (serveur + MoonPay + tests) |
 
 ### 🟠 Impact fort (5-9 dépendants)
 
@@ -509,7 +523,7 @@ Les écrans mobiles, les composants visuels simples (Footer, ActionRow, TokenLis
 | Étape | Action |
 |-------|--------|
 | 1 | Mobile : `relayService.js` → fonctions `fetchChallenge`, `submitConnect`, `submitTransaction` |
-| 2 | Serveur : `walletRelayRouter.js` → routes `/relay/*` |
+| 2 | Serveur : `walletRelayRouter.js` → routes `/wallet-relay/*` |
 | 3 | Site web : `WalletContext.js` (réception), `WalletRelayQRModal.jsx` (affichage QR) |
 | 4 | ⚠️ Les 3 zones doivent rester synchronisées — si tu changes le format du message relay, il faut modifier les 3 en même temps |
 
@@ -530,7 +544,7 @@ Les écrans mobiles, les composants visuels simples (Footer, ActionRow, TokenLis
 | 1 | Service isolé dans `moonpay-service/` — impact limité au dossier |
 | 2 | **Seul pont** : `moonpayTransactionNormalization.js` utilise `utils/currency.js` de la racine |
 | 3 | Frontend : `MoonPayBuyModal.jsx` et `MoonPaySellModal.jsx` appellent le service via HTTP |
-| 4 | ⚠️ Aucun test existant — ajouter des tests avant de modifier |
+| 4 | ⚠️ Pas de tests dédiés au service `moonpay-service/` (hors tests de normalisation dans `tests/`) — ajouter des tests avant de modifier |
 
 ### Scénario 6 : Je veux toucher à la connexion blockchain (XRPL)
 

@@ -38,6 +38,8 @@
 | **WalletSetupDropdown.jsx** | Guide de configuration initiale en 2 étapes : activer le portefeuille (dépôt XRP minimum) puis choisir un nom et une devise. |
 | **WalletToastOverlay.jsx** | Petites notifications temporaires (succès vert, erreur rouge, alerte orange, info bleu) qui apparaissent en bas de l'écran. |
 | **ReconciliationBanner.jsx** | Bannière d'alerte quand les comptes Xcannes ne sont plus à jour suite à des dépenses via un autre wallet. |
+| **WalletActiveLabel.jsx** | Petit badge/label d’état (ex : “actif”) affiché dans l’UI du wallet. |
+| **ActivityIconSvg.jsx** | Icône SVG utilisée pour l’activité / états (utilitaire UI). |
 | **PreferredCurrencySelector.jsx** | Menu déroulant pour choisir sa devise d'affichage, avec 5 devises populaires en accès rapide et un champ de recherche. |
 | **QRScanner.jsx** | Scanner QR plein écran utilisant la caméra ou l'import d'image, pour lire des adresses ou des demandes de paiement. |
 
@@ -52,16 +54,20 @@
 | **WalletDashboardSendModal.jsx** | Fenêtre d'envoi : choisir une devise, saisir un destinataire et un montant, scanner un QR, puis confirmer. |
 | **WalletDashboardReceiveModal.jsx** | Fenêtre de réception : génère un QR code de demande de paiement avec ton adresse, un montant et une devise. |
 | **WalletDashboardSwapModal.jsx** | Fenêtre de conversion entre deux devises du portefeuille, avec aperçu du taux et confirmation par glissement. |
-| **WalletDashboardCashModal.jsx** | Fenêtre rassemblant les onglets Acheter et Vendre de la crypto contre monnaie traditionnelle (MoonPay). |
-| **WalletDashboardPayreqModal.jsx** | Fenêtre de demande de paiement reçue : la payer, la garder pour plus tard, ou enregistrer l'adresse de l'expéditeur. |
+| **WalletDashboardSendChoiceModal.jsx** | Fenêtre “choix d’envoi” (ex : envoyer à une adresse / scanner / payer une demande). |
+| **WalletDashboardCashChoiceModal.jsx** | Fenêtre “choix cash” (sélection provider + paramètres) avant d’ouvrir l’on/off-ramp. |
+| **WalletDashboardCashModal.jsx** | Fenêtre rassemblant les parcours “cash” (on/off-ramp) : MoonPay et/ou Topper selon configuration. |
+| **WalletDashboardUsdSwapModal.jsx** | Fenêtre de conversion “USD stable” ↔ RLUSD (UX dédiée), avec pré-remplissage et variantes. |
 | **WalletDashboardStatementModals.jsx** | Fenêtre qui charge et affiche les relevés de compte (global ou par devise). |
 | **WalletActivationModal.jsx** | Fenêtre proposant 3 façons d'activer un wallet : envoyer des XRP soi-même, demander à un tiers, ou acheter via MoonPay. |
 | **WalletActivationRequestModal.jsx** | Fenêtre qui génère un lien de demande d'activation (1 XRP) à partager avec quelqu'un. |
 | **WalletInfoModal.jsx** | Fenêtre explicative décrivant le fonctionnement du portefeuille Xcannes (sécurité, devises, RLUSD). |
 | **MoonPayBuyModal.jsx** | Fenêtre intégrant le widget MoonPay pour acheter du XRP ou RLUSD par carte bancaire, avec suivi du statut. |
 | **MoonPaySellModal.jsx** | Fenêtre intégrant le widget MoonPay pour vendre des cryptos contre de la monnaie traditionnelle. |
+| **TopperBuyModal.jsx** | Fenêtre intégrant Topper (Uphold) pour acheter des actifs (si activé). |
+| **TopperSellModal.jsx** | Fenêtre intégrant Topper (Uphold) pour vendre des actifs (si activé). |
 | **TransactionProgressModal.jsx** | Fenêtre d'état d'une transaction : en attente (animation), succès (confettis 🎉), ou erreur (rouge). |
-| **walletModalTokens.js** | Styles partagés : couleurs des boutons d'action et dimensions des fenêtres pop-up. |
+| **walletModalTokens.js** | Constantes UI partagées (tokens/variants/couleurs) utilisées par plusieurs modales. |
 
 *Dossier : `Xcannes-/src/components/wallet/desktop/` et `mobile/`*
 
@@ -83,8 +89,13 @@
 | **useAugmentedCurrencyLines** | Complète les lignes de devises du serveur avec des devises par défaut (USD, EUR, CHF…) et les trie par priorité. |
 | **useCurrencyLinesActions** | Valide et envoie la création ou modification d'une ligne de devise au serveur. |
 | **useCurrencyLinesForm** | L'état du formulaire de ligne de devise (quel code devise ? quel montant alloué ?). |
+| **useActivityBanner** | Affiche et gère les messages “activité récente” (skeleton + fallback + refresh). |
 | **useDesktopInlineFlags** | Détermine quel panneau latéral est visible sur la version bureau (envoi, réception, conversion, etc.). |
+| **useFlashNotice** | Gestion de messages courts “flash” (info/alerte) côté UI. |
 | **useIsDesktop** | Détecte si l'écran est assez large pour être un ordinateur (≥ 768 pixels). |
+| **useModalDragToClose** | Gestion du “drag to close” pour certaines modales sur mobile. |
+| **useMoonpayBase** | Helpers partagés MoonPay (state machine, garde-fous, tracking local). |
+| **useMoonpayBuySettlement** | Suivi et finalisation du flux d’achat MoonPay côté wallet (settlement/replay). |
 | **usePaymentRequestScanner** | Gère le scanner QR et pré-remplit automatiquement une demande de paiement à partir des données scannées. |
 | **usePayreqStorage** | Sauvegarde les demandes de paiement en attente dans le navigateur pour y revenir plus tard. |
 | **usePreferredCurrency** | Gère le choix de la devise d'affichage préférée (choix local → valeur blockchain → USD par défaut). |
@@ -95,6 +106,7 @@
 | **useSendTransaction** | Construit et signe la transaction d'envoi de fonds, avec gestion des mémos spéciaux (MoonPay, demande de paiement). |
 | **useSwapConversion** | La logique de conversion entre deux devises : calcul du montant, aperçu, signature et soumission. |
 | **useTokenDisplayLabels** | Calcule les noms, icônes et montants formatés pour chaque devise du portefeuille. |
+| **useTransactionProgress** | État et UI de progression d’une transaction (pending/success/error). |
 | **useUsdTotalLabel** | Calcule et formate le solde total converti dans la devise préférée de l'utilisateur. |
 | **useWalletActivation** | Toute la logique d'activation : trustline RLUSD, activation XRP, achat MoonPay, envoi depuis un autre wallet. |
 | **useWalletCurrencyLines** | Récupère les lignes de devises depuis le serveur, avec un cache local de 2 minutes. |
@@ -103,8 +115,9 @@
 | **useWalletMeta** | Fournit l'affichage du nom du portefeuille avec un éventuel badge visuel. |
 | **useWalletModalProps** | Centralise les propriétés de toutes les fenêtres pop-up pour éviter la duplication entre bureau et mobile. |
 | **useWalletNavigation** | Les boutons de navigation : ouvrir un relevé, copier l'adresse, rafraîchir le solde, changer de vue. |
+| **useWalletRecentActivityBanner** | Contrôle la bannière “activité récente” (affichage + état) sur le dashboard. |
 | **useWalletSendOrchestrator** | Orchestre tout le processus d'envoi : formulaire + adresses sauvegardées + scanner QR + soumission. |
-| **useWalletSwapOrchestrator** | Orchestre tout le processus de conversion de devises et d'achat/vente cash (MoonPay). |
+| **useWalletSwapOrchestrator** | Orchestre la conversion de devises et les parcours cash (MoonPay/Topper selon config). |
 | **useWalletToast** | Système de notifications (succès, erreur, alerte, info) et dialogues de confirmation du portefeuille. |
 | **useWalletTokens** | Trie et enrichit la liste des jetons du portefeuille en ajoutant les allocations RLUSD par devise. |
 | **useXrplConnectionIndicator** | Le petit point coloré qui indique l'état de connexion au réseau (vert = connecté, orange = en cours, rouge = déconnecté). |
@@ -119,7 +132,10 @@
 |---------|---------------|
 | **GlobalStatement.jsx** | Relevé global consolidant toutes les devises, avec historique par mois et possibilité d'impression ou partage. |
 | **CurrencyStatement.jsx** | Relevé pour une devise spécifique, avec historique des transactions, solde et export. |
+| **XrpNetworkStatement.jsx** | Vue “réseau XRP” (activité XRPL) séparée du statement multi-devises. |
 | **StatementMonthSelect.jsx** | Menu déroulant pour choisir le mois à afficher dans un relevé. |
+| **CurrencyTransactionDetailModal.jsx** | Détails d’une transaction dans un relevé par devise. |
+| **GlobalMovementDetailModal.jsx** | Détails d’un mouvement dans le relevé global. |
 | **statementShared.js** | Petits utilitaires partagés entre les relevés (icône de partage, drapeaux, durée de surbrillance). |
 | **useCurrencyStatementData.js** | Sélection du mois, filtrage des transactions et calcul des statistiques pour le relevé d'une devise. |
 | **useCurrencyStatementFormatters.js** | Mise en forme des descriptions, montants et icônes dans le relevé par devise. |
@@ -143,6 +159,9 @@
 | **walletCurrencyLines.js** | Extrait le solde RLUSD depuis la blockchain et calcule le résumé des lignes de devises (alloué vs. non alloué). |
 | **walletOnchainReplay.js** | Le rejoueur : relit toutes les transactions depuis la blockchain pour reconstruire l'historique complet du wallet. |
 | **walletStatement.js** | Le comptable : construit le relevé de compte par devise avec le calcul des mouvements et des soldes courants. |
+| **xrplDexQuote.js** | Logique de cotation indicative RLUSD↔XRP (simulation à partir des offers XRPL). |
+| **xrplRlusdXrpBook.js** | Récupère le carnet `book_offers` RLUSD/XRP (cache court) depuis XRPL. |
+| **xrplSwapExecution.js** | Construit la transaction XRPL (OfferCreate IOC) pour swap XRP↔RLUSD, avec slippage. |
 
 *Dossier : `services/walletRelay/`*
 
@@ -158,15 +177,18 @@
 
 | Fichier | Ce qu'il fait |
 |---------|---------------|
-| **walletRoutes.js** | Les 3 routes principales : consulter le solde (`/balance`), le nom du wallet (`/label`), et le relevé (`/statement`). |
+| **walletRoutes.js** | Endpoints wallet : solde (`/balance`), label (`/label`), adresses sauvegardées (`/saved-addresses`), relevé (`/statement`), statut tx (`/tx-status`). |
 | **convertRoutes.js** | La route de conversion de devises (`/convert`). |
 | **currencyLinesRoutes.js** | Les routes pour consulter et modifier les lignes de devises (`/currency-lines`). |
 | **activationRoutes.js** | La route d'activation du wallet (`/prepare-activation`) qui gère 3 cas : créer la trustline, enregistrer le nom, ou signaler que c'est déjà fait. |
+| **xrplQuoteRoutes.js** | Quote indicatif RLUSD/XRP (`/rlusd-xrp-quote`). |
+| **xrplSwapRoutes.js** | Préparation d’un swap XRPL RLUSD↔XRP (`/xrpl-swap/prepare`). |
 | **walletConstants.js** | Les constantes partagées par toutes les routes : adresse de l'émetteur RLUSD, tags MoonPay, etc. |
 | **walletDbHelpers.js** | Vérifie que le format d'une adresse XRPL est valide. |
 | **walletHelpers.js** | Un module « passe-plat » qui regroupe les imports de tous les autres modules utilitaires pour simplifier les imports. |
 | **walletRateLimiters.js** | Le vigile : limite le nombre de requêtes par IP et par minute pour protéger le serveur contre les abus. |
 | **walletReplayHelpers.js** | Les outils du rejoueur : lecture des transactions XRPL, extraction des mémos et construction des données de replay. |
+| **walletTrustlines.js** | Helpers pour détecter la trustline RLUSD sur `account_lines`. |
 
 ---
 
@@ -183,7 +205,8 @@
 | **memoMetrics.js** | Compteurs internes pour suivre la qualité du décodage des mémos (combien réussis, combien échoués…). |
 | **mongoClient.js** | La connexion à la base de données MongoDB (2 bases : market data + wallet), avec reconnexion automatique. |
 | **originPolicy.js** | La liste des sites web autorisés à communiquer avec le serveur (politique CORS). |
-| **xcannesMemoSchemas.js** | Le dictionnaire des mémos Xcannes : les 5 types de mémos (label, conversion, demande de paiement, MoonPay, réconciliation), leur format compact pour la blockchain, et les outils pour les construire/lire/valider. |
+| **rlusdMath.js** | Petites fonctions utilitaires de calcul/arrondi RLUSD (sécurité numérique). |
+| **xcannesMemoSchemas.js** | Schémas + builders/validateurs des mémos XCANNES v2 (wallet_label, conversion, payreq, moonpay, simpleswap, reconcile, address_book). |
 | **xrplHelpers.js** | Vérifie qu'une adresse XRPL est valide (commence par « r », bonne longueur, bons caractères). |
 
 ---
@@ -249,6 +272,25 @@
 
 ---
 
+## 🟣 Service Topper (Uphold) (achat/vente)
+
+*Dossier : `topper-service/`*
+
+| Fichier | Ce qu'il fait |
+|---------|---------------|
+| **server.js** | Serveur principal du service Topper. Port 3020. |
+| **config/topper.config.js** | Configuration : environnement, URLs, CORS, rate limiting, clés JWK, etc. |
+| **controllers/rampController.js** | Génère les URLs d’on-ramp / off-ramp (buy/sell) côté Topper. |
+| **controllers/webhookController.js** | Reçoit les webhooks Topper et vérifie les signatures (si activé). |
+| **routes/ramp.routes.js** | Routes HTTP pour buy/sell (génération d’URL). |
+| **routes/webhook.routes.js** | Route HTTP webhook (raw body + vérification). |
+| **services/topperClient.js** | Client HTTP Topper (construction requêtes / helpers). |
+| **scripts/generateSigningKeys.js** | Génère des clés de signature (ex : sandbox) pour les webhooks. |
+| **utils/errorHandler.js** | Gestion centralisée des erreurs. |
+| **utils/logger.js** | Journalisation structurée du service. |
+
+---
+
 ## 🧪 Tests
 
 *Dossier : `tests/`*
@@ -261,6 +303,7 @@
 | **memoMetrics.test.js** | L'enregistrement des compteurs de mémos. |
 | **memoSchemaSync.test.js** | Que les formats de mémos sont identiques entre le serveur et le site web. |
 | **memoZlibEncoding.test.js** | La compression/décompression des mémos (aller-retour zlib). |
+| **moonpayTransactionNormalization.test.js** | La normalisation/validation des événements MoonPay. |
 | **normalizeCurrencyCode.test.js** | La mise en forme des codes devises (majuscules, trim, hex). |
 | **originPolicy.test.js** | La politique de sites autorisés (CORS). |
 | **walletConstants.test.js** | Les constantes du wallet et la lecture des variables d'environnement. |
@@ -273,8 +316,10 @@
 | **walletReplayHelpers.test.js** | Les fonctions utilitaires du rejoueur (sans appel réseau). |
 | **walletStatement.test.js** | La construction du relevé de compte par devise. |
 | **xcannesMemoSchemas.test.js** | La validation et construction des mémos Xcannes v2. |
+| **xrplDexQuote.test.js** | Les quotes RLUSD↔XRP (simulation offers + règles). |
 | **xrplHelpers.test.js** | La validation des adresses XRPL. |
 | **xrplPayments.test.js** | Le parsing des paiements (dates, montants, direction). |
+| **xrplSwapExecution.test.js** | La construction du `txjson` OfferCreate IOC pour swap RLUSD↔XRP. |
 
 ---
 
@@ -282,13 +327,14 @@
 
 | Zone | Fichiers | Détail |
 |------|----------|--------|
-| 🖥️ Site Web | **69** | 6 écrans + 13 composants + 15 modales + 28 hooks + 8 relevés |
-| ⚙️ Serveur | **19** | 10 services + 9 routes |
-| 🔧 Utilitaires | **9** | Outils partagés |
+| 🖥️ Site Web | **~97** | 15 composants + 17 modales + 36 hooks + 11 relevés (+ conteneurs desktop/mobile + utils/tests) |
+| ⚙️ Serveur | **~25** | 12 services (`services/`) + 1 relay router + 12 modules/routes (`services/routes/`) |
+| 🔧 Utilitaires | **10** | Outils partagés (`utils/`) |
 | 📱 Mobile | **14** | 7 écrans + 5 services + 1 navigateur + 1 App.js |
-| 💳 MoonPay | **10** | 1 serveur + 1 config + 2 contrôleurs + 2 routes + 1 client + 3 utils |
-| 🧪 Tests | **20** | Tests automatisés |
-| **Total** | **~141** | |
+| 💳 MoonPay | **12** | 1 serveur + 1 config + 2 contrôleurs + 2 routes + 2 models + 1 client + 3 utils |
+| 🟣 Topper | **10** | 1 serveur + 1 config + 2 contrôleurs + 2 routes + 1 client + 1 script + 2 utils |
+| 🧪 Tests | **23** | Tests automatisés (`tests/*.test.js`) |
+| **Total** | **~191** | |
 
 ---
 

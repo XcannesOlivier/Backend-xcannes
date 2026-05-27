@@ -4,7 +4,7 @@ Ce document décrit **les flux produits** (on-ramp / off-ramp / SimpleSwap) et l
 **règles de cohérence** pour que le wallet puisse être reconstruit **uniquement via le
 replay XRPL** (sans stockage client serveur).
 
-> Rappel philosophie (déjà présente dans le projet, cf. `docs/TODO_MOONPAY.md`) :
+> Rappel philosophie :
 > le solde “XCANNES” est **reconstruit on-chain**. Les partenaires (MoonPay/SimpleSwap)
 > sont **UX only**.
 
@@ -39,7 +39,7 @@ Même si MoonPay ou SimpleSwap deviennent indisponibles:
 
 - **FX rates** (Fawaz): utilisé côté front via `Xcannes-/src/lib/xcannesApi.js` (`/api/v1/fx/rate`).
 - **Quote indicatif RLUSD/XRP** via `book_offers`:
-  - backend: `services/routes/xrplQuoteRoutes.js` + `services/xrplDexQuote.js` (`GET /wallet/rlusd-xrp-quote?amountRlusd&direction=...`)
+  - backend: `services/routes/xrplQuoteRoutes.js` + `services/xrplDexQuote.js` (`GET /wallet/rlusd-xrp-quote?amountRlusd=...&direction=...` ou `...amountXrp=...`)
   - front: `Xcannes-/src/lib/xcannesApi.js` + `Xcannes-/src/components/wallet/hooks/useRlusdXrpQuote.js`
 - **Replay memos** (lignes + statements) sur des `Payment`:
   - parsing/replay: `services/routes/walletReplayHelpers.js`, `services/walletOnchainReplay.js`
@@ -52,12 +52,13 @@ Même si MoonPay ou SimpleSwap deviennent indisponibles:
   - `simpleswap`: side in/out + (amountRlusd, exchangeId, targetCurrencyCode)
   - `conversion`: permet l’allocation RLUSD→ligne via `lineStates` (anchors)
 
-### 1.2 N’existe pas encore (à implémenter)
+### 1.2 Points à vérifier / compléter (selon le code actuel)
 
-- **Exécution du swap XRP↔RLUSD sur XRPL** (le “swap engine”):
-  - pas de builder applicatif `OfferCreate` / “Payment path swap” trouvé (hors lib minifiée).
-- **Quote “by XRP”** (coter à partir d’un montant XRP réel):
-  - l’API actuelle prend `amountRlusd` en entrée, pas `amountXrp`.
+- **Swap DEX XRP↔RLUSD (préparation tx)** :
+  - existe via `POST /wallet/xrpl-swap/prepare` (IOC `OfferCreate`) + builder `services/xrplSwapExecution.js`.
+  - à confirmer côté produit : UX “quote → signature → submit → suivi” et comportement en cas de slippage / partial fill.
+- **Quote “by XRP”** :
+  - supporté (l’API accepte `amountRlusd` *ou* `amountXrp` + `direction`).
 - **Flow resume “stage/prepare/swapped”**:
   - les schémas memo actuels ne transportent pas de champ `stage` (les clés supplémentaires seraient ignorées par le normalizer).
 - **Extension memo `simpleswap` pour débiter une ligne sur `side:'out'`**:

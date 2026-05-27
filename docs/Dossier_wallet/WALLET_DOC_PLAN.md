@@ -3,7 +3,28 @@
 > Ce fichier liste les documents à créer pour avoir une vision claire
 > du wallet, savoir où on en est, et pouvoir continuer sereinement.
 
+> **Dernière mise à jour** : 27 mai 2026  
+> **Statut** : la majorité des livrables listés ci-dessous existent désormais (voir tableau “État des livrables”).
+
 ---
+
+## État des livrables (au 27 mai 2026)
+
+| Thème | Statut | Document de référence |
+|---|---|---|
+| Glossaire | ✅ Fait | `docs/Dossier_wallet/WALLET_GLOSSARY.md` |
+| Modèle mental | ✅ Fait | `docs/Dossier_wallet/WALLET_MENTAL_MODEL.md` |
+| Carte du projet | ✅ Fait | `docs/Dossier_wallet/WALLET_PROJECT_MAP.md` |
+| Inventaire des fichiers | ✅ Fait | `docs/Dossier_wallet/WALLET_FILE_INVENTORY.md` |
+| Parcours utilisateur | ✅ Fait | `docs/Dossier_wallet/WALLET_USER_JOURNEYS.md` |
+| État d’avancement | ✅ Fait | `docs/Dossier_wallet/WALLET_STATUS.md` |
+| Carte des connexions | ✅ Fait | `docs/Dossier_wallet/WALLET_CONNECTIONS.md` |
+| Audit code (nettoyage/duplications) | ✅ Fait | `docs/Dossier_wallet/WALLET_AUDIT.md` |
+| Doc “produit” (inventaire features) | ✅ Fait | `docs/WALLET_FEATURES.md` |
+
+Point d’entrée recommandé :
+- `docs/README.md` (index documentation)
+- `docs/Dossier_wallet/README.md` (index des documents “internes”)
 
 ## Documents à produire (dans l'ordre)
 
@@ -17,6 +38,8 @@ Les 3 zones :
 - **Le serveur** (`services/`) — le messager qui relaie entre les deux et parle à la blockchain
 
 Livrable : un schéma visuel (type organigramme) + un tableau « dossier → rôle en une phrase ».
+
+✅ Livrable existant : `docs/Dossier_wallet/WALLET_PROJECT_MAP.md`
 
 ---
 
@@ -34,6 +57,8 @@ Sections :
 - **App mobile — Écrans** (accueil, création, import, scanner, réglages…)
 - **App mobile — Services** (biométrie, coffre-fort, communication serveur…)
 
+✅ Livrable existant : `docs/Dossier_wallet/WALLET_FILE_INVENTORY.md`
+
 ---
 
 ### 3. 🚶 Parcours utilisateur — « Que se passe-t-il quand je fais X ? »
@@ -48,6 +73,8 @@ Parcours à documenter :
 - **Acheter par carte** (MoonPay) — du clic « Acheter » au crédit sur le wallet
 - **Consulter son relevé** — d'où viennent les données et comment elles sont affichées
 
+✅ Livrable existant : `docs/Dossier_wallet/WALLET_USER_JOURNEYS.md`
+
 ---
 
 ### 4. ✅ État d'avancement — « Qu'est-ce qui marche, qu'est-ce qui manque »
@@ -59,6 +86,8 @@ Colonnes :
 | Créer wallet | ✅ / 🚧 / ❌ | oui/non | … |
 
 Basé sur la liste de WALLET_FEATURES.md (sections 1 à 10) mais avec l'état réel du code.
+
+✅ Livrable existant : `docs/Dossier_wallet/WALLET_STATUS.md`
 
 ---
 
@@ -79,6 +108,8 @@ Exemples de mots à définir :
 - **tx_blob** → la transaction sous forme de code prêt à être envoyée
 - **Webhook** → une notification automatique envoyée par un service externe
 
+✅ Livrable existant : `docs/Dossier_wallet/WALLET_GLOSSARY.md`
+
 ---
 
 ### 6. 🔗 Carte des connexions — « Quel fichier appelle quel autre fichier »
@@ -88,18 +119,22 @@ Livrable : pour chaque fichier important, la liste de :
 - ce qu'il utilise (ses dépendances)
 - qui l'utilise (qui en dépend)
 
+✅ Livrable existant : `docs/Dossier_wallet/WALLET_CONNECTIONS.md`
+
 ---
 
 ## Ordre recommandé
 
 | Étape | Document | Pourquoi d'abord |
 |-------|----------|-------------------|
+| 0 | `docs/README.md` + `docs/Dossier_wallet/README.md` | Pour choisir le bon document sans se perdre |
 | 1 | Glossaire | Pour que tout le reste soit lisible |
-| 2 | Carte du projet | Pour avoir la vue d'ensemble |
-| 3 | Inventaire des fichiers | Pour savoir ce qui existe |
-| 4 | Parcours utilisateur | Pour comprendre comment ça marche |
-| 5 | État d'avancement | Pour savoir où tu en es |
-| 6 | Carte des connexions | Pour modifier le code en confiance |
+| 2 | Modèle mental | Pour comprendre les concepts avant les fichiers |
+| 3 | Carte du projet | Pour avoir la vue d'ensemble |
+| 4 | Inventaire des fichiers | Pour savoir ce qui existe |
+| 5 | Parcours utilisateur | Pour comprendre comment ça marche |
+| 6 | État d'avancement | Pour savoir où tu en es |
+| 7 | Carte des connexions | Pour modifier le code en confiance |
 
 ---
 

@@ -1,9 +1,13 @@
 # 🔍 Audit du code — Wallet Xcannes
 
 > **Date** : 15 mars 2026  
+> **Dernière vérification** : 27 mai 2026  
 > **Périmètre** : tout le code wallet (serveur, site web, mobile, MoonPay)  
 > **But** : identifier le code mort, dupliqué et incohérent pour assainir le projet.  
 > **Analogie** : c'est le diagnostic du garagiste — on liste tout ce qui est cassé, rouillé ou en double avant de réparer.
+
+⚠️ Note dépôt : le frontend `Xcannes-/` est traité comme un repo séparé (ignoré par le `.gitignore` racine).  
+Certaines sections “Frontend” de cet audit ne sont vérifiables que si ce dossier est présent dans votre copie de travail.
 
 ---
 
@@ -22,7 +26,7 @@
 | Catégorie | Éléments trouvés | Risque principal |
 |-----------|:----------------:|------------------|
 | 🗑️ Code mort | **~50 éléments** | Code inutile qui encombre la lecture et la maintenance |
-| 📋 Code dupliqué | **6 duplications** (dont 1 de ~600 lignes) | Divergences silencieuses entre copies → bugs subtils |
+| 📋 Code dupliqué | **6 duplications** (dont 1 de ~700 lignes) | Divergences silencieuses entre copies → bugs subtils |
 | ⚠️ Incohérences | **9 problèmes** (3 élevés, 3 moyens, 3 faibles) | Données corrompues ou déploiement cassé |
 
 **Chiffre clé** : `walletService.js` (mobile) a **13 fonctions mortes sur 22** — 59% du fichier ne sert à rien.
@@ -69,9 +73,9 @@
 
 ---
 
-### 2.2 Serveur — 16 exports inutilement publics
+### 2.2 Serveur — exports publics peu utiles en runtime
 
-#### `xcannesMemoSchemas.js` (serveur) — 9 exports jamais importés côté serveur
+#### `xcannesMemoSchemas.js` (serveur) — exports non consommés par le runtime (hors tests)
 
 | Export mort | Raison |
 |-------------|--------|
@@ -80,49 +84,43 @@
 | `toV2Compact` | Appelé en interne par `buildXcannesMemoPayload`, jamais importé |
 | `expandV2Payload` | Appelé en interne par `validateXcannesMemoPayload`, jamais importé |
 | `inferXcannesMemoType` | Appelé en interne, jamais importé |
-| `buildConversionMemo` | Le frontend a sa propre copie — le serveur ne l'utilise pas |
-| `buildPayreqMemo` | idem |
-| `buildMoonpayMemo` | idem |
-| `buildReconcileMemo` | idem |
+| `buildConversionMemo` | Utilisé par les tests, pas par le runtime |
+| `buildPayreqMemo` | Utilisé par les tests, pas par le runtime |
+| `buildMoonpayMemo` | Utilisé par les tests, pas par le runtime |
+| `buildReconcileMemo` | Utilisé par les tests, pas par le runtime |
 
 > Les 4 builders (`buildConversionMemo`, etc.) existent côté serveur mais ne sont utilisés que côté frontend (qui a sa propre copie). Ce sont des « fantômes » laissés quand le code a été dupliqué.
 
-#### Autres fichiers serveur
+#### Autres fichiers serveur (idem : exports surtout utiles aux tests)
 
 | Fichier | Export mort | Raison |
 |---------|-----------|--------|
-| `memoMetrics.js` | `getMemoMetricsSnapshot` | Appelé en interne par `maybeLogMemoMetrics` uniquement |
-| `walletCurrencyLines.js` | `detectReconciliationDeficit` | Appelé en interne par `computeReconciliation` uniquement |
-| `walletCurrencyLines.js` | `computeReconciliationOperations` | idem |
-| `walletCurrencyLines.js` | `RECONCILE_DEFICIT_THRESHOLD` | Usage interne uniquement |
+| `memoMetrics.js` | `getMemoMetricsSnapshot` | Utilisé par les tests (snapshot), non consommé par le runtime |
+| `walletCurrencyLines.js` | `detectReconciliationDeficit` | Utilisé par les tests, non consommé par le runtime |
+| `walletCurrencyLines.js` | `computeReconciliationOperations` | Utilisé par les tests, non consommé par le runtime |
+| `walletCurrencyLines.js` | `RECONCILE_DEFICIT_THRESHOLD` | Utilisé par les tests, non consommé par le runtime |
 | `walletReplayHelpers.js` | `buildStatementMonths` | Appelé en interne par `buildOnchainReplayPayload` uniquement |
 | `walletReplayHelpers.js` | `collectExternalCurrencyMovements` | idem |
 
 ---
 
-### 2.3 Frontend — 13 éléments morts
+### 2.3 Frontend — éléments morts (à revalider)
 
-#### Imports et props jamais utilisés
+#### Imports/props (historique)
 
 | Fichier | Élément mort | Type |
 |---------|-------------|------|
-| `WalletDesktopModals.jsx` | `WalletDashboardPayreqModal` | Composant importé mais jamais rendu |
-| `WalletDesktopModals.jsx` | `showInlinePayreq` | Prop destructurée, jamais lue |
-| `WalletDesktopModals.jsx` | `payreqModalProps` | idem |
-| `WalletDesktopModals.jsx` | `setSendPaymentRequest` | idem |
-| `WalletMobileModals.jsx` | `WalletDashboardPayreqModal` | Composant importé mais jamais rendu |
-| `WalletMobileModals.jsx` | `payreqModalProps` | Prop destructurée, jamais lue |
-| `WalletMobileModals.jsx` | `hasPayreq` | idem |
-| `WalletMobileModals.jsx` | `setSendPaymentRequest` | idem |
+| `WalletDesktopModals.jsx` | `WalletDashboardPayreqModal` | ✅ **Corrigé** (27 mai 2026) : le composant n'est plus importé/rendu |
+| `WalletMobileModals.jsx` | `WalletDashboardPayreqModal` | ✅ **Corrigé** (27 mai 2026) : le composant n'est plus importé/rendu |
 
-> **Constat** : `WalletDashboardPayreqModal` est importé dans les 2 conteneurs de modales (desktop + mobile) mais **n'est jamais affiché**. Il semble que cette fonctionnalité ait été préparée puis abandonnée.
+> **Mise à jour (27 mai 2026)** : la feature Payreq ne passe plus par une modale dédiée. Le flux est géré via le send flow (hooks/modales d'envoi).
 
 #### Valeurs calculées jamais lues
 
 | Fichier | Élément mort | Détail |
 |---------|-------------|--------|
-| `CurrencyStatement.jsx` | `ledgerLastIndex` | `useMemo` calculé mais la valeur n'est jamais affichée ni transmise |
-| `GlobalStatement.jsx` | `ledgerLastIndex` | idem — même code mort dans les 2 composants de relevé |
+| `CurrencyStatement.jsx` | `ledgerLastIndex` | ✅ **Corrigé** (27 mai 2026) : l'identifiant n'existe plus dans ces composants |
+| `GlobalStatement.jsx` | `ledgerLastIndex` | ✅ **Corrigé** (27 mai 2026) : l'identifiant n'existe plus dans ces composants |
 | `xcannesMemoSchemas.js` (front) | `XCANNES_MEMO_FORMAT` | Exporté mais jamais importé — seul `XCANNES_MEMO_FORMAT_ZLIB` est utilisé |
 
 #### Props destructurées jamais utilisées dans les modales
@@ -145,12 +143,12 @@
 
 ### 3.1 🔴 Duplication CRITIQUE
 
-#### A. `xcannesMemoSchemas.js` — ~600 lignes dupliquées
+#### A. `xcannesMemoSchemas.js` — ~700 lignes dupliquées
 
 | | Copie serveur | Copie frontend |
 |---|---|---|
 | **Fichier** | `utils/xcannesMemoSchemas.js` | `Xcannes-/src/utils/xcannesMemoSchemas.js` |
-| **Lignes** | 609 | 616 |
+| **Lignes** | ~723 | ~730 |
 | **Module** | CommonJS (`require` / `module.exports`) | ESM (`export`) |
 
 **Ce qui est identique (~95%)** : toute la logique de validation et construction des memos (builders, validators, compact/expand).
@@ -354,8 +352,8 @@ Les types de memo on-chain sont en `snake_case` (`wallet_label`, `conversion`, `
 | # | Action | Fichiers | Effort |
 |---|--------|----------|:------:|
 | 4 | **Retirer 13 exports morts** de `walletService.js` | `xcannes-wallet-native/src/services/walletService.js` | 15 min |
-| 5 | **Supprimer import + props mortes** PayreqModal dans les 2 conteneurs | `WalletDesktopModals.jsx`, `WalletMobileModals.jsx` | 15 min |
-| 6 | **Supprimer `ledgerLastIndex`** dans les 2 statements | `CurrencyStatement.jsx`, `GlobalStatement.jsx` | 5 min |
+| 5 | **Supprimer import + props mortes** PayreqModal dans les 2 conteneurs | ✅ Déjà fait (27 mai 2026) | — |
+| 6 | **Supprimer `ledgerLastIndex`** dans les 2 statements | ✅ Déjà fait (27 mai 2026) | — |
 | 7 | **Retirer 9 exports inutiles** de `xcannesMemoSchemas.js` serveur | `utils/xcannesMemoSchemas.js` | 10 min |
 | 8 | **Supprimer state `processing` redondant** | `ScannerScreen.js` | 5 min |
 | 9 | **Nettoyer props mortes** dans les modales (reset*, onActivate*, etc.) | 5 fichiers modales | 15 min |
@@ -374,7 +372,7 @@ Les types de memo on-chain sont en `snake_case` (`wallet_label`, `conversion`, `
 
 | # | Action | Effort |
 |---|--------|:------:|
-| 15 | **Créer un module isomorphe `xcannesMemoSchemas`** (ESM/CJS) pour éliminer ~600 lignes dupliquées | 2-3 heures |
+| 15 | **Créer un module isomorphe `xcannesMemoSchemas`** (ESM/CJS) pour éliminer ~700 lignes dupliquées | 2-3 heures |
 | 16 | **Unifier le rate limiting** — adopter `express-rate-limit` partout ou garder le custom partout | 1-2 heures |
 | 17 | **Exposer `/wallet/config`** pour que le frontend récupère `RLUSD_ISSUER`, `XRPL_ASSET_CODES` dynamiquement | 1 heure |
 | 18 | **Standardiser les noms de variables d'environnement** (supprimer `MARKET_DATA_PORT`, `FX_DATA_BASE_URL`, `NEXT_PUBLIC_API_PORT`) | 30 min |

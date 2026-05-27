@@ -103,7 +103,7 @@
 | 8.1 | Scanner un QR code | ✅ | Non | Complet : 3 formats QR supportés (JSON, URL, UUID). Flux connect et sign. Auto-lock 5 min. |
 | 8.2 | Connecter son wallet | ✅ | ✅ | Chaîne complète : challenge → scan → preuve → vérification → WebSocket push → session. |
 | 8.3 | Signer à distance | ✅ | ✅ | Complet : vérification signature, décodage tx_blob, anti-double-submit, TTL court post-submit. |
-| 8.4 | Envoi depuis le navigateur (PWA) | ❌ | Non | **⚠️ Aucune implémentation PWA/wallet-app trouvée dans le code.** Mentionné dans les docs mais le flux passe exclusivement par le relay + app native. |
+| 8.4 | Envoi depuis le navigateur (PWA) | ✅ | Non | Implémentation présente dans `Xcannes-/public/wallet-app/`, servie via le backend sur `/wallet-app` (voir `services/apiServer.js`). |
 | 8.5 | Configuration du serveur relay | ✅ | Non | Écran de réglages avec champ URL, bouton de test (ping), sauvegarde persistante. |
 
 ---
@@ -154,7 +154,7 @@
 | **HAUTE** | L'écran de backup affiche le seed technique au lieu des 12 mots | L'utilisateur sauvegarde un code incompréhensible. Risque de perte. | `BackupScreen.js` — transmettre le `mnemonic` depuis `CreateWalletScreen` |
 | **HAUTE** | Le verrouillage auto ne marche que sur l'écran Scanner | Si l'utilisateur reste sur les Réglages, le wallet ne se verrouille pas après 5 min | Déplacer la logique AppState + timer dans `App.js` (niveau global) |
 | **MOYENNE** | L'alerte XRP bas n'est pas affichée à l'utilisateur | Le serveur calcule le drapeau mais rien ne s'affiche | Ajouter un toast ou une bannière dans `WalletDashboard.jsx` quand `xrpLowAlert` est vrai |
-| **MOYENNE** | Le wallet PWA n'est pas implémenté | Mentionné dans la doc mais le code n'existe pas | Décider : implémenter la PWA ou retirer de la doc |
+| **MOYENNE** | Statut PWA à clarifier | La PWA existe, mais il faut confirmer le périmètre “produit” (features réellement supportées, maintenance, déploiement) | Mettre à jour la doc produit + vérifier le flow end-to-end |
 | **BASSE** | Pas de purge des adresses inactives (48h) | Accumulation de données en base MongoDB | Ajouter un cron/worker de nettoyage |
 | **BASSE** | Aucun test pour le service MoonPay | 5 fonctionnalités sans test | Écrire des tests pour buyController et webhookController |
 

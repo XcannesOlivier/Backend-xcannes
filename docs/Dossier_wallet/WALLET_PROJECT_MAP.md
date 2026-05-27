@@ -3,6 +3,8 @@
 > Vue d'ensemble : comment le wallet est organisé, quels morceaux existent, et comment ils se parlent.
 > Lis le **Glossaire** (`WALLET_GLOSSARY.md`) si un mot te bloque.
 
+Dernière vérification : **27 mai 2026**.
+
 ---
 
 ## Le wallet en une phrase
@@ -19,6 +21,8 @@ graph TB
         XRPL["🔗 Blockchain XRPL<br/>(le réseau)"]
         FAWAZ_API["💱 API Fawaz<br/>(taux de change)"]
         MOONPAY_API["💳 API MoonPay<br/>(achat/vente carte)"]
+        TOPPER_API["🟣 API Topper (Uphold)<br/>(on/off-ramp)"]
+        SIMPLESWAP_API["🔁 API SimpleSwap<br/>(swap partenaire)"]
     end
 
     subgraph MOBILE["📱 App Mobile"]
@@ -33,6 +37,7 @@ graph TB
         QR_MODAL["QR Code<br/>(connexion)"]
         MODALS["Fenêtres<br/>(envoyer, recevoir,<br/>convertir, acheter)"]
         STATEMENTS["Relevés<br/>de compte"]
+        NEXT_API["API Next.js<br/>/api/*"]
     end
 
     subgraph SERVEUR["⚙️ Serveur Backend"]
@@ -40,6 +45,7 @@ graph TB
         WS["WebSocket<br/>:3002<br/>(temps réel)"]
         MARKET["Taux de change<br/>:3003"]
         MOONPAY_SVC["Service MoonPay<br/>:3010"]
+        TOPPER_SVC["Service Topper<br/>:3020"]
     end
 
     subgraph STOCKAGE["💾 Stockage"]
@@ -57,12 +63,16 @@ graph TB
     MODALS -->|"HTTP"| API
     STATEMENTS -->|"HTTP"| API
     WS -->|"push temps réel"| DASHBOARD
+    MODALS -->|"HTTP"| NEXT_API
 
     API -->|"Redis pub/sub"| WS
     API -->|"proxy"| MARKET
     API -->|"WebSocket"| XRPL
     WS -->|"streaming"| XRPL
     MOONPAY_SVC -->|"HTTPS"| MOONPAY_API
+    TOPPER_SVC -->|"HTTPS"| TOPPER_API
+    NEXT_API -->|"proxy"| TOPPER_SVC
+    NEXT_API -->|"proxy"| SIMPLESWAP_API
 
     API --> MONGO
     API --> REDIS
@@ -98,6 +108,9 @@ graph TB
 
 **Dossier :** `Xcannes-/src/components/wallet/`
 
+> Note : dans ce dépôt, le dossier `Xcannes-/` est présent mais ignoré par le `.gitignore` du projet racine (il se comporte comme un dépôt séparé).  
+> Les chemins ci-dessous décrivent bien la réalité du workspace, mais ne sont pas forcément “versionnés” avec le backend.
+
 **Son rôle :** C'est ce que l'utilisateur voit sur son ordinateur (ou dans le navigateur mobile). Le site web :
 - Affiche le tableau de bord (solde, devises, tokens)
 - Propose les actions : envoyer, recevoir, convertir, acheter/vendre
@@ -109,11 +122,11 @@ graph TB
 
 | Dossier | Contenu | En clair |
 |---------|---------|----------|
-| `.` (racine wallet) | 5 fichiers | L'écran principal (Dashboard), l'écran de connexion, le bouton connect, le QR modal, et la config |
-| `components/` | 13 composants | Les briques de l'écran : en-tête, liste de tokens, ligne de token, pied de page, bannière de réconciliation, etc. |
-| `hooks/` | 28 hooks | Toute la logique métier : envoi, conversion, activation, relevé, devises, toast, etc. |
-| `modals/` | 13 fenêtres pop-up | Envoyer, recevoir, convertir, acheter (MoonPay), vendre, relevé, activation, info, etc. |
-| `statements/` | 8 fichiers | Les relevés de compte (global et par devise) avec leur logique |
+| `.` (racine wallet) | 7 fichiers | L'écran principal (Dashboard), la connexion, le bouton connect, le QR modal, et la config (comptage au 27/05/2026) |
+| `components/` | 15 composants | Les briques de l'écran : en-tête, liste de tokens, ligne de token, pied de page, bannière de réconciliation, etc. |
+| `hooks/` | 36 hooks | Toute la logique métier : envoi, conversion, activation, relevé, devises, toast, etc. |
+| `modals/` | 21 fenêtres pop-up | Envoyer, recevoir, convertir, acheter/vendre (MoonPay/Topper), relevés, activation, infos, etc. |
+| `statements/` | 11 fichiers | Les relevés de compte (global et par devise) avec leur logique |
 | `desktop/` | 1 fichier | Gestion des fenêtres en mode desktop |
 | `mobile/` | 1 fichier | Gestion des fenêtres en mode mobile web |
 
@@ -121,7 +134,7 @@ graph TB
 
 ### ⚙️ Zone 3 — Le serveur (le messager + la mémoire)
 
-**Dossier :** `services/` + `utils/` + `moonpay-service/`
+**Dossier :** `services/` + `utils/` + `moonpay-service/` + `topper-service/`
 
 **Son rôle :** Le serveur ne voit jamais le seed. Il :
 - Relaie les messages entre le mobile et le site web (protocole relay)
@@ -131,7 +144,7 @@ graph TB
 - Gère les achats/ventes par carte (via MoonPay)
 - Pousse les mises à jour en temps réel via WebSocket
 
-**Le serveur est composé de 5 programmes qui tournent en parallèle :**
+**Le backend wallet est composé de 6 programmes qui tournent en parallèle :**
 
 | Programme | Port | Ce qu'il fait |
 |-----------|------|---------------|
@@ -140,6 +153,7 @@ graph TB
 | **Taux de change** (`marketDataAPI.js`) | 3003 | Le bureau de change : sert les taux EUR/USD/GBP… stockés en base |
 | **Worker Fawaz** (`fawazForexFeed.js`) | — | Le coursier : va chercher les taux de change frais toutes les 12h et les range dans la base |
 | **Service MoonPay** (`moonpay-service/`) | 3010 | Le guichet carte bancaire : gère les achats/ventes de crypto par carte |
+| **Service Topper** (`topper-service/`) | 3020 | Un guichet on/off-ramp alternatif (Uphold Topper) : génère les URLs widget et reçoit des webhooks (actuellement ack + log). |
 
 ---
 
@@ -168,6 +182,9 @@ graph TB
 | **WebSocket serveur** → Blockchain | WebSocket (wss) | streaming XRPL | Recevoir les transactions en temps réel pour les wallets surveillés |
 | **Worker Fawaz** → API Fawaz | HTTPS | toutes les 12h | Récupérer les taux de change à jour |
 | **Service MoonPay** → API MoonPay | HTTPS | à la demande | Gérer les achats/ventes par carte bancaire |
+| **Service Topper** → API Topper | HTTPS | à la demande | Générer/valider des flux on/off-ramp Topper |
+| **Site web** → Service Topper | HTTP (Next API proxy) | `/api/topper/*` | Générer une URL widget Topper (buy/sell) côté serveur |
+| **Site web** (Next API) → API SimpleSwap | HTTPS | `/api/simpleswap/*` | Proxy SimpleSwap (currencies, pairs, ranges, exchanges…) |
 | **Tous les services** → MongoDB | TCP | en permanence | Stocker et lire les données durables |
 | **API + WebSocket** → Redis | TCP | en permanence | Cache rapide + messages entre les programmes |
 
@@ -186,11 +203,14 @@ L'API serveur (:3001) expose ces groupes de routes :
 | `GET /wallet/currency-lines` | currencyLinesRoutes | Renvoie les lignes de devises (tiroirs) |
 | `POST /wallet/currency-lines` | currencyLinesRoutes | Modifie les lignes de devises |
 | `POST /wallet/prepare-activation` | activationRoutes | Prépare l'activation du wallet (trustline + label) |
+| `GET /wallet/rlusd-xrp-quote` | xrplQuoteRoutes | Donne un prix indicatif RLUSD↔XRP (DEX XRPL), à partir d'un montant RLUSD ou XRP |
+| `POST /wallet/xrpl-swap/prepare` | xrplSwapRoutes | Prépare une transaction XRPL `OfferCreate` (IOC) pour swap RLUSD↔XRP |
 | `POST /wallet-relay/challenge` | walletRelayRouter | Crée un défi QR pour la connexion mobile |
 | `GET /wallet-relay/challenge/:id` | walletRelayRouter | Le mobile récupère le défi |
 | `POST /wallet-relay/connect` | walletRelayRouter | Le mobile soumet sa preuve de connexion |
 | `POST /wallet-relay/submit` | walletRelayRouter | Le mobile soumet une transaction signée |
 | `/api/v1/*` | proxy → marketData | Redirige vers le service taux de change (:3003) |
+| `/wallet-app/*` | static (PWA) | Sert la PWA wallet (dossier `Xcannes-/public/wallet-app/`) |
 
 ---
 
@@ -202,7 +222,7 @@ L'API serveur (:3001) expose ces groupes de routes :
 | **Blockchain XRPL** | Toutes les transactions, mémos, soldes | Permanent (pour toujours) |
 | **MongoDB** (base `xcannes_dex`) | Taux de change Fawaz | Permanent (mis à jour toutes les 12h) |
 | **MongoDB** (base `xcannes_wallet`) | Données wallet serveur (statements, reconciliation) | Permanent |
-| **MongoDB** (base MoonPay) | Historique achats/ventes MoonPay | Permanent |
+| **MongoDB** (collections MoonPay) | Historique achats/ventes MoonPay (via `moonpay-service`, connecté au même URI Mongo) | Permanent |
 | **Redis** | Challenges relay, cache, messages entre services | Temporaire (5 min pour les challenges, quelques secondes pour le cache) |
 | **sessionStorage** (navigateur) | Adresse du wallet connecté | Le temps de la session |
 
@@ -212,12 +232,13 @@ L'API serveur (:3001) expose ces groupes de routes :
 
 | Fichier | Rôle |
 |---------|------|
-| `ecosystem.config.js` | Définit les 6 programmes à lancer en production (PM2) |
+| `ecosystem.config.js` | Définit les 7 programmes à lancer en production (PM2), dont le frontend Next (`Xcannes-/`) |
 | `ecosystem.dev.config.js` | Version développement (seulement le frontend) |
 | `.env` (non versionné) | Toutes les clés secrètes et URLs de connexion |
 | `config/` | Configuration partagée du serveur |
 | `Xcannes-/next.config.js` | Configuration du site web Next.js |
 | `moonpay-service/config/moonpay.config.js` | Configuration MoonPay |
+| `topper-service/config/topper.config.js` | Configuration Topper (Uphold) |
 
 ---
 
@@ -237,6 +258,9 @@ L'API serveur (:3001) expose ces groupes de routes :
 | `walletOnchainReplay.js` | Décode les mémos Xcannes (hex, JSON, zlib) depuis les transactions XRPL et reconstitue l'historique complet des mouvements du wallet. |
 | `walletStatement.js` | Construit les relevés de compte par devise avec soldes courants (running balances) à partir des mouvements du replay on-chain. |
 | `walletRelay/walletRelayRouter.js` | Routeur Express qui gère le protocole relay (challenge QR, connexion mobile, soumission de transactions signées) sans jamais voir le seed. |
+| `xrplDexQuote.js` | Calcul de quote indicatif RLUSD↔XRP sur le DEX XRPL (simulation à partir du carnet d'ordres). |
+| `xrplRlusdXrpBook.js` | Récupération du carnet d'ordres RLUSD/XRP (offers) sur XRPL. |
+| `xrplSwapExecution.js` | Construction d'une transaction `OfferCreate` (IOC) RLUSD↔XRP avec slippage et `LastLedgerSequence`. |
 
 ### 🛤️ Routes serveur (`services/routes/`)
 
@@ -251,6 +275,9 @@ L'API serveur (:3001) expose ces groupes de routes :
 | `walletHelpers.js` | Module hub qui ré-exporte les fonctions de `walletConstants`, `walletRateLimiters`, `walletDbHelpers` et `walletReplayHelpers` pour rétro-compatibilité. |
 | `walletRateLimiters.js` | Fabrique de middlewares de rate-limiting par IP pour les routes wallet, avec fenêtres et seuils configurables par variable d'environnement. |
 | `walletReplayHelpers.js` | Fonctions de parsing des transactions XRPL, collecte des mémos RLUSD, et construction des payloads de replay on-chain et de relevé. |
+| `xrplQuoteRoutes.js` | Route `GET /wallet/rlusd-xrp-quote` (quote indicatif RLUSD↔XRP). |
+| `xrplSwapRoutes.js` | Route `POST /wallet/xrpl-swap/prepare` (prépare un swap RLUSD↔XRP via OfferCreate IOC). |
+| `walletTrustlines.js` | Helpers de trustlines (ex: détecter la trustline RLUSD d'un compte) utilisés par `xrplSwapRoutes`. |
 
 ### 🔧 Utilitaires (`utils/`)
 
@@ -263,7 +290,7 @@ L'API serveur (:3001) expose ces groupes de routes :
 | `memoMetrics.js` | Compteurs en mémoire pour les métriques des mémos Xcannes, avec journalisation périodique configurable. |
 | `mongoClient.js` | Singleton MongoDB qui gère la connexion, le retry, et expose deux bases (`xcannes_dex` et `xcannes_wallet`). |
 | `originPolicy.js` | Construit et vérifie les politiques d'origine CORS pour les services, avec support des origines locales en développement. |
-| `xcannesMemoSchemas.js` | Définit le format compact v2 des mémos Xcannes on-chain (builders, parsers, validation) pour les types wallet_label, conversion, payreq, moonpay et reconcile. |
+| `xcannesMemoSchemas.js` | Définit le format compact v2 des mémos Xcannes on-chain (builders, parsers, validation) pour les types wallet_label, conversion, payreq, moonpay, simpleswap, reconcile, address_book. |
 | `xrplHelpers.js` | Expose `isValidXrplAddress()` qui vérifie qu'une chaîne est une adresse XRPL classique valide (base58check). |
 
 ### 📱 Application mobile (`xcannes-wallet-native/`)
@@ -300,6 +327,18 @@ L'API serveur (:3001) expose ces groupes de routes :
 | `utils/logger.js` | Logger Winston configuré avec horodatage, rotation de fichiers et format JSON pour le service MoonPay. |
 | `utils/moonpayTransactionNormalization.js` | Fonctions de normalisation des transactions MoonPay (achat et vente) avec validation des montants et codes devises. |
 
+### 🟣 Service Topper (`topper-service/`)
+
+| Fichier | Description |
+|---------|-------------|
+| `server.js` | Serveur Express (port 3020) qui expose des endpoints Topper (génération d'URL widget + webhook). Service essentiellement stateless (logs + vérification signature). |
+| `config/topper.config.js` | Configuration centralisée Topper (clés, widgets on/off-ramp, CORS, environnement sandbox/production, webhooks). |
+| `controllers/rampController.js` | Contrôleur de génération d'URL Topper (buy/sell) avec paramètres (continue URL, assets, widgets). |
+| `controllers/webhookController.js` | Réception/validation des webhooks (JWS), idempotence best-effort en mémoire et acknowledgement. |
+| `services/topperClient.js` | Client Topper : construit/signature JWT bootstrap token et génère l'URL widget. |
+| `routes/ramp.routes.js` | Routes `/api/buy/generate-url` et `/api/sell/generate-url`. |
+| `routes/webhook.routes.js` | Route webhook `/api/webhook`. |
+
 ### 🧪 Tests (`tests/`)
 
 | Fichier | Description |
@@ -321,6 +360,9 @@ L'API serveur (:3001) expose ces groupes de routes :
 | `walletRelayRouter.test.js` | Teste le cycle de vie complet du relay (challenge, connexion, soumission, polling, autofill, edge cases) via supertest. |
 | `walletReplayHelpers.test.js` | Teste les fonctions utilitaires pures de replay (`computeDateMonthsAgo`, `parseBooleanParam`, `buildStatementMonths`). |
 | `walletStatement.test.js` | Teste la construction des relevés de compte par devise avec running balances et exclusion des opérations système. |
-| `xcannesMemoSchemas.test.js` | Teste les builders et parsers de mémos v2 (wallet_label, conversion, payreq, moonpay, reconcile) et la validation. |
+| `moonpayTransactionNormalization.test.js` | Teste la normalisation des transactions MoonPay (achat/vente) et les validations associées. |
+| `xcannesMemoSchemas.test.js` | Teste les builders et parsers de mémos v2 (incluant simpleswap et address_book) et la validation. |
+| `xrplDexQuote.test.js` | Teste la simulation de quote RLUSD↔XRP à partir d'offers XRPL (cas simples + arrondis). |
+| `xrplSwapExecution.test.js` | Teste la construction de la transaction `OfferCreate` (IOC) RLUSD↔XRP avec slippage et contraintes. |
 | `xrplHelpers.test.js` | Teste la fonction `isValidXrplAddress` avec des adresses XRPL valides et invalides. |
 | `xrplPayments.test.js` | Teste les fonctions de parsing des paiements XRPL (`xrplDateToJsDate`, `parsePaymentForAddress`, `shouldTrackPayment`). |

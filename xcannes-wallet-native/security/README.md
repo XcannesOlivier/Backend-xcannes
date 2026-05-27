@@ -13,7 +13,10 @@ sur l'appareil (proxy Charles, mitmproxy, CA d'entreprise, etc.).
 | api.xcannes.com (leaf) | `4tgGXpsuri9GgkxfdC0TjqaKfqp76NqBV+uwmYtBk1M=` |
 | Let's Encrypt E8 (CA) | `iFvwVyJSxnQdyaUvUERIf+8qk7gRze3612JMwoO3zdU=` |
 
-Certificat actuel : Let's Encrypt, expire le 1er mai 2026.
+Certificat actuel : Let's Encrypt (renouvelé régulièrement).
+
+Note : la date d’expiration et/ou la clé publique peuvent changer (renouvellement/rotation).  
+Avant toute release, vérifier le certificat en prod et régénérer les pins si nécessaire (commande ci-dessous).
 
 ## Installation
 

@@ -23,11 +23,12 @@ Orchestration serveur:
 - PM2 via `ecosystem.config.js` lance tous les services backend + frontend.
 
 Flux principal:
-- Frontend -> API REST: `/api/v1/*` sur le backend (port 3001)
-- Backend API -> FX Data API: proxy interne vers `MARKET_DATA_BASE_URL` / `FX_DATA_BASE_URL` (port 3003)
+- Frontend -> API REST (wallet): `/wallet/*` sur le backend (port 3001)
+- Frontend -> API REST (relay): `/wallet-relay/*` sur le backend (port 3001)
+- Frontend -> FX data (via proxy backend): `/api/v1/*` sur le backend (port 3001) → `marketDataAPI.js` (port 3003)
 - Frontend -> WebSocket: direct sur le backend (port 3002)
 - Frontend (Next.js API routes) -> Moonpay service (port 3010)
-- Frontend -> Memo schemas: `GET /wallet/memo-schemas`
+- Schémas de mémos XCANNES: synchronisés par code/tests (voir `utils/xcannesMemoSchemas.js` + `tests/memoSchemaSync.test.js`)
 
 ## 2) Comment le frontend trouve le backend
 
@@ -127,7 +128,7 @@ Backend (VPS):
 - `GET https://api.xcannes.com/health` -> status ok
 - `GET https://api.xcannes.com/api/v1/fx/currencies`
 - WSS OK: `wss://ws.xcannes.com`
-- `GET https://api.xcannes.com/wallet/memo-schemas`
+- `GET https://api.xcannes.com/wallet/balance?address=rXXXX` (smoke test wallet)
 - Pas d erreurs CORS dans la console
 
 ## 9) Fichiers de reference
