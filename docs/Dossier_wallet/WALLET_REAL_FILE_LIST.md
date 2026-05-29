@@ -140,15 +140,9 @@ Règle utilisée : suppression de `Demo`/`demo` dans le nom de fichier (comparai
 | `Xcannes-/src/components/wallet/modals/WalletDashboardCashModal.jsx` | `Xcannes-/src/components/demo-wallet/modals/DemoWalletDashboardCashModal.jsx` |
 | `Xcannes-/src/components/wallet/modals/WalletDashboardReceiveModal.jsx` | `Xcannes-/src/components/demo-wallet/modals/DemoWalletDashboardReceiveModal.jsx` |
 | `Xcannes-/src/components/wallet/modals/WalletDashboardSendChoiceModal.jsx` | `Xcannes-/src/components/demo-wallet/modals/DemoWalletDashboardSendChoiceModal.jsx` |
-| `Xcannes-/src/components/wallet/modals/WalletDashboardSendModal.jsx` | `Xcannes-/src/components/demo-wallet/modals/DemoWalletDashboardSendModal.jsx` |
-| `Xcannes-/src/components/wallet/modals/WalletDashboardStatementModals.jsx` | `Xcannes-/src/components/demo-wallet/modals/DemoWalletDashboardStatementModals.jsx` |
 | `Xcannes-/src/components/wallet/modals/WalletDashboardSwapModal.jsx` | `Xcannes-/src/components/demo-wallet/modals/DemoWalletDashboardSwapModal.jsx` |
 | `Xcannes-/src/components/wallet/modals/WalletInfoModal.jsx` | `Xcannes-/src/components/demo-wallet/modals/DemoWalletInfoModal.jsx` |
-| `Xcannes-/src/components/wallet/modals/walletModalTokens.js` | `Xcannes-/src/components/demo-wallet/modals/demoWalletModalTokens.js` |
-| `Xcannes-/src/components/wallet/statements/CurrencyStatement.jsx` | `Xcannes-/src/components/demo-wallet/statements/DemoCurrencyStatement.jsx` |
-| `Xcannes-/src/components/wallet/statements/GlobalStatement.jsx` | `Xcannes-/src/components/demo-wallet/statements/DemoGlobalStatement.jsx` |
-| `Xcannes-/src/components/wallet/statements/StatementMonthSelect.jsx` | `Xcannes-/src/components/demo-wallet/statements/DemoStatementMonthSelect.jsx` |
-| `Xcannes-/src/components/wallet/WalletDashboard.jsx` | `Xcannes-/src/components/demo-wallet/DemoWalletDashboard.jsx` |
+| `Xcannes-/src/components/wallet/modals/walletModalTokens.js` | `Xcannes-/src/components/demo-wallet/modals/demoWalletModalTokens.js` | |
 | `Xcannes-/src/components/wallet/walletDashboardConfig.js` | `Xcannes-/src/components/demo-wallet/demoWalletDashboardConfig.js` |
 
 ### Spécifiques au demo (pas d’équivalent direct dans la même convention de nommage)
