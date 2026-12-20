@@ -15,6 +15,7 @@ Ce dossier contient de la documentation technique. Tout n’a pas le même nivea
 ## Audits / notes (datés, parfois prescriptifs)
 
 - `docs/AUDIT_MOONPAY_SESSION_AUTH.md` : audit MoonPay (session auth) et recommandations
+- [Checklist juridique](CHECKLIST_JURIDIQUE.md) — validations préalables à l’ouverture commerciale et maintenance des textes i18n
 
 ## Dossier_wallet (cartographie / specs internes)
 
